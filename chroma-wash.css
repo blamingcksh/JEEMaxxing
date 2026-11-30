@@ -73,24 +73,24 @@ body.immersive-active .cw-stage-wash {
 
 /* Parchment Light Mode: luminance-safe stained-glass / washi paper tint */
 body:not(.immersive-active) .cw-layer-1 {
-    opacity: 0.40;
-    filter: blur(74px) saturate(1.65);
+    opacity: 0.28;
+    filter: blur(82px) saturate(1.12);
 }
 
 body:not(.immersive-active) .cw-layer-2 {
-    opacity: 0.24;
-    filter: blur(88px) saturate(1.55);
+    opacity: 0.17;
+    filter: blur(94px) saturate(1.06);
 }
 
 /* Immersive Dark Mode: rich atmospheric aurora behind crisp light text */
 body.immersive-active .cw-layer-1 {
-    opacity: 0.20;
-    filter: blur(72px) saturate(1.48);
+    opacity: 0.15;
+    filter: blur(82px) saturate(1.08);
 }
 
 body.immersive-active .cw-layer-2 {
-    opacity: 0.12;
-    filter: blur(88px) saturate(1.42);
+    opacity: 0.09;
+    filter: blur(96px) saturate(1.02);
 }
 
 /* ── Attached Practice / Vault Diagram Colour Buff (luminance-safe over paper) ── */
@@ -112,11 +112,11 @@ html.cw-wash-active #sr-practice-overlay.pq-stage .sr-question-media:not(.pq-qa-
     background-image: var(--cw-plate-active);
     background-size: cover;
     background-position: center;
-    filter: blur(78px) saturate(1.65);
+    filter: blur(82px) saturate(1.08);
     mix-blend-mode: color;
     pointer-events: none;
     z-index: 0;
-    opacity: 0.48;
+    opacity: 0.28;
     transition: opacity 1.1s ease;
 }
 
@@ -129,7 +129,7 @@ html.cw-wash-active body.immersive-active #sr-practice-overlay.pq-stage .sr-ques
 html.cw-wash-active body.immersive-active #practice-modal.pq-stage .pq-qa-media::before,
 html.cw-wash-active body.immersive-active #sr-practice-overlay.pq-stage .pq-qa-media::before,
 html.cw-wash-active body.immersive-active #sr-practice-overlay.pq-stage .sr-question-media:not(.pq-qa-media *)::before {
-    opacity: 0.50;
+    opacity: 0.30;
 }
 
 html.cw-wash-active #practice-modal.pq-stage .pq-qa-media img,

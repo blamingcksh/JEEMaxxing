@@ -297,7 +297,10 @@
 //        `10^{-2}\ \text{dm}^3\ \text{mol}^{-1}\ \text{s}^{-1}`), heal
 //        persisted/adopted rows on load & cloud sync, and guard inline KaTeX
 //        renders in app.js / matrix.js while preserving matrix/cases `\\`.
-const VERSION = 'jeemax-v141';
+// v142 - SUBTLE CHROMA WASH:
+//        Soften Practice & Vault OKLCH chroma-wash harmonies, blob alphas, and
+//        CSS saturation/opacities so background tints stay gentle and calm.
+const VERSION = 'jeemax-v142';
 
 const SHELL = [
   './',

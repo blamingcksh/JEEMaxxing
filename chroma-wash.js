@@ -22,12 +22,12 @@ const ARCHETYPES = ['prism', 'watercolor', 'eclipse', 'aurora'];
 
 const HARMONIES = [
     // [offsets from base hue in degrees, chroma multipliers, lightness targets]
-    { name: 'split-twilight', offsets: [0, 26, 152, 206, 48],   Ls: [0.34, 0.56, 0.62, 0.44, 0.78], Cs: [0.15, 0.18, 0.17, 0.15, 0.10] },
-    { name: 'temp-clash',     offsets: [0, 174, -34, 144, 24],  Ls: [0.36, 0.64, 0.54, 0.46, 0.80], Cs: [0.16, 0.18, 0.14, 0.16, 0.09] },
-    { name: 'mineral-prism',  offsets: [-40, 0, 38, 84, -14],   Ls: [0.32, 0.54, 0.64, 0.58, 0.78], Cs: [0.15, 0.17, 0.16, 0.14, 0.10] },
-    { name: 'stained-triad',  offsets: [0, 116, 236, 32, 168],  Ls: [0.35, 0.58, 0.52, 0.68, 0.76], Cs: [0.16, 0.16, 0.16, 0.14, 0.10] },
-    { name: 'nocturne-ember', offsets: [0, 18, 162, 192, 138],  Ls: [0.28, 0.42, 0.68, 0.58, 0.78], Cs: [0.14, 0.15, 0.20, 0.17, 0.11] },
-    { name: 'coastal-bloom',  offsets: [0, 44, 196, -28, 86],   Ls: [0.38, 0.62, 0.66, 0.48, 0.82], Cs: [0.14, 0.16, 0.17, 0.14, 0.09] },
+    { name: 'split-twilight', offsets: [0, 26, 152, 206, 48],   Ls: [0.42, 0.60, 0.66, 0.50, 0.80], Cs: [0.100, 0.120, 0.112, 0.098, 0.070] },
+    { name: 'temp-clash',     offsets: [0, 174, -34, 144, 24],  Ls: [0.44, 0.66, 0.58, 0.52, 0.82], Cs: [0.105, 0.118, 0.095, 0.102, 0.065] },
+    { name: 'mineral-prism',  offsets: [-40, 0, 38, 84, -14],   Ls: [0.40, 0.58, 0.68, 0.62, 0.80], Cs: [0.098, 0.114, 0.108, 0.094, 0.070] },
+    { name: 'stained-triad',  offsets: [0, 116, 236, 32, 168],  Ls: [0.42, 0.62, 0.56, 0.70, 0.78], Cs: [0.104, 0.110, 0.106, 0.094, 0.068] },
+    { name: 'nocturne-ember', offsets: [0, 18, 162, 192, 138],  Ls: [0.36, 0.48, 0.70, 0.62, 0.80], Cs: [0.095, 0.102, 0.125, 0.110, 0.072] },
+    { name: 'coastal-bloom',  offsets: [0, 44, 196, -28, 86],   Ls: [0.46, 0.66, 0.70, 0.54, 0.84], Cs: [0.096, 0.110, 0.114, 0.094, 0.066] },
 ];
 
 // Gentle optional hue windows per Flow vibe (still blends 40% completely free-roaming randomness)
@@ -166,8 +166,8 @@ function _pickPalette(vibeId) {
 
     const jitter = (n) => (Math.random() - 0.5) * n;
     const colors = harmony.offsets.map((off, idx) => ({
-        L: clamp(harmony.Ls[idx] + jitter(0.06), 0.24, 0.85),
-        C: clamp(harmony.Cs[idx] + jitter(0.03), 0.08, 0.22),
+        L: clamp(harmony.Ls[idx] + jitter(0.05), 0.34, 0.86),
+        C: clamp(harmony.Cs[idx] + jitter(0.02), 0.06, 0.135),
         H: (baseHue + off + jitter(14) + 360) % 360,
     }));
     return { baseHue, harmony: harmony.name, colors };
@@ -227,11 +227,11 @@ function _paintLightPlate(vibeId) {
             const cx = W * (0.14 + i * 0.24 + (Math.random() - 0.5) * 0.14);
             const cy = H * (0.18 + Math.random() * 0.64);
             drawBlob(cx, cy, W * (0.48 + Math.random() * 0.22), H * (0.11 + Math.random() * 0.08),
-                beamAngle + (Math.random() - 0.5) * 0.15, cols[i % cols.length], 0.88, i === 2 ? 'screen' : 'source-over');
+                beamAngle + (Math.random() - 0.5) * 0.15, cols[i % cols.length], 0.68, i === 2 ? 'screen' : 'source-over');
         }
         // Subtle shadow wedge for sculptural depth
         drawBlob(W * (Math.random() < 0.5 ? 0.1 : 0.9), H * (0.75 + Math.random() * 0.2), W * 0.52, H * 0.34,
-            beamAngle, cBase, 0.72, 'multiply');
+            beamAngle, cBase, 0.50, 'multiply');
     } else if (archetype === 'watercolor') {
         // Asymmetric overlapping organic pigment bleeds with dark rim pockets + luminous pools
         const picks = [cMain, cAccent, cCounter, cGlow, cMain, cAccent];
@@ -245,7 +245,7 @@ function _paintLightPlate(vibeId) {
                 H * (0.20 + Math.random() * 0.32),
                 Math.random() * Math.PI,
                 col,
-                0.76 + Math.random() * 0.2,
+                0.58 + Math.random() * 0.16,
                 mode
             );
         }
@@ -255,10 +255,10 @@ function _paintLightPlate(vibeId) {
         const flipY = Math.random() < 0.5;
         const ax = flipX ? W * 0.82 : W * 0.18;
         const ay = flipY ? H * 0.80 : H * 0.20;
-        drawBlob(ax, ay, W * 0.62, H * 0.54, Math.random() * Math.PI, cAccent, 0.92, 'screen');
-        drawBlob(ax + (flipX ? 14 : -14), ay + (flipY ? 12 : -12), W * 0.38, H * 0.36, 0, cBase, 0.85, 'multiply');
-        drawBlob(W - ax, H - ay, W * 0.52, H * 0.38, Math.random() * Math.PI, cCounter, 0.85, 'source-over');
-        drawBlob(W * 0.5, H * 0.5, W * 0.34, H * 0.24, Math.random() * Math.PI, cGlow, 0.62, 'screen');
+        drawBlob(ax, ay, W * 0.62, H * 0.54, Math.random() * Math.PI, cAccent, 0.70, 'screen');
+        drawBlob(ax + (flipX ? 14 : -14), ay + (flipY ? 12 : -12), W * 0.38, H * 0.36, 0, cBase, 0.60, 'multiply');
+        drawBlob(W - ax, H - ay, W * 0.52, H * 0.38, Math.random() * Math.PI, cCounter, 0.64, 'source-over');
+        drawBlob(W * 0.5, H * 0.5, W * 0.34, H * 0.24, Math.random() * Math.PI, cGlow, 0.48, 'screen');
     } else {
         // Aurora: sweeping multi-stop curved Bezier light curtains
         const curtains = [cMain, cAccent, cGlow];
@@ -271,7 +271,7 @@ function _paintLightPlate(vibeId) {
             const cpy = H * (0.1 + Math.random() * 0.8);
             const lg = ctx.createLinearGradient(0, yStart, W, yEnd);
             lg.addColorStop(0, oklchCss(col.L, col.C, col.H, 0.15));
-            lg.addColorStop(0.5, oklchCss(col.L, col.C, col.H, 0.92));
+            lg.addColorStop(0.5, oklchCss(col.L, col.C, col.H, 0.68));
             lg.addColorStop(1, oklchCss(cCounter.L, cCounter.C, cCounter.H, 0.25));
             ctx.strokeStyle = lg;
             ctx.lineWidth = 28 + idx * 10;
@@ -282,7 +282,7 @@ function _paintLightPlate(vibeId) {
             ctx.stroke();
             ctx.restore();
         });
-        drawBlob(W * (0.15 + Math.random() * 0.7), H * (0.15 + Math.random() * 0.7), W * 0.40, H * 0.32, 0.4, cBase, 0.55, 'multiply');
+        drawBlob(W * (0.15 + Math.random() * 0.7), H * (0.15 + Math.random() * 0.7), W * 0.40, H * 0.32, 0.4, cBase, 0.40, 'multiply');
     }
 
     ctx.restore();
