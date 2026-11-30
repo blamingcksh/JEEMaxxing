@@ -2292,7 +2292,12 @@ function _renderKatexIn(el) {
     let out = '', last = 0, m;
     while ((m = re.exec(wrapped)) !== null) {
         out += esc(wrapped.slice(last, m.index));
-        try { out += window.katex.renderToString(m[1] || m[2] || m[3] || m[4], { throwOnError: false, displayMode: !!(m[1] || m[2]) }); }
+        const isDisplay = !!(m[1] || m[2]);
+        const rawExpr = m[1] || m[2] || m[3] || m[4];
+        const expr = (!isDisplay && typeof window._sanitizeInlineMathExpr === 'function')
+            ? window._sanitizeInlineMathExpr(rawExpr)
+            : rawExpr;
+        try { out += window.katex.renderToString(expr, { throwOnError: false, displayMode: isDisplay }); }
         catch (e) { out += esc(m[0]); }
         last = m.index + m[0].length;
     }

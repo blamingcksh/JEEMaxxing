@@ -291,7 +291,13 @@
 // v140 - ANALOG WARMTH & OVERTONE STRETCH:
 //        Add zero-node per-note analog detune drift and subtle 2.0025x tine/
 //        overtone stretch to heartbeat-audio.js pad & motif voices.
-const VERSION = 'jeemax-v140';
+// v141 - LATEX SPACED-UNIT LINE-BREAK REPAIR:
+//        Fix storage.js repairLatex() doubling `\ ` into `\\ ` globally
+//        (which forced KaTeX `.newline` block breaks on spaced units like
+//        `10^{-2}\ \text{dm}^3\ \text{mol}^{-1}\ \text{s}^{-1}`), heal
+//        persisted/adopted rows on load & cloud sync, and guard inline KaTeX
+//        renders in app.js / matrix.js while preserving matrix/cases `\\`.
+const VERSION = 'jeemax-v141';
 
 const SHELL = [
   './',

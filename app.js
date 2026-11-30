@@ -20,7 +20,7 @@ import {
     showLoading, hideLoading, readFileAsBase64,
     escapeHtml, escapeAttribute, formatTime, formatStudyDuration,
     cleanAndParseJson,
-    repairLatex, mathOk,
+    repairLatex, sanitizeInlineMathExpr, mathOk,
     uploadMediaToDrive, fetchMediaFromDrive, deleteMediaFromDrive,
     initDrive, handleDriveAuth, handleAuthExpiry,
     isDriveTokenValid, initializeCloudFolder, syncStateToCloud,
@@ -15328,6 +15328,7 @@ function _wrapBareLatex(text) {
     return out;
 }
 window._wrapBareLatex = _wrapBareLatex;
+window._sanitizeInlineMathExpr = sanitizeInlineMathExpr;
 
 /**
  * Recursively scan `element`'s subtree for unrendered LaTeX math fragments
@@ -15434,7 +15435,8 @@ function processElementMath(element) {
                     const block = dbl || brk;
                     const inline = inl || paren;
                     try {
-                        hydrated += window.katex.renderToString(block || inline, {
+                        const expr = block ? block : sanitizeInlineMathExpr(inline);
+                        hydrated += window.katex.renderToString(expr, {
                             throwOnError: false,
                             displayMode: !!block
                         });

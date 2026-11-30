@@ -288,6 +288,7 @@ function _healAdoptedQ(q) {
         if (q.lastSkippedAt === undefined) q.lastSkippedAt = null;
         if (!Array.isArray(q.skipReasons)) q.skipReasons = [];
         if (q.modeRetired === undefined) q.modeRetired = false;
+        _repairQuestionLatexFields(q);
         backfillMemoryFields(q);
         migrateCortexFields(q);
     } catch (_) { /* healing is best-effort; never block a merge */ }
@@ -2057,16 +2058,31 @@ export function cleanAndParseJson(rawText) {
 // ==================== DETERMINISTIC LATEX REPAIR ====================
 // LLMs are statistically unable to count backslashes, so this is the code-side
 // safety net that runs on EVERY string field at ingestion and on existing rows
-// at load (see _repairQuestionBank). It is idempotent: already-correct input
-// passes through unchanged, so it is safe to run repeatedly.
+// at load (see _repairQuestionBank) and cloud/tab adoption (see _healAdoptedQ).
+// It is idempotent: already-correct input passes through unchanged, so it is
+// safe to run repeatedly.
+//
+// NOTE: All regexes here MUST stay lookbehind-free (`(?<!` / `(?<=` throw a
+// SyntaxError on Safari < 16.4 / older iPads).
 //
 // Responsibilities (code eliminates what the prompt can only reduce):
 //   1. Unicode math glyphs → LaTeX commands (LATEX_UNICODE_MAP).
-//   2. Broken matrix/align row breaks — a LONE backslash before a space,
-//      digit, or hyphen ("\ ", "\1", "\-3") which only ever comes from a
-//      collapsed "\\" separator — re-stamped to "\\ ".
-//   3. Literal "\nList"-style string escapes → real newlines.
-// A backslash before a letter (\frac, \times) or a brace is never touched.
+//   2. Literal "\nList"-style string escapes → real newlines.
+//   3. Over-escaped macro names/braces (`\\frac`, `\\{`) → `\frac`, `\{`.
+//   4. Unsupported KaTeX environments (`align`, `equation`, `eqnarray`,
+//      `gather`, `flalign`, `multline`) → `aligned`.
+//   5. Context-aware `\\ ` vs `\ ` handling:
+//      - Inside inline math (`$...$`, `\(...\)`) outside row environments,
+//        `\\ ` (spurious newline, often from an earlier `\ ` doubling) is
+//        healed back to `\ ` so units/tokens stay inline.
+//      - Inside display math (`$$...$$`, `\[...\]`), `\\ ` before SI/chem
+//        unit macros (`\text{dm}`, `\text{mol}`, `\text{kJ/mol}`, `\Omega`,
+//        etc.) is healed to `\ `, while real display line breaks (`\\ `) are
+//        preserved.
+//      - Inside multi-row environments (`pmatrix`, `cases`, `aligned`, etc.),
+//        unit `\\ ` artifacts are healed to `\ `, while real `\\` row breaks
+//        are preserved and genuinely collapsed row breaks (`\1`, `\-3`, or
+//        `\ ` inside matrix/multi-column envs lacking any `\\`) are repaired.
 const LATEX_UNICODE_MAP = {
     '≠': '\\neq',
     '≢': '\\neq',
@@ -2081,19 +2097,193 @@ const LATEX_UNICODE_MAP = {
     'µ': '\\text{μ}',
 };
 
+const ROW_ENV_RE = /^(?:(?:p|b|B|v|V|small)?matrix|array|r?cases|aligned(?:at)?|align(?:at)?\*?|gathered|gather\*?|split|flalign\*?|multline\*?|eqnarray\*?|equation\*?|sub(?:stack|array))$/;
+const MATRIX_LIKE_ENV_RE = /^(?:p|b|B|v|V|small)?matrix$|^array$|^r?cases$|^sub(?:stack|array)$/;
+const UNIT_TOKEN_RE = /^(?:dm|cm|mm|km|nm|pm|fm|µm|μm|Å|mol|mmol|kmol|kg|mg|µg|μg|kJ|MJ|mJ|kW|MW|mW|kPa|MPa|GPa|hPa|kHz|MHz|GHz|Hz|mL|dL|cL|kV|mV|µV|μV|mA|µA|μA|mT|µT|μT|kN|mN|kΩ|MΩ|Ω|cal|kcal|atm|bar|torr|mmHg|Pa|eV|MeV|GeV|keV|rad|sr|deg|min|hr|hrs|sec|amu|Da|ppm|ppb|rpm|Wb|Bq|Gy|Sv|lm|lx|cd|N|J|W|V|A|C|F|H|T|S|K|L|M|g|m|s|h|u|°C|°F|%)(?:\^(?:\{-?\d+\}|-?\d+)|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+)?$/;
+
+function _isUnitTextArg(content) {
+    if (typeof content !== 'string') return false;
+    const trimmed = content.trim();
+    if (!trimmed || trimmed.length > 48) return false;
+    const tokens = trimmed.split(/[\s/·⋅*]+/).filter(Boolean);
+    if (tokens.length === 0) return false;
+    for (let i = 0; i < tokens.length; i++) {
+        if (!UNIT_TOKEN_RE.test(tokens[i])) return false;
+    }
+    return true;
+}
+
+function _healUnitDoubleBackslashSpace(seg) {
+    if (typeof seg !== 'string' || seg.indexOf('\\\\') === -1) return seg;
+    return seg
+        .replace(/(\\+)([ \t]+)(\\(?:text|mathrm|rm|textrm|mathsf|mathbf|operatorname)\{((?:[^{}]|\{[^}]*\})*)\})/g, (m, slashes, ws, macro, inner) => {
+            if (slashes.length !== 2) return m;
+            return _isUnitTextArg(inner) ? ('\\' + ws + macro) : m;
+        })
+        .replace(/(\\+)([ \t]+)(?=\\(?:Omega|mu|degree|circ|AA)\b|\\%|\^\\circ|\^\\degree)/g, (m, slashes, ws) => {
+            return slashes.length === 2 ? ('\\' + ws) : m;
+        });
+}
+
+function _healInlineDoubleBackslashSpace(seg) {
+    if (typeof seg !== 'string' || seg.indexOf('\\\\') === -1) return seg;
+    return seg.replace(/(\\+)(?=[ \t])/g, (m, slashes) => (slashes.length === 2 ? '\\' : m));
+}
+
+function _healProseBareUnitSlash(seg) {
+    if (typeof seg !== 'string' || seg.indexOf('\\\\') === -1) return seg;
+    return seg.replace(/(\\+)(?=[ \t]+\\(?:text|mathrm|rm|textrm|mathsf|mathbf|operatorname|Omega|mu|circ|degree|times|cdot|pm|le|ge|neq|to|frac)\b)/g, (m, slashes) => {
+        return slashes.length === 2 ? '' : m;
+    });
+}
+
+function _repairRowEnvOwnText(parts, envName) {
+    const joined = parts.join('');
+    const hasRowBreak = /\\\\/.test(joined);
+    const ampMatches = joined.match(/&/g);
+    const ampCount = ampMatches ? ampMatches.length : 0;
+    const repairSpaces = !hasRowBreak && (MATRIX_LIKE_ENV_RE.test(envName) || ampCount >= 2);
+    return parts.map(part => {
+        let fixed = _healUnitDoubleBackslashSpace(part)
+            .replace(/(\\+)(?=[\d\-\r\n])/g, (m, slashes) => (slashes.length === 1 ? '\\\\' : m));
+        if (repairSpaces) {
+            fixed = fixed.replace(/(\\+)(?=[ \t]+(?!\\(?:text|mathrm|rm|textrm|mathsf|mathbf|operatorname|si|unit)\b))/g, (m, slashes) => (slashes.length === 1 ? '\\\\' : m));
+        }
+        return fixed;
+    });
+}
+
+function _processEnvsInSegment(seg, transformOutside) {
+    if (typeof seg !== 'string' || !seg) return seg;
+    if (seg.indexOf('\\begin{') === -1) return transformOutside(seg);
+
+    // Split `seg` into alternating outside-text gaps and outermost
+    // `\begin{env}...\end{env}` blocks (nesting-aware so a nested `\begin{cases}`
+    // never closes an outer `\begin{aligned}`).
+    const openRe = /\\begin\{([^}]*)\}/g;
+    const chunks = [];
+    let cursor = 0;
+    let om;
+    while ((om = openRe.exec(seg)) !== null) {
+        if (om.index < cursor) continue;
+        let depth = 1;
+        const scan = /\\begin\{([^}]*)\}|\\end\{([^}]*)\}/g;
+        scan.lastIndex = om.index + om[0].length;
+        let sm;
+        let closeStart = -1;
+        let closeEnd = -1;
+        while ((sm = scan.exec(seg)) !== null) {
+            if (sm[1] !== undefined) {
+                depth++;
+            } else {
+                depth--;
+                if (depth === 0) {
+                    closeStart = sm.index;
+                    closeEnd = sm.index + sm[0].length;
+                    break;
+                }
+            }
+        }
+        if (closeStart === -1) break;
+
+        if (om.index > cursor) {
+            chunks.push({ isEnv: false, text: seg.slice(cursor, om.index) });
+        }
+        const envName = om[1];
+        const openTag = om[0];
+        const inner = seg.slice(om.index + openTag.length, closeStart);
+        const closeTag = seg.slice(closeStart, closeEnd);
+
+        // Recurse on `inner` first to handle any nested environments, then
+        // apply this environment's own-text transform over its non-nested chunks.
+        let processedInner;
+        if (ROW_ENV_RE.test(envName)) {
+            processedInner = _processEnvInnerWithRowRepair(inner, envName);
+        } else {
+            processedInner = _processEnvsInSegment(inner, _healUnitDoubleBackslashSpace);
+        }
+        chunks.push({ isEnv: true, text: openTag + processedInner + closeTag });
+        cursor = closeEnd;
+        openRe.lastIndex = closeEnd;
+    }
+    if (cursor < seg.length) {
+        chunks.push({ isEnv: false, text: seg.slice(cursor) });
+    }
+    return chunks.map(c => (c.isEnv ? c.text : transformOutside(c.text))).join('');
+}
+
+function _processEnvInnerWithRowRepair(inner, envName) {
+    if (inner.indexOf('\\begin{') === -1) {
+        return _repairRowEnvOwnText([inner], envName)[0];
+    }
+    const openRe = /\\begin\{([^}]*)\}/g;
+    const segments = [];
+    const ownIndices = [];
+    let cursor = 0;
+    let om;
+    while ((om = openRe.exec(inner)) !== null) {
+        if (om.index < cursor) continue;
+        let depth = 1;
+        const scan = /\\begin\{([^}]*)\}|\\end\{([^}]*)\}/g;
+        scan.lastIndex = om.index + om[0].length;
+        let sm;
+        let closeStart = -1;
+        let closeEnd = -1;
+        while ((sm = scan.exec(inner)) !== null) {
+            if (sm[1] !== undefined) depth++;
+            else {
+                depth--;
+                if (depth === 0) {
+                    closeStart = sm.index;
+                    closeEnd = sm.index + sm[0].length;
+                    break;
+                }
+            }
+        }
+        if (closeStart === -1) break;
+        if (om.index > cursor) {
+            ownIndices.push(segments.length);
+            segments.push(inner.slice(cursor, om.index));
+        }
+        const nestedEnv = om[1];
+        const openTag = om[0];
+        const nestedInner = inner.slice(om.index + openTag.length, closeStart);
+        const closeTag = inner.slice(closeStart, closeEnd);
+        const processedNested = ROW_ENV_RE.test(nestedEnv)
+            ? _processEnvInnerWithRowRepair(nestedInner, nestedEnv)
+            : _processEnvsInSegment(nestedInner, _healUnitDoubleBackslashSpace);
+        segments.push(openTag + processedNested + closeTag);
+        cursor = closeEnd;
+        openRe.lastIndex = closeEnd;
+    }
+    if (cursor < inner.length) {
+        ownIndices.push(segments.length);
+        segments.push(inner.slice(cursor));
+    }
+    const repairedOwn = _repairRowEnvOwnText(ownIndices.map(idx => segments[idx]), envName);
+    for (let i = 0; i < ownIndices.length; i++) {
+        segments[ownIndices[i]] = repairedOwn[i];
+    }
+    return segments.join('');
+}
+
+/**
+ * Render-time defensive pass for inline KaTeX expressions (`$...$`, `\(...\)`).
+ * Collapses spurious `\\ ` newlines back to `\ ` outside row environments
+ * while preserving `\\` row separators inside nested `\begin{cases}` /
+ * `\begin{pmatrix}` / `\begin{aligned}` etc.
+ */
+export function sanitizeInlineMathExpr(expr) {
+    if (typeof expr !== 'string' || expr.indexOf('\\\\') === -1) return expr;
+    return _processEnvsInSegment(expr, _healInlineDoubleBackslashSpace);
+}
+
 export function repairLatex(s) {
     if (typeof s !== 'string') return s;
-    return s
+    const normalized = s
         // Unicode first so the backslashes it introduces (\times, \neq) sit
-        // before a LETTER and are never re-doubled by the row-break rule below.
+        // before a LETTER.
         .replace(/[≠≢≤≥±×∞≡→°µ]/g, (c) => LATEX_UNICODE_MAP[c] || c)
-        // Lookbehind-free row-break repair. Regex lookbehind (?<!) throws a
-        // SyntaxError on Safari < 16.4 (older iPads) — that crashed every
-        // ingest AND every load-time bank repair on those devices. Semantics
-        // are identical: a lone backslash before a space/digit/hyphen is a
-        // collapsed `\\` separator artifact and gets re-stamped to `\\`;
-        // already-doubled `\\` (real row breaks) is never touched.
-        .replace(/(^|[^\\])\\(?=[\s\d-])/g, (m, pre) => pre + '\\\\')
         .replace(/\\n(?=[A-Z])/g, '\n')
         // Surviving double-backslash artifacts before macro names / braces
         // (`\\frac`, `\\{`, `\\}`) are normalized to a single backslash. Real
@@ -2102,10 +2292,37 @@ export function repairLatex(s) {
         .replace(/\\\\(?=[a-zA-Z{}])/g, '\\')
         // KaTeX has no align/equation/eqnarray/gather environments — Gemini
         // dumps love them, and KaTeX renders the env name as red raw source.
-        // Normalize to the supported `aligned` (idempotent: after one pass the
-        // env names no longer match).
+        // Normalize to `aligned` BEFORE environment scanning so row-env rules
+        // apply uniformly.
         .replace(/\\begin\{(align|equation|eqnarray|gather|flalign|multline)\*?\}/g, '\\begin{aligned}')
         .replace(/\\end\{(align|equation|eqnarray|gather|flalign|multline)\*?\}/g, '\\end{aligned}');
+
+    const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^\$]+)\$|\\\(([\s\S]+?)\\\)/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = MATH.exec(normalized)) !== null) {
+        if (m.index > last) {
+            out += _processEnvsInSegment(normalized.slice(last, m.index), _healProseBareUnitSlash);
+        }
+        const dbl = m[1], brk = m[2], inl = m[3], paren = m[4];
+        if (dbl !== undefined) {
+            out += '$$' + _processEnvsInSegment(dbl, _healUnitDoubleBackslashSpace) + '$$';
+        } else if (brk !== undefined) {
+            out += '\\[' + _processEnvsInSegment(brk, _healUnitDoubleBackslashSpace) + '\\]';
+        } else if (inl !== undefined) {
+            out += '$' + _processEnvsInSegment(inl, _healInlineDoubleBackslashSpace) + '$';
+        } else if (paren !== undefined) {
+            out += '\\(' + _processEnvsInSegment(paren, _healInlineDoubleBackslashSpace) + '\\)';
+        } else {
+            out += m[0];
+        }
+        last = m.index + m[0].length;
+    }
+    if (last < normalized.length) {
+        out += _processEnvsInSegment(normalized.slice(last), _healProseBareUnitSlash);
+    }
+    return out;
 }
 
 /**
@@ -2449,6 +2666,33 @@ async function _doSaveAll() {
  * options, numeric, subjective, etc.) are never touched. Runs at every cold
  * load; the repaired shape persists on the next save.
  */
+function _repairQuestionLatexFields(q) {
+    if (!q || typeof q !== 'object') return;
+    // ── Deterministic LaTeX repair migration ──────────────────────────
+    // Heals old batches (broken matrix row breaks, spurious `\\ ` inline
+    // unit breaks, literal "\nList", and raw unicode math glyphs) WITHOUT
+    // re-stamping. Idempotent — already correct fields pass through
+    // untouched. Persists on the next save.
+    for (const field of ['extractedText', 'correctAnswer', 'solution', 'hint']) {
+        if (typeof q[field] === 'string') q[field] = repairLatex(q[field]);
+    }
+    if (Array.isArray(q.correctAnswer)) {
+        for (let i = 0; i < q.correctAnswer.length; i++) {
+            if (typeof q.correctAnswer[i] === 'string') q.correctAnswer[i] = repairLatex(q.correctAnswer[i]);
+        }
+    }
+    if (Array.isArray(q.options)) {
+        for (let i = 0; i < q.options.length; i++) {
+            if (typeof q.options[i] === 'string') {
+                // Self-heal legacy imports that stored the raw Gem option
+                // marker ("A) ...", "B. ..."): the UI already renders its
+                // own letter badge, so keep only the option body.
+                q.options[i] = repairLatex(q.options[i].replace(/^\(?[A-Da-d][)\.]\s+/, '').trim());
+            }
+        }
+    }
+}
+
 function _repairQuestionBank() {
     const bank = AppState.questionBank;
     if (!Array.isArray(bank)) return;
@@ -2460,28 +2704,7 @@ function _repairQuestionBank() {
         if (Array.isArray(q.correctAnswer) && q.correctAnswer.length > 0 && noOptions) {
             q.correctAnswer = q.correctAnswer.join(', ');
         }
-        // ── Deterministic LaTeX repair migration ──────────────────────────
-        // Heals old batches (broken matrix row breaks, literal "\nList", and
-        // raw unicode math glyphs) WITHOUT re-stamping. Idempotent — already
-        // correct fields pass through untouched. Persists on the next save.
-        for (const field of ['extractedText', 'correctAnswer', 'solution', 'hint']) {
-            if (typeof q[field] === 'string') q[field] = repairLatex(q[field]);
-        }
-        if (Array.isArray(q.correctAnswer)) {
-            for (let i = 0; i < q.correctAnswer.length; i++) {
-                if (typeof q.correctAnswer[i] === 'string') q.correctAnswer[i] = repairLatex(q.correctAnswer[i]);
-            }
-        }
-        if (Array.isArray(q.options)) {
-            for (let i = 0; i < q.options.length; i++) {
-                if (typeof q.options[i] === 'string') {
-                    // Self-heal legacy imports that stored the raw Gem option
-                    // marker ("A) ...", "B. ..."): the UI already renders its
-                    // own letter badge, so keep only the option body.
-                    q.options[i] = repairLatex(q.options[i].replace(/^\(?[A-Da-d][)\.]\s+/, '').trim());
-                }
-            }
-        }
+        _repairQuestionLatexFields(q);
     }
 }
 
