@@ -8576,6 +8576,17 @@ body.fi-full-open { overflow: hidden; }
   font-family: Georgia, serif; font-style: italic; font-size: 13px;
   color: rgba(255, 250, 240, 0.6);
 }
+.gb-quote[hidden],
+.gb-quote-by[hidden] {
+  display: none;
+}
+.gb-quote-box.gb-plate-minimal {
+  padding: 18px 24px;
+  width: min(420px, 84vw);
+}
+.gb-quote-box.gb-plate-minimal .gb-plaque {
+  margin-bottom: 0;
+}
 
 .gb-actions {
   margin-top: 18px;
@@ -15253,6 +15264,48 @@ body:has(#view-pomodoro.active) #pomo-mini-widget {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 10.5px;
     color: #cbd5e1;
+}
+.da-side-id {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.da-side.is-right .da-side-id {
+    flex-direction: row-reverse;
+}
+.da-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--obs-edge, rgba(229, 192, 123, 0.28));
+    background: rgba(6, 7, 10, 0.72);
+    color: rgba(242, 237, 227, 0.55);
+}
+.da-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    filter: saturate(0.84) contrast(1.04);
+}
+.da-avatar--ghost {
+    border-color: rgba(242, 237, 227, 0.22);
+}
+.da-avatar--ghost .da-avatar-img {
+    transform: scaleX(-1);
+    filter: grayscale(1) contrast(1.08) brightness(0.86);
+    opacity: 0.48;
+}
+.da-avatar--mark svg {
+    width: 18px;
+    height: 18px;
+    opacity: 0.72;
 }
 .da-vs {
     display: flex;

@@ -28,7 +28,7 @@
 // later breaks work offline; if the image can't load a procedural
 // "aurora" painting is generated so the ritual never breaks.
 
-import { idbSet, idbGet } from './storage.js';
+import { AppState, idbSet, idbGet, fetchMediaFromDrive } from './storage.js';
 
 // ── Art + quote pool (public domain) ────────────────────────────────────────
 const _wiki = (file) => file;
@@ -97,6 +97,7 @@ const PAINTINGS = [
 ];
 
 const ROTATION_KEY = 'jeemax_gallery_rotation_v1';
+const PLATE_ROTATION_KEY = 'jeemax_gallery_plate_rot_v1';
 const ART_CACHE_PREFIX = 'galleryArt:';
 
 // ── Tuning ──────────────────────────────────────────────────────────────────
@@ -266,8 +267,8 @@ function abort(immediate = false) {
 
 function isActive() { return _active; }
 
-export const GalleryBreak = { begin, setProgress, finish, reverseOut, abort, isActive };
-window.GalleryBreak = GalleryBreak;
+export const GalleryBreak = { begin, setProgress, finish, reverseOut, abort, isActive, pickBreakItem: _pickPainting };
+if (typeof window !== 'undefined') window.GalleryBreak = GalleryBreak;
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  TEXTURE SEEDING (fresh every break)
@@ -846,6 +847,13 @@ function _drawArtCover(w, h) {
   const dw = iw * scale, dh = ih * scale;
   // Static: the painting sits perfectly still while the reveal slowly develops
   // it — motion belongs to the edge, not the art.
+  if (_painting && _painting.kind === 'plate') {
+    _ctx.save();
+    try { _ctx.filter = 'saturate(0.86) contrast(1.03)'; } catch (_) {}
+    _ctx.drawImage(_art, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    _ctx.restore();
+    return;
+  }
   _ctx.drawImage(_art, (w - dw) / 2, (h - dh) / 2, dw, dh);
 }
 
@@ -854,6 +862,18 @@ function _easeInOutSine(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
 // ═══════════════════════════════════════════════════════════════════════════
 //  QUOTE + CONTINUE
 // ═══════════════════════════════════════════════════════════════════════════
+
+function _formatPlatePlaque(createdAt) {
+  const ts = Number(createdAt);
+  if (!ts || !isFinite(ts)) return 'PERSONAL PLATE';
+  try {
+    const d = new Date(ts);
+    const mon = d.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+    return `PLATE · ${mon} ${d.getFullYear()}`;
+  } catch (_) {
+    return 'PERSONAL PLATE';
+  }
+}
 
 function _showQuote() {
   if (!_active || !_quoteBox || _gen !== _showQuoteGen) return;
@@ -873,10 +893,44 @@ function _showQuote() {
       swBtn.textContent = _finishOpts.secondaryLabel || 'Change Subject';
     }
   }
-  _quoteBox.querySelector('#gb-plaque').textContent =
-    `${_painting.title} · ${_painting.artist}, ${_painting.year}`;
-  _quoteBox.querySelector('#gb-quote').textContent = _painting.quote;
-  _quoteBox.querySelector('#gb-quote-by').textContent = _painting.by ? '— ' + _painting.by : '';
+  const plaqueEl = _quoteBox.querySelector('#gb-plaque');
+  const quoteEl = _quoteBox.querySelector('#gb-quote');
+  const byEl = _quoteBox.querySelector('#gb-quote-by');
+
+  if (_painting && _painting.kind === 'plate') {
+    const plates = _getAvailablePlates();
+    const live = plates.find(p => p.id === _painting.plateId);
+    const caption = ((live && live.caption) || _painting.caption || '').trim();
+    if (plaqueEl) plaqueEl.textContent = _formatPlatePlaque(_painting.createdAt);
+    if (quoteEl) {
+      if (caption) {
+        quoteEl.textContent = caption;
+        quoteEl.hidden = false;
+        _quoteBox.classList.remove('gb-plate-minimal');
+      } else {
+        quoteEl.textContent = '';
+        quoteEl.hidden = true;
+        _quoteBox.classList.add('gb-plate-minimal');
+      }
+    }
+    if (byEl) {
+      byEl.textContent = '';
+      byEl.hidden = true;
+    }
+  } else {
+    _quoteBox.classList.remove('gb-plate-minimal');
+    if (plaqueEl) {
+      plaqueEl.textContent = `${_painting.title} · ${_painting.artist}, ${_painting.year}`;
+    }
+    if (quoteEl) {
+      quoteEl.hidden = false;
+      quoteEl.textContent = _painting.quote;
+    }
+    if (byEl) {
+      byEl.hidden = false;
+      byEl.textContent = _painting.by ? '— ' + _painting.by : '';
+    }
+  }
   _quoteBox.classList.add('gb-visible');
   _chime();
   setTimeout(() => {
@@ -923,7 +977,74 @@ function _onContinueClick() {
 //  ART PIPELINE (rotation + IndexedDB cache + procedural fallback)
 // ═══════════════════════════════════════════════════════════════════════════
 
+function _getAvailablePlates() {
+  const raw = (AppState && Array.isArray(AppState.personalPlates)) ? AppState.personalPlates : [];
+  return raw.filter(p => p && p.id && (p.dataUrl || p.driveImageId));
+}
+
+function _shuffleIds(ids) {
+  const arr = [...ids];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function _pickPersonalPlate(plates) {
+  let prot = null;
+  try { prot = JSON.parse(localStorage.getItem(PLATE_ROTATION_KEY)); } catch (_) {}
+  const ids = plates.map(p => p.id);
+  const idSet = new Set(ids);
+  const validOrder = prot && Array.isArray(prot.plateOrder)
+    && prot.plateOrder.length === ids.length
+    && prot.plateOrder.every(id => idSet.has(id))
+    && typeof prot.plateNext === 'number'
+    && prot.plateNext < prot.plateOrder.length;
+
+  let order = validOrder ? prot.plateOrder : _shuffleIds(ids);
+  let next = validOrder ? prot.plateNext : 0;
+  if (!validOrder && prot && prot.lastPlateId && order.length > 1 && order[0] === prot.lastPlateId) {
+    [order[0], order[order.length - 1]] = [order[order.length - 1], order[0]];
+  }
+  const pickedId = order[next];
+  const plate = plates.find(p => p.id === pickedId) || plates[0];
+  next += 1;
+  try {
+    localStorage.setItem(PLATE_ROTATION_KEY, JSON.stringify({
+      lastKind: 'plate',
+      lastPlateId: plate.id,
+      plateOrder: order,
+      plateNext: next,
+    }));
+  } catch (_) {}
+  return {
+    kind: 'plate',
+    id: 'plate:' + plate.id,
+    plateId: plate.id,
+    caption: typeof plate.caption === 'string' ? plate.caption.trim() : '',
+    dataUrl: plate.dataUrl || null,
+    driveImageId: plate.driveImageId || null,
+    createdAt: Number(plate.createdAt) || 0,
+  };
+}
+
 function _pickPainting() {
+  const plates = _getAvailablePlates();
+  if (plates.length > 0) {
+    let prot = null;
+    try { prot = JSON.parse(localStorage.getItem(PLATE_ROTATION_KEY)); } catch (_) {}
+    if (!prot || prot.lastKind !== 'plate') {
+      return _pickPersonalPlate(plates);
+    }
+    try {
+      localStorage.setItem(PLATE_ROTATION_KEY, JSON.stringify({
+        ...prot,
+        lastKind: 'museum',
+      }));
+    } catch (_) {}
+  }
+
   let rot = null;
   try { rot = JSON.parse(localStorage.getItem(ROTATION_KEY)); } catch (_) { /* ignore */ }
   if (!rot || !Array.isArray(rot.order) || rot.order.length !== PAINTINGS.length
@@ -938,8 +1059,10 @@ function _pickPainting() {
   const painting = PAINTINGS[rot.order[rot.next]];
   rot.next += 1;
   try { localStorage.setItem(ROTATION_KEY, JSON.stringify(rot)); } catch (_) { /* ignore */ }
-  return painting;
+  return { kind: 'museum', ...painting };
 }
+
+export { _pickPainting as pickBreakItem };
 
 const _apiUrl = (file) =>
   'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*'
@@ -951,6 +1074,25 @@ const _filePathUrl = (file) =>
   + encodeURIComponent(file) + '?width=1600';
 
 async function _loadArt(painting) {
+  if (painting && painting.kind === 'plate') {
+    const live = _getAvailablePlates().find(p => p.id === painting.plateId);
+    let dataUrl = (live && live.dataUrl) || painting.dataUrl || null;
+    if (!dataUrl && painting.driveImageId && AppState && AppState.driveAccessToken) {
+      try {
+        dataUrl = await fetchMediaFromDrive(painting.driveImageId, AppState.driveAccessToken);
+        if (dataUrl && live) live.dataUrl = dataUrl;
+      } catch (_) {}
+    }
+    if (!dataUrl) throw new Error('Personal plate image unavailable');
+    if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+      try {
+        const blob = await (await fetch(dataUrl)).blob();
+        return await createImageBitmap(blob);
+      } catch (_) { /* fall through to HTMLImageElement */ }
+    }
+    return await _plainImg(dataUrl);
+  }
+
   const cacheKey = ART_CACHE_PREFIX + painting.id;
   let blob = null;
   try { blob = await idbGet(cacheKey); } catch (_) { /* cache miss ok */ }

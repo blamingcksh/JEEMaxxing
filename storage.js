@@ -1207,6 +1207,9 @@ export const AppState = {
     currentFilter: 'all',
     bountyMode: false,
     profilePicData: null,
+    profileMediaMeta: { pfpDriveId: null, pfpUpdatedAt: 0 },
+    personalPlates: [],
+    personalPlatesUpdatedAt: 0,
     newErrorPicData: null,
     moodMultiplier: 1.0,
     currentErrorSubject: 'physics',
@@ -2613,9 +2616,12 @@ async function _doSaveAll() {
     entries.push(['baseErrChem', baseErrorTargets.chemistry]);
     entries.push(['baseErrMath', baseErrorTargets.maths]);
 
-    if (AppState.profilePicData) {
-        entries.push(['jeemax_profile_pic', AppState.profilePicData]);
-    }
+    entries.push(['jeemax_profile_pic', AppState.profilePicData || null]);
+    entries.push(['jeemax_profile_meta', (AppState.profileMediaMeta && typeof AppState.profileMediaMeta === 'object')
+        ? { pfpDriveId: AppState.profileMediaMeta.pfpDriveId || null, pfpUpdatedAt: Number(AppState.profileMediaMeta.pfpUpdatedAt) || 0 }
+        : { pfpDriveId: null, pfpUpdatedAt: 0 }]);
+    entries.push(['jeemax_personal_plates_v1', Array.isArray(AppState.personalPlates) ? AppState.personalPlates.slice(0, 5) : []]);
+    entries.push(['jeemax_plates_updated_at', Number(AppState.personalPlatesUpdatedAt) || 0]);
 
     await idbSetMany(entries);
 
@@ -2721,7 +2727,8 @@ export async function loadDataAsync() {
             'jeemax_chapter_weights_ai', 'jeemax_chapter_weights_user',
             'jeemax_mocks', 'jeemax_mock_focus',
             'jeemax_exam_date',
-            'jeemax_username', 'jeemax_profile_pic', 'gemini_api_key',
+            'jeemax_username', 'jeemax_profile_pic', 'jeemax_profile_meta',
+            'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key',
             'jeeTargetLockDate', 'basePhys', 'baseChem', 'baseMath',
             'baseErrPhys', 'baseErrChem', 'baseErrMath',
         ]);
@@ -2763,6 +2770,9 @@ export async function loadDataAsync() {
     const savedFlowSliderVisible = g['jeemax_flow_slider_visible'];
     const username = g['jeemax_username'];
     const pfp = g['jeemax_profile_pic'];
+    const savedProfileMeta = g['jeemax_profile_meta'];
+    const savedPersonalPlates = g['jeemax_personal_plates_v1'];
+    const savedPlatesUpdatedAt = g['jeemax_plates_updated_at'];
     const savedKey = g['gemini_api_key'];
     const lockDate = g['jeeTargetLockDate'];
     const basePhys = g['basePhys'];
@@ -2891,10 +2901,29 @@ export async function loadDataAsync() {
         document.getElementById('set-username').value = username;
     }
 
-    if (pfp) {
-        AppState.profilePicData = pfp;
-        document.getElementById('display-pfp').src = pfp;
-    }
+    AppState.profilePicData = (typeof pfp === 'string' && pfp.length > 0) ? pfp : null;
+    try {
+        const pfpEl = document.getElementById('display-pfp');
+        if (pfpEl && AppState.profilePicData) pfpEl.src = AppState.profilePicData;
+    } catch (_) {}
+
+    AppState.profileMediaMeta = (savedProfileMeta && typeof savedProfileMeta === 'object' && !Array.isArray(savedProfileMeta))
+        ? {
+            pfpDriveId: savedProfileMeta.pfpDriveId || null,
+            pfpUpdatedAt: Number(savedProfileMeta.pfpUpdatedAt) || 0,
+        }
+        : { pfpDriveId: null, pfpUpdatedAt: 0 };
+
+    AppState.personalPlates = Array.isArray(savedPersonalPlates)
+        ? savedPersonalPlates.filter(p => p && typeof p === 'object' && p.id).slice(0, 5)
+        : [];
+    AppState.personalPlatesUpdatedAt = Number(savedPlatesUpdatedAt) || 0;
+
+    try {
+        if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+            document.dispatchEvent(new CustomEvent('jeemax:mediaupdate', { detail: { kind: 'all' } }));
+        }
+    } catch (_) {}
 
     if (savedKey) {
         AppState.geminiApiKey = savedKey;
@@ -3170,6 +3199,50 @@ export async function getCloudSolvedTotal() {
     return st ? st.total : null;
 }
 
+export async function syncIdentityMediaToDrive() {
+    if (!AppState.driveAccessToken || !AppState.cloudFolderId) return false;
+    let changed = false;
+    try {
+        if (!AppState.profileMediaMeta || typeof AppState.profileMediaMeta !== 'object') {
+            AppState.profileMediaMeta = { pfpDriveId: null, pfpUpdatedAt: 0 };
+        }
+        if (AppState.profilePicData && typeof AppState.profilePicData === 'string' && AppState.profilePicData.startsWith('data:image/') && !AppState.profileMediaMeta.pfpDriveId) {
+            try {
+                const ext = AppState.profilePicData.includes('image/webp') ? 'webp' : 'jpg';
+                const fid = await uploadMediaToDrive(AppState.profilePicData, `PFP_current.${ext}`, AppState.cloudFolderId, AppState.driveAccessToken);
+                if (fid) {
+                    AppState.profileMediaMeta.pfpDriveId = fid;
+                    if (!AppState.profileMediaMeta.pfpUpdatedAt) AppState.profileMediaMeta.pfpUpdatedAt = Date.now();
+                    changed = true;
+                }
+            } catch (e) { console.warn('[cloud] PFP upload fault:', e); }
+        }
+        if (Array.isArray(AppState.personalPlates)) {
+            for (const plate of AppState.personalPlates) {
+                if (plate && plate.dataUrl && typeof plate.dataUrl === 'string' && plate.dataUrl.startsWith('data:image/') && !plate.driveImageId) {
+                    try {
+                        const ext = plate.dataUrl.includes('image/webp') ? 'webp' : 'jpg';
+                        const fid = await uploadMediaToDrive(plate.dataUrl, `Plate_${plate.id}.${ext}`, AppState.cloudFolderId, AppState.driveAccessToken);
+                        if (fid) {
+                            plate.driveImageId = fid;
+                            changed = true;
+                        }
+                    } catch (e) { console.warn('[cloud] Plate upload fault:', e); }
+                }
+            }
+        }
+        if (changed) {
+            await idbSetMany([
+                ['jeemax_profile_meta', AppState.profileMediaMeta],
+                ['jeemax_personal_plates_v1', Array.isArray(AppState.personalPlates) ? AppState.personalPlates.slice(0, 5) : []],
+            ]);
+        }
+    } catch (e) {
+        console.warn('[cloud] syncIdentityMediaToDrive fault:', e);
+    }
+    return changed;
+}
+
 export async function executeUnifiedSync() {
     return;
 }
@@ -3234,6 +3307,72 @@ async function _legacyExecuteUnifiedSyncDisabled() {
                             AppState.examDate = cloudState.examDate;
                             try { saveAllAsync().catch(() => {}); } catch (_) {}
                         }
+                        let identityMediaPulled = false;
+                        if (cloudState.profileMeta && typeof cloudState.profileMeta === 'object') {
+                            const remotePfpAt = Number(cloudState.profileMeta.pfpUpdatedAt) || 0;
+                            const localPfpAt = Number(AppState.profileMediaMeta && AppState.profileMediaMeta.pfpUpdatedAt) || 0;
+                            if (remotePfpAt > localPfpAt) {
+                                const remoteDriveId = cloudState.profileMeta.pfpDriveId || null;
+                                if (remoteDriveId) {
+                                    try {
+                                        const fetchedPfp = await fetchMediaFromDrive(remoteDriveId, AppState.driveAccessToken);
+                                        if (fetchedPfp) {
+                                            AppState.profilePicData = fetchedPfp;
+                                            AppState.profileMediaMeta = { pfpDriveId: remoteDriveId, pfpUpdatedAt: remotePfpAt };
+                                            identityMediaPulled = true;
+                                        }
+                                    } catch (_) {}
+                                } else {
+                                    AppState.profilePicData = null;
+                                    AppState.profileMediaMeta = { pfpDriveId: null, pfpUpdatedAt: remotePfpAt };
+                                    identityMediaPulled = true;
+                                }
+                            }
+                        }
+                        if (Array.isArray(cloudState.personalPlates)) {
+                            const remotePlatesAt = Number(cloudState.personalPlatesUpdatedAt) || 0;
+                            const localPlatesAt = Number(AppState.personalPlatesUpdatedAt) || 0;
+                            const localList = Array.isArray(AppState.personalPlates) ? AppState.personalPlates : [];
+                            if (remotePlatesAt > localPlatesAt || (localList.length === 0 && cloudState.personalPlates.length > 0)) {
+                                const byId = new Map(localList.map(p => [p.id, p]));
+                                const nextPlates = [];
+                                for (const rp of cloudState.personalPlates.slice(0, 5)) {
+                                    if (!rp || !rp.id) continue;
+                                    const existing = byId.get(rp.id);
+                                    let dataUrl = (existing && existing.dataUrl) || null;
+                                    let thumbUrl = (existing && existing.thumbUrl) || null;
+                                    if (!dataUrl && rp.driveImageId) {
+                                        try { dataUrl = await fetchMediaFromDrive(rp.driveImageId, AppState.driveAccessToken); } catch (_) {}
+                                    }
+                                    if (dataUrl || rp.driveImageId) {
+                                        nextPlates.push({
+                                            id: String(rp.id),
+                                            caption: typeof rp.caption === 'string' ? rp.caption.slice(0, 120) : '',
+                                            dataUrl: dataUrl || null,
+                                            thumbUrl: thumbUrl || dataUrl || null,
+                                            pixelRgb: Array.isArray(rp.pixelRgb) && rp.pixelRgb.length === 420 ? rp.pixelRgb : (existing ? existing.pixelRgb : null),
+                                            driveImageId: rp.driveImageId || null,
+                                            createdAt: Number(rp.createdAt) || Date.now(),
+                                            updatedAt: Number(rp.updatedAt) || Date.now(),
+                                        });
+                                    }
+                                }
+                                AppState.personalPlates = nextPlates;
+                                AppState.personalPlatesUpdatedAt = remotePlatesAt || Date.now();
+                                identityMediaPulled = true;
+                            }
+                        }
+                        if (identityMediaPulled) {
+                            try {
+                                const pfpEl = document.getElementById('display-pfp');
+                                if (pfpEl && AppState.profilePicData) pfpEl.src = AppState.profilePicData;
+                            } catch (_) {}
+                            try {
+                                if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                                    document.dispatchEvent(new CustomEvent('jeemax:mediaupdate', { detail: { kind: 'all' } }));
+                                }
+                            } catch (_) {}
+                        }
                     }
                 }
             }
@@ -3247,6 +3386,10 @@ async function _legacyExecuteUnifiedSyncDisabled() {
         await idbSet('jeemax_chapters', AppState.chapters);
         await idbSet('jeemax_solved', solved);
         await idbSet('jeemax_study_secs', studySecs);
+        await idbSet('jeemax_profile_pic', AppState.profilePicData || null);
+        await idbSet('jeemax_profile_meta', AppState.profileMediaMeta || { pfpDriveId: null, pfpUpdatedAt: 0 });
+        await idbSet('jeemax_personal_plates_v1', Array.isArray(AppState.personalPlates) ? AppState.personalPlates.slice(0, 5) : []);
+        await idbSet('jeemax_plates_updated_at', Number(AppState.personalPlatesUpdatedAt) || 0);
         await updateDailyHistory();
         _ui('updateUI'); _ui('updateStudyTimeHeader'); _ui('renderErrorMatrixFromBank');
 
@@ -3262,9 +3405,37 @@ async function _legacyExecuteUnifiedSyncDisabled() {
                 return;
             }
         }
+        // Upload any un-synced PFP / Personal Plates before pushing state JSON
+        try { await syncIdentityMediaToDrive(); } catch (_) {}
         // Strip inline images from the cloud payload (mirrors syncStateToCloud)
         // — driveImageId re-fetches them on demand; keeps Drive JSON lean.
-        const payload = { date: todayLocalKey(), questionBank: AppState.questionBank.map(_stripBankImages), chapters: AppState.chapters, solved, studySecs, elo: { ...AppState.elo }, eloUpdatedAt: AppState.eloUpdatedAt || 0, examDate: AppState.examDate || null, dailyHistory: await getDailyHistory(), tombstones: [...(await _getTombstones())], wipeEpoch: localWipeEpoch };
+        const strippedPlates = (Array.isArray(AppState.personalPlates) ? AppState.personalPlates : []).slice(0, 5).map(p => ({
+            id: p.id,
+            caption: p.caption || '',
+            pixelRgb: Array.isArray(p.pixelRgb) ? p.pixelRgb : null,
+            driveImageId: p.driveImageId || null,
+            createdAt: Number(p.createdAt) || 0,
+            updatedAt: Number(p.updatedAt) || 0,
+        }));
+        const payload = {
+            date: todayLocalKey(),
+            questionBank: AppState.questionBank.map(_stripBankImages),
+            chapters: AppState.chapters,
+            solved,
+            studySecs,
+            elo: { ...AppState.elo },
+            eloUpdatedAt: AppState.eloUpdatedAt || 0,
+            examDate: AppState.examDate || null,
+            profileMeta: {
+                pfpDriveId: (AppState.profileMediaMeta && AppState.profileMediaMeta.pfpDriveId) || null,
+                pfpUpdatedAt: Number(AppState.profileMediaMeta && AppState.profileMediaMeta.pfpUpdatedAt) || 0,
+            },
+            personalPlatesUpdatedAt: Number(AppState.personalPlatesUpdatedAt) || 0,
+            personalPlates: strippedPlates,
+            dailyHistory: await getDailyHistory(),
+            tombstones: [...(await _getTombstones())],
+            wipeEpoch: localWipeEpoch,
+        };
         if (!fileId) {
             let createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
                 method: 'POST', headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' },

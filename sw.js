@@ -300,7 +300,11 @@
 // v142 - SUBTLE CHROMA WASH:
 //        Soften Practice & Vault OKLCH chroma-wash harmonies, blob alphas, and
 //        CSS saturation/opacities so background tints stay gentle and calm.
-const VERSION = 'jeemax-v142';
+// v143 - EMBEDDED PFP & PERSONAL PLATES:
+//        Add identity-media.js/css (inline pan/zoom cropper, Drive sync, 5
+//        Personal Plates), VITALS biometric PFP ring, Shadow Duel ghost-you
+//        portrait, Earned Rest personal plates, and pixel-room wall frame.
+const VERSION = 'jeemax-v143';
 
 const SHELL = [
   './',
@@ -309,6 +313,8 @@ const SHELL = [
   './heartbeat.css',
   './heartbeat.js',
   './heartbeat-audio.js',
+  './identity-media.css',
+  './identity-media.js',
   './chroma-wash.css',
   './chroma-wash.js',
   './chapter-galaxy.js',

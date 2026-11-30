@@ -86,6 +86,7 @@ import {
     profileForValue as _flowProfileForValue,
 } from './flow-slider.js';
 import { mountFlowSlider } from './slider-resident.js';
+import { initIdentityMedia, handlePfpFile as _handleIdentityPfpFile } from './identity-media.js';
 
 /** Stage full LU pricing context for the next solve unit logged through
  *  changeCount(). One-shot; silently ignored if the Directive isn't live. */
@@ -2393,27 +2394,30 @@ export function addChapter() {
 
 // ==================== SETTINGS ====================
 export function previewImage(event, target) {
-    const file = event.target.files[0];
-    if (file) {
+    const file = event && event.target && event.target.files && event.target.files[0];
+    if (!file) return;
+    if (target === 'pfp') {
+        _handleIdentityPfpFile(file).catch(console.error);
+        return;
+    }
+    if (target === 'error') {
         const reader = new FileReader();
         reader.onload = function (e) {
-            if (target === 'pfp') {
-                AppState.profilePicData = e.target.result;
-                document.getElementById('file-name-lbl').textContent = file.name;
-            } else if (target === 'error') {
-                AppState.newErrorPicData = e.target.result;
-                const successEl = document.getElementById('err-img-success');
-                if (successEl) successEl.style.display = 'block';
-            }
+            AppState.newErrorPicData = e.target.result;
+            const successEl = document.getElementById('err-img-success');
+            if (successEl) successEl.style.display = 'block';
         };
         reader.readAsDataURL(file);
     }
 }
 
 export async function saveProfile() {
-    const name = document.getElementById('set-username').value;
-    document.getElementById('display-username').textContent = name;
-    if (AppState.profilePicData) document.getElementById('display-pfp').src = AppState.profilePicData;
+    const nameEl = document.getElementById('set-username');
+    const name = nameEl ? nameEl.value : '';
+    const dispEl = document.getElementById('display-username');
+    if (dispEl) dispEl.textContent = name;
+    const pfpEl = document.getElementById('display-pfp');
+    if (pfpEl && AppState.profilePicData) pfpEl.src = AppState.profilePicData;
     await saveAllAsync();
     if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast('✔ Profile data locked in. Your build has been updated.');
     else alert("Profile data locked in. Your build has been updated.");
@@ -14175,6 +14179,7 @@ async function initApp() {
     });
 
     await loadDataAsync();
+    try { initIdentityMedia(); } catch (e) { console.error('[initApp] IdentityMedia init fault:', e); }
     try { await Heartbeat.init(); } catch (e) { console.error('[initApp] Heartbeat boot fault:', e); }
     const _bootFlatlined = !!(Heartbeat.isFlatlined && Heartbeat.isFlatlined());
     try { _renderCalibrationReport(); } catch (_) {}

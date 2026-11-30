@@ -1,5 +1,5 @@
 // ==================== POMODORO MODULE ====================
-import { formatTime, formatStudyDuration, saveAllAsync, studySecs, SessionFocus, MODE_TUNING } from './storage.js';
+import { AppState, formatTime, formatStudyDuration, saveAllAsync, studySecs, SessionFocus, MODE_TUNING } from './storage.js';
 import { GalleryBreak } from './gallery-break.js';
 import { NightGuard } from './nightguard.js';
 import {
@@ -944,7 +944,25 @@ function _duelDeltaLabel(s) {
     return { text: '0 DRAW', tone: 'draw' };
 }
 
-function _renderDuelAutopsyHtml(d, duel) {
+const _DUEL_RETICLE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>';
+
+export function duelAvatarHtml(side, duel) {
+    const pfp = (AppState && typeof AppState.profilePicData === 'string' && AppState.profilePicData.startsWith('data:image/'))
+        ? AppState.profilePicData
+        : '';
+    if (side === 'user') {
+        if (pfp) {
+            return `<span class="da-avatar da-avatar--user"><img class="da-avatar-img" src="${_escHtml(pfp)}" alt=""></span>`;
+        }
+        return `<span class="da-avatar da-avatar--mark" aria-hidden="true">${_DUEL_RETICLE_SVG}</span>`;
+    }
+    if (duel && duel.preset === 'yesterday' && pfp) {
+        return `<span class="da-avatar da-avatar--ghost"><img class="da-avatar-img" src="${_escHtml(pfp)}" alt=""></span>`;
+    }
+    return `<span class="da-avatar da-avatar--mark" aria-hidden="true">${_DUEL_RETICLE_SVG}</span>`;
+}
+
+export function _renderDuelAutopsyHtml(d, duel) {
     const u = duel.userStats || { pts: duel.userPts, graded: duel.gradedCount, correct: 0, accuracyPct: 0, avgSecs: 0 };
     const g = duel.ghostStats || { pts: duel.ghostPts, elo: null, graded: duel.gradedCount, correct: 0, accuracyPct: 0, avgSecs: 0 };
     const outcomeCls = duel.outcome === 'win' ? 'is-win'
@@ -996,7 +1014,10 @@ function _renderDuelAutopsyHtml(d, duel) {
     return `
         <div class="da-hero">
             <div class="da-side">
-                <span class="da-side-tag">YOU</span>
+                <div class="da-side-id">
+                    ${duelAvatarHtml('user', duel)}
+                    <span class="da-side-tag">YOU</span>
+                </div>
                 <span class="da-side-pts">${duel.userPts}</span>
                 <span class="da-side-sub">${u.correct}/${u.graded} ✓ (${u.accuracyPct}%) · ${formatSplitSecs(u.avgSecs)}/Q</span>
             </div>
@@ -1005,7 +1026,10 @@ function _renderDuelAutopsyHtml(d, duel) {
                 <span class="da-vs-gap">${_escHtml(gapText)}</span>
             </div>
             <div class="da-side is-right">
-                <span class="da-side-tag">${_escHtml(duel.shortLabel)}${g.elo ? ` · ${g.elo}` : ''}</span>
+                <div class="da-side-id">
+                    ${duelAvatarHtml('opponent', duel)}
+                    <span class="da-side-tag">${_escHtml(duel.shortLabel)}${g.elo ? ` · ${g.elo}` : ''}</span>
+                </div>
                 <span class="da-side-pts">${duel.ghostPts}</span>
                 <span class="da-side-sub">${g.correct}/${Math.max(1, g.graded)} ✓ (${g.accuracyPct}%) · ${formatSplitSecs(g.avgSecs)}/Q</span>
             </div>

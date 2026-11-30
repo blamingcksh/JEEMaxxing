@@ -255,6 +255,9 @@ let _flatlinePromise = null;
 let _hbChannel = null;
 let _lastLivePerfMs = null;
 let _lastLiveWallMs = null;
+let _lastVitalsPfpSrc = null;
+let _lastVitalsRingPct = null;
+let _lastVitalsRingColor = null;
 const _hbTabId = (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID()
     : 'hb-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -2985,6 +2988,52 @@ function _ensureDomContainers() {
     }
 }
 
+function _syncVitalsPfp(v) {
+    if (typeof document === 'undefined') return;
+    const vitalsBtn = document.getElementById('hb-vitals-btn');
+    const ring = document.getElementById('hb-vitals-ring');
+    const pfpImg = document.getElementById('hb-vitals-pfp');
+    const dot = document.getElementById('hb-vitals-dot');
+    if (!vitalsBtn || !ring || !pfpImg || !dot) return;
+
+    const pfp = (AppState && typeof AppState.profilePicData === 'string' && AppState.profilePicData.startsWith('data:image/'))
+        ? AppState.profilePicData
+        : null;
+
+    if (pfp) {
+        if (_lastVitalsPfpSrc !== pfp) {
+            _lastVitalsPfpSrc = pfp;
+            pfpImg.src = pfp;
+        }
+        ring.hidden = false;
+        dot.hidden = true;
+        if (vitalsBtn.classList) vitalsBtn.classList.add('has-pfp');
+
+        const vitals = v || getVitals();
+        const pct = Math.round(clamp(vitals.reservoirRatio, 0, 1) * 100) + '%';
+        const ringColor = vitals.frozen
+            ? '#6ee7b7'
+            : ((vitals.spectrum && vitals.spectrum.css) || '#9fd4ff');
+
+        if (_lastVitalsRingPct !== pct && ring.style) {
+            _lastVitalsRingPct = pct;
+            ring.style.setProperty('--hb-ring-pct', pct);
+        }
+        if (_lastVitalsRingColor !== ringColor && ring.style) {
+            _lastVitalsRingColor = ringColor;
+            ring.style.setProperty('--hb-ring-color', ringColor);
+        }
+    } else {
+        if (_lastVitalsPfpSrc !== null) {
+            _lastVitalsPfpSrc = null;
+            pfpImg.removeAttribute('src');
+        }
+        ring.hidden = true;
+        dot.hidden = false;
+        if (vitalsBtn.classList) vitalsBtn.classList.remove('has-pfp');
+    }
+}
+
 function _renderVitals() {
     if (typeof document === 'undefined') return;
     const v = getVitals();
@@ -2995,6 +3044,7 @@ function _renderVitals() {
 
     const vitalsBtn = document.getElementById('hb-vitals-btn');
     if (vitalsBtn && vitalsBtn.classList) vitalsBtn.classList.toggle('is-frozen', v.frozen);
+    _syncVitalsPfp(v);
 
     if (!_vitalsOpen) return;
     const clockEl = document.getElementById('hb-vitals-clock');
@@ -3391,6 +3441,7 @@ export async function initHeartbeat() {
                 closeNavMenu();
             }
         });
+        document.addEventListener('jeemax:mediaupdate', () => { _syncVitalsPfp(); });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 _saveState({ silentBroadcast: true });
@@ -3477,6 +3528,7 @@ export const Heartbeat = {
     toggleNavMenu,
     closeNavMenu,
     syncVoidState,
+    syncVitalsPfp: _syncVitalsPfp,
     returnToVoid,
     openPactFromVoid,
     resetFromFlatline,

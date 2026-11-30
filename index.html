@@ -83,6 +83,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
 <link rel="stylesheet" href="slider-resident.css">
 <link rel="stylesheet" href="styles-modes.css">
 <link rel="stylesheet" href="heartbeat.css">
+<link rel="stylesheet" href="identity-media.css">
 <link rel="stylesheet" href="chroma-wash.css">
 <link rel="stylesheet" href="styles-chapter-galaxy.css">
 <meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
@@ -414,7 +415,11 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                 <div id="heartbeat-void" class="hb-void hb-booting">
                     <canvas id="heartbeat-canvas"></canvas>
                     <div class="hb-util hb-controls">
-                        <button type="button" class="hb-pill-btn" id="hb-vitals-btn"><span class="hb-pill-dot"></span><span>VITALS</span></button>
+                        <button type="button" class="hb-pill-btn" id="hb-vitals-btn">
+                            <span class="hb-vitals-ring" id="hb-vitals-ring" hidden aria-hidden="true"><img id="hb-vitals-pfp" class="hb-vitals-pfp" alt=""></span>
+                            <span class="hb-pill-dot" id="hb-vitals-dot"></span>
+                            <span>VITALS</span>
+                        </button>
                         <button type="button" class="hb-pill-btn" id="hb-pact-btn"><span>PACT</span></button>
                         <button type="button" class="hb-pill-btn is-audio-on" id="hb-audio-btn" aria-pressed="true"><span class="hb-audio-dot"></span><span class="hb-audio-lbl">AUDIO</span></button>
                         <button type="button" class="hb-pill-btn hb-vibe-btn" id="hb-vibe-btn" data-vibe="aperture" title="Aperture — Deep analytical flow (tap to switch vibe)"><span class="hb-vibe-dot"></span><span class="hb-vibe-lbl">APERTURE</span></button>
@@ -574,17 +579,10 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <label for="set-username">Gamer Tag</label>
                         <input id="set-username" class="pomo-input" type="text" placeholder="Grindset" maxlength="20">
                     </div>
-                    <div class="input-group">
-                        <label>PFP</label>
-                        <div class="file-upload-wrapper">
-                            <label class="file-upload-label compact-upload" for="set-pfp">
-                                <span class="file-icon"><svg class="g"><use href="#g-image"></use></svg></span>
-                                <span class="file-text">Upload PFP</span>
-                            </label>
-                            <input type="file" id="set-pfp" accept="image/*" style="display:none" onchange="previewImage(event, 'pfp')">
-                        </div>
-                        <span class="file-selected-text" id="file-name-lbl">No file selected</span>
-                    </div>
+                    <input type="file" id="set-pfp" accept="image/*" hidden>
+                    <input type="file" id="add-plate-input" accept="image/*" hidden>
+                    <div id="identity-pfp-slot" class="id-pfp-slot"></div>
+                    <div id="identity-plates-slot" class="id-plates-slot"></div>
                     <button class="btn btn-primary" onclick="saveProfile()">Save Build</button>
                 </div>
 

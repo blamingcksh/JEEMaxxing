@@ -232,6 +232,22 @@ const M = Object.fromEntries(MATS.map((row, i) => [row[0], i]));
 const CHAR_FROM = M.HAIR;
 const CHAR_TO = M.NB_SHOE;
 
+// Non-emissive room palette materials usable inside the 14×10 hanging frame
+const FRAME_MAT_CANDIDATES = (() => {
+  const seen = new Set();
+  const out = [];
+  for (let m = 1; m < MATS.length; m++) {
+    if (m >= CHAR_FROM && m <= CHAR_TO) continue;
+    const [, ramp, tone, self = 0] = MATS[m];
+    if (self) continue;
+    const key = ramp * NT + tone;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ m, id: key });
+  }
+  return out;
+})();
+
 // ---- 文字の絵（カタカナと、印）
 const GLYPH_DO = ['..XX....X.X', '..XX...X.X.', '..XX.......', '..XXXX.....', '..XX.XXXX..', '..XX...XXX.', '..XX.....X.', '..XX.......', '..XX.......', '..XX.......', '..XX.......'];
 const GLYPH_N = ['...........', 'XX.........', 'XXXX.......', '..XX.....XX', '........XX.', '.......XX..', '......XX...', '....XXX....', 'XXXXX......', 'XXX........', '...........'];
@@ -667,6 +683,7 @@ function mount(root, options = {}) {
     const d = paint.getImageData(0, 0, 1, 1).data;
     return [d[0], d[1], d[2]];
   };
+  let applyPlateArt = null;
   const readTokens = () => {
     const style = getComputedStyle(root);
     const labs = {};
@@ -701,6 +718,7 @@ function mount(root, options = {}) {
     const motion = style.getPropertyValue('--_motion').trim();
     const ms = motion.endsWith('ms') ? parseFloat(motion) : parseFloat(motion) * 1000;
     motionScale = ms > 0 ? clamp(200 / ms, 0.4, 2.5) : 2.5;
+    if (typeof applyPlateArt === 'function') applyPlateArt();
     needBake = true;
   };
   const unit = (id) => palette[id].map((v) => v / 255);
@@ -1040,7 +1058,7 @@ function mount(root, options = {}) {
 
   // 額の絵は、回して読むので、別に持つ
   const art = new Uint8Array(FRAME_W * FRAME_H);
-  (() => {
+  const fillDefaultArt = () => {
     for (let v = 0; v < FRAME_H; v++) {
       for (let u = 0; u < FRAME_W; u++) {
         let m;
@@ -1060,7 +1078,59 @@ function mount(root, options = {}) {
         art[v * FRAME_W + u] = m;
       }
     }
-  })();
+  };
+  fillDefaultArt();
+
+  applyPlateArt = () => {
+    const mainPlate = (typeof window !== 'undefined' && window.AppState && Array.isArray(window.AppState.personalPlates))
+      ? window.AppState.personalPlates[0]
+      : null;
+    const innerW = FRAME_W - 6;
+    const innerH = FRAME_H - 6;
+    const rgbFlat = mainPlate && Array.isArray(mainPlate.pixelRgb) && mainPlate.pixelRgb.length === innerW * innerH * 3
+      ? mainPlate.pixelRgb
+      : null;
+    if (!rgbFlat) {
+      fillDefaultArt();
+      return;
+    }
+    if (!palette[0]) return;
+    // Frame border (wood + mat)
+    for (let v = 0; v < FRAME_H; v++) {
+      for (let u = 0; u < FRAME_W; u++) {
+        const edge = Math.min(u, v, FRAME_W - 1 - u, FRAME_H - 1 - v);
+        if (edge === 0) art[v * FRAME_W + u] = (u === 0 || v === 0) ? M.ART_FR_HI : M.ART_FR;
+        else if (edge === 1) art[v * FRAME_W + u] = M.ART_FR;
+        else if (edge === 2) art[v * FRAME_W + u] = M.ART_MAT;
+      }
+    }
+    const candLabs = FRAME_MAT_CANDIDATES.map((c) => {
+      const lab = rgbToOklab(palette[c.id]);
+      return { m: c.m, L: lab[0], a: lab[1], b: lab[2] };
+    });
+    const bayer2x2 = [-0.024, 0.024, 0.012, -0.012];
+    for (let iy = 0; iy < innerH; iy++) {
+      for (let ix = 0; ix < innerW; ix++) {
+        const pIdx = (iy * innerW + ix) * 3;
+        const [rawL, a, b] = rgbToOklab([rgbFlat[pIdx], rgbFlat[pIdx + 1], rgbFlat[pIdx + 2]]);
+        const L = clamp(rawL + bayer2x2[(iy & 1) * 2 + (ix & 1)], 0.05, 0.96);
+        let bestMat = M.WALL;
+        let bestDist = Infinity;
+        for (let k = 0; k < candLabs.length; k++) {
+          const c = candLabs[k];
+          const dL = L - c.L;
+          const da = a - c.a;
+          const db = b - c.b;
+          const d = 1.6 * dL * dL + da * da + db * db;
+          if (d < bestDist) {
+            bestDist = d;
+            bestMat = c.m;
+          }
+        }
+        art[(iy + 3) * FRAME_W + (ix + 3)] = bestMat;
+      }
+    }
+  };
 
   // 本棚の本
   const books = [];
@@ -2996,12 +3066,20 @@ function mount(root, options = {}) {
     wake();
   };
 
+  const refreshArt = () => {
+    if (typeof applyPlateArt === 'function') applyPlateArt();
+    dirty = true;
+    worldDirty = true;
+    wake();
+  };
+
   return {
     root,
     destroy,
     setValue,
     getValue: () => value,
     refreshTheme,
+    refreshArt,
     describe,
   };
 }
@@ -3071,8 +3149,10 @@ export function mountFlowSlider(host, opts = {}) {
   input.addEventListener('change', emit);
 
   const onTheme = () => { try { api.refreshTheme(); } catch (_) {} };
+  const onMedia = () => { try { api.refreshArt(); } catch (_) {} };
   document.addEventListener('jeemax:themechange', onTheme);
   document.addEventListener('jeemax:modechange', onTheme);
+  document.addEventListener('jeemax:mediaupdate', onMedia);
 
   syncHardcoreClass(api.getValue());
 
@@ -3091,11 +3171,13 @@ export function mountFlowSlider(host, opts = {}) {
       api.refreshTheme();
     },
     refreshTheme: api.refreshTheme,
+    refreshArt: api.refreshArt,
     destroy() {
       input.removeEventListener('input', emit);
       input.removeEventListener('change', emit);
       document.removeEventListener('jeemax:themechange', onTheme);
       document.removeEventListener('jeemax:modechange', onTheme);
+      document.removeEventListener('jeemax:mediaupdate', onMedia);
       try { api.destroy(); } catch (_) {}
       try { root.remove(); } catch (_) {}
     },
