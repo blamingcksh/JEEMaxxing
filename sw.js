@@ -304,7 +304,11 @@
 //        Add identity-media.js/css (inline pan/zoom cropper, Drive sync, 5
 //        Personal Plates), VITALS biometric PFP ring, Shadow Duel ghost-you
 //        portrait, Earned Rest personal plates, and pixel-room wall frame.
-const VERSION = 'jeemax-v143';
+// v144 - MINIMAL GALAXY CHAPTER HEADER:
+//        Hide duplicate ← VOID and Chapters heading in #practice-chapters-view,
+//        align action controls onto the single top bar, and expand the
+//        constellation canvas cleanly to match top/bottom viewport margins.
+const VERSION = 'jeemax-v144';
 
 const SHELL = [
   './',

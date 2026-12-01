@@ -68,15 +68,72 @@
   display: none !important;
 }
 
-#practice-chapters-view.cg-mode-galaxy .practice-header {
-  margin: 2px 0 12px !important;
+/* Minimal single-row chrome: retire duplicate ← VOID + Chapters heading and
+   align the action strip level with the fixed top-left [ ← VOID ] pill so the
+   constellation canvas claims equal tight breathing room top and bottom. */
+body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active) {
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px)) 16px !important;
+  gap: 0 !important;
+}
+
+body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mode-galaxy) {
+  overflow: hidden !important;
+}
+
+#view-practice.active:has(#practice-chapters-view.active.cg-mode-galaxy) {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+}
+
+#practice-chapters-view.active.cg-mode-galaxy {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#practice-chapters-view .practice-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  min-height: 30px;
+  padding-left: 100px;
+  margin: 0 0 12px !important;
+  gap: 8px !important;
+}
+
+#practice-chapters-view .practice-header .dz-back,
+#practice-chapters-view .practice-header .dz-title-wrap,
+#practice-chapters-view .practice-header .dz-rule {
+  display: none !important;
+}
+
+#practice-chapters-view .chapter-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  flex-wrap: wrap;
+  min-height: 30px;
+}
+
+#practice-chapters-view .chapter-actions .btn-primary {
+  min-height: 30px !important;
+  padding: 6px 12px !important;
+  font-size: 10px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
 }
 
 /* ── Galaxy Viewport Stage ── */
 .cg-stage {
   position: relative;
   width: 100%;
-  height: clamp(440px, calc(100dvh - 156px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 940px);
+  flex: 1 1 auto;
+  min-height: 360px;
+  height: calc(100dvh - 70px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.12));
   border-radius: 6px;
   background: radial-gradient(ellipse at 50% 45%, rgba(12, 15, 24, 0.56) 0%, rgba(4, 5, 9, 0.88) 78%);
@@ -703,18 +760,8 @@
 
 @media (max-width: 960px) {
   #practice-chapters-view .practice-header {
-    grid-template-columns: auto minmax(0, 1fr) !important;
-    grid-template-areas:
-      "back title"
-      "actions actions"
-      "rule rule" !important;
-    gap: 8px 12px !important;
-  }
-  #practice-chapters-view .chapter-actions {
-    justify-content: flex-start !important;
-  }
-  .cg-stage {
-    height: clamp(410px, calc(100dvh - 208px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 880px);
+    padding-left: 96px;
+    gap: 6px 8px !important;
   }
   .cg-sector-bar {
     max-width: calc(100% - 92px);
@@ -722,8 +769,12 @@
 }
 
 @media (max-width: 620px) {
+  #practice-chapters-view .practice-header {
+    padding-left: 92px;
+    margin-bottom: 10px !important;
+  }
   .cg-stage {
-    height: clamp(380px, calc(100dvh - 234px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 820px);
+    min-height: 320px;
   }
   .cg-search-wrap {
     width: min(210px, 54vw);
