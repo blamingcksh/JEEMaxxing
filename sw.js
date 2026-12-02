@@ -318,7 +318,12 @@
 //        dial bezel, drop redundant top-bar Audio/Vibe pills, tap center dial
 //        to toggle audio ON/OFF, and rotate with micro-detent ticks + magnetic
 //        90-degree snaps to switch Focus Vibes directly on the manifold.
-const VERSION = 'jeemax-v146';
+// v147 - UNIFIED CELESTIAL COMPASS-HEART CHRONOMETER:
+//        Fuse the beating Aizawa heart concentrically inside a sculpted 360-deg
+//        direction compass rose (dual-faceted N/W/S/E Vibe spearheads, engraved
+//        azimuth graduations, WebGL2 sub-pixel optical rim glow, poised static
+//        framing, and live 000-deg compass heading).
+const VERSION = 'jeemax-v147';
 
 const SHELL = [
   './',

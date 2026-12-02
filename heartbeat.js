@@ -1946,6 +1946,9 @@ uniform float uPactMix;
 uniform float uIgnition;
 uniform float uDisintegrate;
 uniform float uAperture;
+uniform float uMuteMix;
+uniform float uCompassOuterR;
+uniform vec3 uVibeColor;
 uniform vec3 uColorEdge;
 uniform vec3 uColorAccent;
 out vec4 fragColor;
@@ -1980,9 +1983,25 @@ void main() {
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
     float caustic = 0.78 + 0.22 * sin(ang * 3.0 + uTime * 0.7) * cos(rad * 12.0 - uTime * 1.1);
-    float auraStrength = exp(-rad * 4.4) * (0.055 + 0.065 * uLuminescence + 0.045 * uBeatPulse + 0.095 * uDisintegrate) * uIgnition * caustic * (1.0 - uAperture * 0.72);
-    vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.45), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
+    float auraStrength = exp(-rad * 4.8) * (0.052 + 0.058 * uLuminescence + 0.042 * uBeatPulse + 0.095 * uDisintegrate) * uIgnition * caustic * (1.0 - uAperture * 0.72);
+    vec3 baseAura = mix(mix(uColorEdge, uColorAccent, 0.45), uVibeColor, 0.28 * (1.0 - uMuteMix));
+    vec3 auraCol = mix(baseAura, vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
     hdr += auraCol * auraStrength;
+
+    // Unified Celestial Compass Optical Rim & Heart-Chamber Glow (sub-pixel locked to SVG bezel)
+    float compassVis = uIgnition * (1.0 - uAperture) * (1.0 - uDisintegrate * 0.65);
+    if (uCompassOuterR > 0.05 && compassVis > 0.01) {
+        float chamberR = uCompassOuterR * (146.0 / 204.0);
+        float dChamber = abs(rad - chamberR);
+        float dOuter = abs(rad - uCompassOuterR);
+        float chamberHalo = exp(-dChamber * dChamber * 11500.0) * (0.075 + 0.055 * uBeatPulse) * (1.0 - uMuteMix * 0.65);
+        float outerGlow = exp(-dOuter * dOuter * 5200.0) * (0.045 + 0.025 * uBeatPulse) * (1.0 - uMuteMix * 0.72);
+        // Subtle 4-fold cardinal lens bloom kissing the N/E/S/W compass axes
+        float cardinalWave = pow(max(0.0, cos(ang * 2.0)), 6.0);
+        float cardinalHalo = exp(-dOuter * dOuter * 3200.0) * cardinalWave * 0.055 * (1.0 - uMuteMix * 0.75);
+        vec3 rimCol = mix(uColorAccent, uVibeColor, 0.62);
+        hdr += rimCol * (chamberHalo + outerGlow + cardinalHalo) * compassVis;
+    }
 
     // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
     if (uDisintegrate > 0.01 && uAperture < 0.95) {
@@ -2126,7 +2145,7 @@ class KLSRWebGL2Renderer {
         this.compU = getUniforms(gl, this.compProg, [
             'uTrailTex', 'uBloomTex', 'uStreakTex', 'uStreakTexelX', 'uAspect', 'uBloomStrength',
             'uLuminescence', 'uTime', 'uBeatPulse', 'uFreezeMix', 'uPactMix', 'uIgnition',
-            'uDisintegrate', 'uAperture', 'uColorEdge', 'uColorAccent',
+            'uDisintegrate', 'uAperture', 'uMuteMix', 'uCompassOuterR', 'uVibeColor', 'uColorEdge', 'uColorAccent',
         ]);
     }
 
@@ -2294,8 +2313,9 @@ class KLSRWebGL2Renderer {
 
     render({
         viewProj, nodeFlashes, segmentCount, luminescence, persistence, dormantAlpha,
-        spec, time, dt, beatPulse = 0, ignition = 1, camDist = 3.05,
-        freezeMix = 0, pactMix = 0, disintegrate = 0, aperture = 0,
+        spec, time, dt, beatPulse = 0, ignition = 1, camDist = 5.55,
+        freezeMix = 0, pactMix = 0, muteMix = 0, disintegrate = 0, aperture = 0,
+        compassOuterR = 0.29, vibeColor = [0.49, 0.83, 0.99],
         skeletonAlpha = 0.14, skeletonScale = 1.0,
         subjBalance = [1, 1, 1], rippleOrigin = [0, 0, 0], rippleRadius = 0, rippleStrength = 0,
     }) {
@@ -2448,6 +2468,9 @@ class KLSRWebGL2Renderer {
         gl.uniform1f(this.compU.uIgnition, ignition);
         gl.uniform1f(this.compU.uDisintegrate, disintegrate);
         gl.uniform1f(this.compU.uAperture, aperture);
+        gl.uniform1f(this.compU.uMuteMix, muteMix);
+        gl.uniform1f(this.compU.uCompassOuterR, compassOuterR);
+        gl.uniform3fv(this.compU.uVibeColor, vibeColor);
         gl.uniform3fv(this.compU.uColorEdge, spec.edge);
         gl.uniform3fv(this.compU.uColorAccent, spec.accent);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2590,8 +2613,8 @@ function _createVoidEngine(canvas) {
     let lastSpread = -1;
 
     const cam = {
-        yaw: 0.45, pitch: 0.22, dist: 3.48,
-        targetYaw: 0.45, targetPitch: 0.22, targetDist: 3.48,
+        yaw: 0.32, pitch: 0.20, dist: 5.55,
+        targetYaw: 0.32, targetPitch: 0.20, targetDist: 5.55,
         velYaw: 0, velPitch: 0,
         mouseX: 0, mouseY: 0, dragging: false, lastX: 0, lastY: 0,
     };
@@ -2617,6 +2640,14 @@ function _createVoidEngine(canvas) {
     const DIAL_TICK_STEP_DEG = 12;
     const DIAL_SNAP_THRESHOLD_DEG = 50;
     const _initVibeIdx = Math.max(0, DIAL_VIBES.indexOf((HeartbeatAudio && HeartbeatAudio.getVibe && HeartbeatAudio.getVibe()) || 'aperture'));
+    const VIBE_RGB = {
+        aperture: [0.49, 0.83, 0.99],
+        aether:   [0.77, 0.71, 0.99],
+        kinetic:  [0.43, 0.91, 0.72],
+        solstice: [0.99, 0.83, 0.30],
+    };
+    const VIBE_CARDINAL = ['N', 'W', 'S', 'E'];
+    const vibeColorCur = (VIBE_RGB[DIAL_VIBES[_initVibeIdx]] || VIBE_RGB.aperture).slice();
     const dial = {
         angle: _initVibeIdx * 90,
         targetAngle: _initVibeIdx * 90,
@@ -2626,6 +2657,7 @@ function _createVoidEngine(canvas) {
         snapTimer: null,
         whisperTimer: null,
         lastRenderedDeg: null,
+        lastHeadingInt: null,
     };
 
     function _dialVibeMeta(id) {
@@ -2640,61 +2672,106 @@ function _createVoidEngine(canvas) {
         rotor.dataset.hbBuilt = '1';
         const svgNS = 'http://www.w3.org/2000/svg';
         const frag = document.createDocumentFragment();
-        const cx = 200, cy = 200;
+        const cx = 240, cy = 240;
 
-        // 72 Leica-style micro-ticks every 5 degrees (skip cardinal Vibe pip angles)
-        for (let i = 0; i < 72; i++) {
-            const deg = i * 5;
-            if (deg % 90 === 0) continue;
-            const isMajor = deg % 30 === 0;
+        // 144 fine 2.5-degree horological graduations around the outer chapter ring (r = 204)
+        for (let i = 0; i < 144; i++) {
+            const deg = i * 2.5;
+            if (Math.abs(deg % 90) < 0.01) continue; // cardinal spearheads occupy 0/90/180/270
+            const isMajor = Math.abs(deg % 30) < 0.01;
+            const isMid = !isMajor && Math.abs(deg % 10) < 0.01;
             const rad = ((deg - 90) * Math.PI) / 180;
-            const rOut = 185.5;
-            const rIn = isMajor ? 174.5 : 179.5;
+            const rOut = 203.5;
+            const rIn = isMajor ? 190.5 : isMid ? 195.5 : 199.5;
             const line = document.createElementNS(svgNS, 'line');
             line.setAttribute('x1', (cx + Math.cos(rad) * rIn).toFixed(2));
             line.setAttribute('y1', (cy + Math.sin(rad) * rIn).toFixed(2));
             line.setAttribute('x2', (cx + Math.cos(rad) * rOut).toFixed(2));
             line.setAttribute('y2', (cy + Math.sin(rad) * rOut).toFixed(2));
-            line.setAttribute('class', isMajor ? 'hb-dial-tick is-major' : 'hb-dial-tick');
+            line.setAttribute('class', isMajor ? 'hb-dial-tick is-major' : isMid ? 'hb-dial-tick is-mid' : 'hb-dial-tick');
             frag.appendChild(line);
         }
 
-        // 4 Cardinal Vibe Detent Pips placed at -k*90° so +90° clockwise rotation lands VIBE_ORDER[k] under 12 o'clock
+        // Subtle tangential azimuth degree markings (030, 060, 120, 150, 210, 240, 300, 330)
+        for (let deg = 30; deg < 360; deg += 30) {
+            if (deg % 90 === 0) continue;
+            const rad = ((deg - 90) * Math.PI) / 180;
+            const tx = cx + Math.cos(rad) * 181;
+            const ty = cy + Math.sin(rad) * 181;
+            const txt = document.createElementNS(svgNS, 'text');
+            txt.setAttribute('x', tx.toFixed(2));
+            txt.setAttribute('y', ty.toFixed(2));
+            txt.setAttribute('class', 'hb-dial-deg');
+            txt.setAttribute('transform', `rotate(${deg} ${tx.toFixed(2)} ${ty.toFixed(2)})`);
+            txt.textContent = String(deg).padStart(3, '0');
+            frag.appendChild(txt);
+        }
+
+        // 4 subtle intercardinal compass darts (45° / 135° / 225° / 315°) pointing gently inward
+        for (let deg = 45; deg < 360; deg += 90) {
+            const g = document.createElementNS(svgNS, 'g');
+            g.setAttribute('transform', `rotate(${deg} ${cx} ${cy})`);
+            const dart = document.createElementNS(svgNS, 'polygon');
+            dart.setAttribute('points', `${cx},68 ${cx - 2.6},78 ${cx},86 ${cx + 2.6},78`);
+            dart.setAttribute('class', 'hb-dial-intercard');
+            g.appendChild(dart);
+            frag.appendChild(g);
+        }
+
+        // 4 Sculpted Dual-Faceted Cardinal Compass Needles placed at -k*90° so +90° CW brings VIBE_ORDER[k] to 12 o'clock
         for (let k = 0; k < DIAL_VIBES.length; k++) {
             const vId = DIAL_VIBES[k];
             const deg = -k * 90;
-            const rad = ((deg - 90) * Math.PI) / 180;
-            const px = cx + Math.cos(rad) * 181;
-            const py = cy + Math.sin(rad) * 181;
+            const g = document.createElementNS(svgNS, 'g');
+            g.setAttribute('class', 'hb-dial-cardinal-group');
+            g.setAttribute('data-vibe', vId);
+            g.setAttribute('transform', `rotate(${deg} ${cx} ${cy})`);
 
-            const ring = document.createElementNS(svgNS, 'circle');
-            ring.setAttribute('cx', px.toFixed(2));
-            ring.setAttribute('cy', py.toFixed(2));
-            ring.setAttribute('r', '5.8');
-            ring.setAttribute('data-vibe', vId);
-            ring.setAttribute('class', 'hb-dial-cardinal-ring');
-            frag.appendChild(ring);
+            // Left lit half + right shaded half of a classic Swiss compass diamond spearhead (r = 197 -> r = 152)
+            const leftHalf = document.createElementNS(svgNS, 'polygon');
+            leftHalf.setAttribute('points', `${cx},43 ${cx - 5.2},63 ${cx},88`);
+            leftHalf.setAttribute('class', 'hb-dial-spear-lit');
+            g.appendChild(leftHalf);
 
+            const rightHalf = document.createElementNS(svgNS, 'polygon');
+            rightHalf.setAttribute('points', `${cx},43 ${cx + 5.2},63 ${cx},88`);
+            rightHalf.setAttribute('class', 'hb-dial-spear-shade');
+            g.appendChild(rightHalf);
+
+            // Precision jewel detent pip sitting right on the outer bezel (r = 204 -> y = 36)
             const dot = document.createElementNS(svgNS, 'circle');
-            dot.setAttribute('cx', px.toFixed(2));
-            dot.setAttribute('cy', py.toFixed(2));
-            dot.setAttribute('r', '2.7');
+            dot.setAttribute('cx', String(cx));
+            dot.setAttribute('cy', '36');
+            dot.setAttribute('r', '2.5');
             dot.setAttribute('data-vibe', vId);
             dot.setAttribute('class', 'hb-dial-cardinal');
-            frag.appendChild(dot);
+            g.appendChild(dot);
+
+            // Engraved cardinal letter (N / W / S / E) subtly inside the chapter track
+            const lbl = document.createElementNS(svgNS, 'text');
+            lbl.setAttribute('x', String(cx));
+            lbl.setAttribute('y', '97.5');
+            lbl.setAttribute('class', 'hb-dial-card-lbl');
+            lbl.textContent = VIBE_CARDINAL[k] || '';
+            g.appendChild(lbl);
+
+            frag.appendChild(g);
         }
         rotor.appendChild(frag);
     }
 
     function _showDialWhisper(text, ms = 1650) {
         if (typeof document === 'undefined') return;
+        const dialEl = document.getElementById('hb-dial');
         const el = document.getElementById('hb-dial-whisper');
         if (!el) return;
         el.textContent = text;
         el.classList.add('is-visible');
+        if (dialEl) dialEl.classList.add('has-whisper');
         if (dial.whisperTimer) clearTimeout(dial.whisperTimer);
         dial.whisperTimer = setTimeout(() => {
             el.classList.remove('is-visible');
+            if (dialEl) dialEl.classList.remove('has-whisper');
         }, ms);
     }
 
@@ -2715,7 +2792,7 @@ function _createVoidEngine(canvas) {
         if (nameEl) nameEl.textContent = audioOn ? meta.label : 'MUTED';
         if (bpmEl) bpmEl.textContent = audioOn ? `${meta.bpm} BPM` : meta.label;
 
-        dialEl.querySelectorAll('.hb-dial-cardinal, .hb-dial-cardinal-ring').forEach(node => {
+        dialEl.querySelectorAll('.hb-dial-cardinal-group, .hb-dial-cardinal').forEach(node => {
             node.classList.toggle('is-active', node.getAttribute('data-vibe') === vibeId);
         });
     }
@@ -2727,6 +2804,12 @@ function _createVoidEngine(canvas) {
         const rotor = document.getElementById('hb-dial-rotor');
         if (rotor) {
             rotor.style.transform = `rotate(${angleDeg.toFixed(2)}deg)`;
+        }
+        const headingInt = ((Math.round(angleDeg) % 360) + 360) % 360;
+        if (headingInt !== dial.lastHeadingInt) {
+            dial.lastHeadingInt = headingInt;
+            const hEl = document.getElementById('hb-dial-heading');
+            if (hEl) hEl.textContent = `${String(headingInt).padStart(3, '0')}°`;
         }
     }
 
@@ -2922,7 +3005,7 @@ function _createVoidEngine(canvas) {
             if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (activePointers.size === 2) {
                 const dist = pinchDist();
-                if (lastPinch > 0) cam.targetDist = clamp(cam.targetDist + (lastPinch - dist) * 0.0065, 1.55, 5.5);
+                if (lastPinch > 0) cam.targetDist = clamp(cam.targetDist + (lastPinch - dist) * 0.0085, 2.4, 7.6);
                 lastPinch = dist;
                 downPointer = null;
                 _cancelHold();
@@ -3059,7 +3142,7 @@ function _createVoidEngine(canvas) {
         canvas.addEventListener('pointercancel', endDrag);
         canvas.addEventListener('wheel', (e) => {
             e.preventDefault();
-            cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.0014, 1.55, 5.5);
+            cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.0018, 2.4, 7.6);
         }, { passive: false });
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -3205,7 +3288,8 @@ function _createVoidEngine(canvas) {
 
         const orbitMult = lerp(1.0, 0.32, freezeMix);
         if (!cam.dragging) {
-            cam.targetYaw += (cam.velYaw + (0.14 + vp.speed * 0.045) * orbitMult) * dt;
+            // Serene, statuesque drift so the compass-heart feels composed even while static
+            cam.targetYaw += (cam.velYaw + (0.032 + vp.speed * 0.016) * orbitMult) * dt;
             cam.targetPitch = clamp(cam.targetPitch + cam.velPitch * dt, -1.35, 1.35);
             const damp = Math.exp(-dt * 3.2);
             cam.velYaw *= damp;
@@ -3213,9 +3297,16 @@ function _createVoidEngine(canvas) {
             if (Math.abs(cam.velYaw) < 0.001) cam.velYaw = 0;
             if (Math.abs(cam.velPitch) < 0.001) cam.velPitch = 0;
         }
-        cam.yaw += (cam.targetYaw + cam.mouseX * 0.12 - cam.yaw) * Math.min(1, dt * 6.5);
-        cam.pitch += (cam.targetPitch - cam.mouseY * 0.1 - cam.pitch) * Math.min(1, dt * 6.5);
+        cam.yaw += (cam.targetYaw + cam.mouseX * 0.038 - cam.yaw) * Math.min(1, dt * 6.5);
+        cam.pitch += (cam.targetPitch - cam.mouseY * 0.032 - cam.pitch) * Math.min(1, dt * 6.5);
         cam.dist += (cam.targetDist - cam.dist) * Math.min(1, dt * 7.5);
+
+        const activeVibeKey = (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function' ? HeartbeatAudio.getVibe() : 'aperture') || 'aperture';
+        const targetVibeRgb = VIBE_RGB[activeVibeKey] || VIBE_RGB.aperture;
+        const vibeBlend = 1 - Math.exp(-dt * 4.5);
+        vibeColorCur[0] = lerp(vibeColorCur[0], targetVibeRgb[0], vibeBlend);
+        vibeColorCur[1] = lerp(vibeColorCur[1], targetVibeRgb[1], vibeBlend);
+        vibeColorCur[2] = lerp(vibeColorCur[2], targetVibeRgb[2], vibeBlend);
 
         const cp = Math.cos(cam.pitch);
         const eye = [cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.dist * cp * Math.cos(cam.yaw)];
@@ -3331,6 +3422,13 @@ function _createVoidEngine(canvas) {
             accent: lerpVec3(vp.spec.accent, [0.48, 0.84, 1.0], freezeMix * 0.75),
         } : vp.spec;
 
+        const viewW = (typeof window !== 'undefined' && window.innerWidth) || 800;
+        const viewH = Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600);
+        const dialSizePx = viewW <= 600
+            ? Math.min(viewW * 0.84, 390)
+            : Math.min(Math.min(viewW, viewH) * 0.72, 616);
+        const compassOuterR = (dialSizePx * (204 / 480)) / viewH;
+
         renderer.render({
             viewProj,
             nodeFlashes,
@@ -3346,8 +3444,11 @@ function _createVoidEngine(canvas) {
             camDist: cam.dist,
             freezeMix,
             pactMix,
+            muteMix,
             disintegrate: disintegrateMix,
             aperture: apertureMix,
+            compassOuterR,
+            vibeColor: vibeColorCur,
             skeletonAlpha,
             skeletonScale,
             subjBalance: vp.subjBalance,

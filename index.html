@@ -417,20 +417,52 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     <canvas id="heartbeat-canvas"></canvas>
                     <div id="hb-dial" class="hb-dial hb-controls" data-vibe="aperture" aria-hidden="true">
                         <div class="hb-dial-readout" id="hb-dial-readout">
+                            <span class="hb-dial-rule" aria-hidden="true"></span>
                             <span class="hb-dial-dot" id="hb-dial-dot"></span>
                             <span class="hb-dial-name" id="hb-dial-name">APERTURE</span>
+                            <span class="hb-dial-sep" aria-hidden="true">·</span>
                             <span class="hb-dial-bpm" id="hb-dial-bpm">108 BPM</span>
+                            <span class="hb-dial-rule" aria-hidden="true"></span>
                         </div>
-                        <svg class="hb-dial-svg" viewBox="0 0 400 400" focusable="false">
-                            <circle class="hb-dial-outer" cx="200" cy="200" r="186"></circle>
-                            <circle class="hb-dial-inner" cx="200" cy="200" r="168"></circle>
+                        <svg class="hb-dial-svg" viewBox="0 0 480 480" focusable="false">
+                            <defs>
+                                <radialGradient id="hb-dial-vignette" cx="50%" cy="50%" r="50%">
+                                    <stop offset="56%" stop-color="#010103" stop-opacity="0"/>
+                                    <stop offset="80%" stop-color="#02050c" stop-opacity="0.34"/>
+                                    <stop offset="100%" stop-color="#010103" stop-opacity="0"/>
+                                </radialGradient>
+                            </defs>
+                            <circle cx="240" cy="240" r="222" fill="url(#hb-dial-vignette)"></circle>
+                            <!-- Static Horological Frame & Sighting Verniers -->
+                            <g class="hb-dial-frame">
+                                <circle class="hb-dial-outer-halo" cx="240" cy="240" r="218"></circle>
+                                <circle class="hb-dial-outer" cx="240" cy="240" r="204"></circle>
+                                <circle class="hb-dial-track" cx="240" cy="240" r="172"></circle>
+                                <circle class="hb-dial-chamber" cx="240" cy="240" r="146"></circle>
+                                <!-- Peripheral N/E/S/W axis hairlines (stop cleanly outside the heart chamber) -->
+                                <line class="hb-dial-axis" x1="240" y1="14" x2="240" y2="34"></line>
+                                <line class="hb-dial-axis" x1="240" y1="446" x2="240" y2="466"></line>
+                                <line class="hb-dial-axis" x1="14" y1="240" x2="34" y2="240"></line>
+                                <line class="hb-dial-axis" x1="446" y1="240" x2="466" y2="240"></line>
+                                <!-- 4 Subtle Intercardinal Outer Sighting Arcs -->
+                                <path class="hb-dial-sight" d="M 388 86 A 218 218 0 0 1 398 96"></path>
+                                <path class="hb-dial-sight" d="M 398 384 A 218 218 0 0 1 388 394"></path>
+                                <path class="hb-dial-sight" d="M 92 394 A 218 218 0 0 1 82 384"></path>
+                                <path class="hb-dial-sight" d="M 82 96 A 218 218 0 0 1 92 86"></path>
+                            </g>
+                            <!-- Rotating 360° Direction Compass Rose (ticks, azimuth degrees, 4 sculpted Vibe needles) -->
                             <g class="hb-dial-rotor" id="hb-dial-rotor"></g>
+                            <!-- Fixed 12 o'clock Precision Fiducial Crown -->
                             <g class="hb-dial-needle" id="hb-dial-needle">
-                                <polygon points="200,22 195.5,13 204.5,13"></polygon>
-                                <line x1="200" y1="22" x2="200" y2="33"></line>
+                                <path class="hb-dial-crown-bracket" d="M 225 22 L 231 22 M 249 22 L 255 22"></path>
+                                <polygon class="hb-dial-crown-tip" points="240,34 234.5,20 245.5,20"></polygon>
+                                <line class="hb-dial-crown-pin" x1="240" y1="34" x2="240" y2="44"></line>
                             </g>
                         </svg>
-                        <div class="hb-dial-state-whisper" id="hb-dial-whisper"></div>
+                        <div class="hb-dial-foot">
+                            <span class="hb-dial-heading" id="hb-dial-heading">000°</span>
+                            <span class="hb-dial-state-whisper" id="hb-dial-whisper"></span>
+                        </div>
                     </div>
                     <div class="hb-util hb-controls">
                         <button type="button" class="hb-pill-btn" id="hb-vitals-btn">
