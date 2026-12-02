@@ -1235,8 +1235,8 @@ export function getState() {
     return JSON.parse(JSON.stringify(_hb));
 }
 
-// ── KLSR Aizawa Flux Mathematical Manifold (dense vine-curled neural filigree) ──
-const POINT_COUNT = 3400;
+// ── KLSR Aizawa Flux Mathematical Manifold (rim-vine + inward complex cortical filigree) ──
+const POINT_COUNT = 3600;
 const TIGHT_K = 16;
 const ARC_K = 12;
 
@@ -1280,35 +1280,42 @@ function genAizawaFlux(count, rng) {
         ];
     }
 
-    // Lush, dense, asymmetric neural-vine architecture (48 interwoven Aizawa streams across 4800 pts):
-    //   Layer A: 6 primary asymmetric vine trunks (4 dense braided sub-strands each = 24 streams)
-    //   Layer B: 12 expressive branching tendrils (6 outer sweeping spiral curls + 6 inner framing curls)
-    //   Layer C: 12 fine high-twist capillary rootlets weaving closely along the trunks
+    // Unified 4-layer 48-strand neural vine + complex inward cortical filigree (3600 pts):
+    //   Layer A (0..17):  6 asymmetric rim vine trunks (3 braided strands each) gripping r = 1.0
+    //   Layer B (18..25): 8 sweeping outer spiral tendrils curling off the compass hoop (keeping 12 & 6 clear)
+    //   Layer C (26..35): 10 counter-sweeping inward neural arches rooted at the rim & curving around the core
+    //   Layer D (36..47): 12 inner complex cortical-mandala & brain-sulci spiral filaments filling r = 0.14..0.86
     const TRUNKS = [
-        { uStart: -0.34, uSpan: 1.68, twistTurns: 2.6, swell: 0.195, bandId: 0 }, // NE lush climbing cluster
-        { uStart:  1.66, uSpan: 1.46, twistTurns: 2.3, swell: 0.180, bandId: 1 }, // NW tangled mass
-        { uStart:  3.18, uSpan: 1.64, twistTurns: 2.5, swell: 0.205, bandId: 2 }, // SW heavy sweeping cluster
-        { uStart:  4.86, uSpan: 1.24, twistTurns: 2.0, swell: 0.165, bandId: 0 }, // SE climbing vine
-        { uStart: -0.78, uSpan: 1.88, twistTurns: 3.1, swell: 0.112, bandId: 1 }, // E-side bridging creeper
-        { uStart:  2.38, uSpan: 1.96, twistTurns: 3.2, swell: 0.115, bandId: 2 }, // W-side bridging creeper
+        { uStart: -0.34, uSpan: 1.68, twistTurns: 2.6, swell: 0.185, bandId: 0 }, // NE lush climbing cluster
+        { uStart:  1.66, uSpan: 1.46, twistTurns: 2.3, swell: 0.172, bandId: 1 }, // NW tangled mass
+        { uStart:  3.18, uSpan: 1.64, twistTurns: 2.5, swell: 0.195, bandId: 2 }, // SW heavy sweeping cluster
+        { uStart:  4.86, uSpan: 1.24, twistTurns: 2.0, swell: 0.160, bandId: 0 }, // SE climbing vine
+        { uStart: -0.78, uSpan: 1.88, twistTurns: 3.1, swell: 0.108, bandId: 1 }, // E-side bridging creeper
+        { uStart:  2.38, uSpan: 1.96, twistTurns: 3.2, swell: 0.110, bandId: 2 }, // W-side bridging creeper
     ];
-    const TENDRILS = [
-        // Outer sweeping botanical/neural spiral curls (expanding sculptural presence off the rim)
-        { uStart:  0.12, uSpan: 0.62, side:  1, reach: 0.28, curlDir:  1, bandId: 0 },
-        { uStart:  0.86, uSpan: 0.56, side:  1, reach: 0.25, curlDir: -1, bandId: 2 },
-        { uStart:  2.14, uSpan: 0.60, side:  1, reach: 0.27, curlDir:  1, bandId: 1 },
-        { uStart:  3.48, uSpan: 0.56, side:  1, reach: 0.28, curlDir: -1, bandId: 2 },
-        { uStart:  3.96, uSpan: 0.48, side:  1, reach: 0.24, curlDir:  1, bandId: 0 },
-        { uStart:  5.36, uSpan: 0.52, side:  1, reach: 0.23, curlDir: -1, bandId: 1 },
-        // Inner delicate curling tendrils framing the obsidian eye without cluttering the center
-        { uStart:  0.48, uSpan: 0.54, side: -1, reach: 0.21, curlDir: -1, bandId: 0 },
-        { uStart:  1.12, uSpan: 0.48, side: -1, reach: 0.18, curlDir:  1, bandId: 1 },
-        { uStart:  2.54, uSpan: 0.52, side: -1, reach: 0.20, curlDir: -1, bandId: 1 },
-        { uStart:  3.82, uSpan: 0.56, side: -1, reach: 0.22, curlDir:  1, bandId: 2 },
-        { uStart:  4.62, uSpan: 0.48, side: -1, reach: 0.19, curlDir: -1, bandId: 0 },
-        { uStart:  5.66, uSpan: 0.46, side: -1, reach: 0.18, curlDir:  1, bandId: 2 },
+    const OUTER_TENDRILS = [
+        { uStart:  0.10, uSpan: 0.58, reach: 0.27, curlDir:  1, bandId: 0 },
+        { uStart:  0.84, uSpan: 0.52, reach: 0.24, curlDir: -1, bandId: 2 },
+        { uStart:  2.02, uSpan: 0.56, reach: 0.26, curlDir:  1, bandId: 1 },
+        { uStart:  2.72, uSpan: 0.48, reach: 0.22, curlDir: -1, bandId: 0 },
+        { uStart:  3.46, uSpan: 0.54, reach: 0.27, curlDir: -1, bandId: 2 },
+        { uStart:  3.96, uSpan: 0.46, reach: 0.23, curlDir:  1, bandId: 0 },
+        { uStart:  5.28, uSpan: 0.50, reach: 0.24, curlDir: -1, bandId: 1 },
+        { uStart:  5.74, uSpan: 0.44, reach: 0.21, curlDir:  1, bandId: 2 },
     ];
-    const totalStreams = TRUNKS.length * 4 + TENDRILS.length + TRUNKS.length * 2; // 24 + 12 + 12 = 48 streams
+    const INWARD_ARCHES = [
+        { uStart:  0.18, deltaU:  2.15, rMin: 0.24, twistDir:  1, bandId: 0 },
+        { uStart:  0.82, deltaU: -2.05, rMin: 0.34, twistDir: -1, bandId: 1 },
+        { uStart:  1.45, deltaU:  2.35, rMin: 0.28, twistDir:  1, bandId: 2 },
+        { uStart:  2.08, deltaU: -2.20, rMin: 0.22, twistDir: -1, bandId: 0 },
+        { uStart:  2.72, deltaU:  2.00, rMin: 0.36, twistDir:  1, bandId: 1 },
+        { uStart:  3.34, deltaU: -2.30, rMin: 0.25, twistDir: -1, bandId: 2 },
+        { uStart:  3.98, deltaU:  2.18, rMin: 0.32, twistDir:  1, bandId: 0 },
+        { uStart:  4.60, deltaU: -1.95, rMin: 0.26, twistDir: -1, bandId: 1 },
+        { uStart:  5.24, deltaU:  2.28, rMin: 0.38, twistDir:  1, bandId: 2 },
+        { uStart:  5.86, deltaU: -2.12, rMin: 0.23, twistDir: -1, bandId: 0 },
+    ];
+    const totalStreams = 48; // 18 rim trunks + 8 outer tendrils + 10 inward arches + 12 inner cortical-mandala
     const perStream = Math.floor(count / totalStreams);
     const streamStarts = new Int32Array(totalStreams);
     const streamLens = new Int32Array(totalStreams);
@@ -1323,7 +1330,7 @@ function genAizawaFlux(count, rng) {
         let y = (rng() - 0.5) * 0.36;
         let z = (rng() - 0.5) * 0.36;
 
-        for (let w = 0; w < 360; w++) {
+        for (let w = 0; w < 340; w++) {
             const [k1x, k1y, k1z] = deriv(x, y, z);
             const [k2x, k2y, k2z] = deriv(x + 0.5 * dt * k1x, y + 0.5 * dt * k1y, z + 0.5 * dt * k1z);
             const [k3x, k3y, k3z] = deriv(x + 0.5 * dt * k2x, y + 0.5 * dt * k2y, z + 0.5 * dt * k2z);
@@ -1336,13 +1343,12 @@ function genAizawaFlux(count, rng) {
             }
         }
 
-        const isTrunk = s < 24;
-        const isTendril = s >= 24 && s < 36;
-        const trunkObj = isTrunk ? TRUNKS[Math.floor(s / 4)] : (!isTendril ? TRUNKS[Math.floor((s - 36) / 2)] : null);
-        const tendrilObj = isTendril ? TENDRILS[s - 24] : null;
-        const subK = isTrunk ? (s % 4) : (!isTendril ? ((s - 36) % 2) : 0);
         const phiBias = s * 1.6180339 * Math.PI;
-        const bandId = isTendril ? tendrilObj.bandId : (trunkObj.bandId + (subK % 2)) % 3;
+        let bandId = s % 3;
+        if (s < 18) bandId = (TRUNKS[Math.floor(s / 3)].bandId + (s % 3 === 2 ? 1 : 0)) % 3;
+        else if (s < 26) bandId = OUTER_TENDRILS[s - 18].bandId;
+        else if (s < 36) bandId = INWARD_ARCHES[s - 26].bandId;
+        else bandId = (s - 36) % 3;
 
         let prevStreamIdx = -1;
         let prevPx = 0, prevPy = 0, prevPz = 0;
@@ -1372,44 +1378,70 @@ function genAizawaFlux(count, rng) {
             const tFrac = p / Math.max(1, nPts - 1);
             const env = Math.pow(Math.sin(clamp(tFrac, 0.001, 0.999) * Math.PI), 0.55);
 
-            let u, radOff, zOff;
-            if (isTrunk) {
-                const radScale = subK === 0 ? 0.52 : subK === 1 ? 0.72 : subK === 2 ? 0.94 : 1.08;
-                const twistMult = subK === 0 ? 1.0 : subK === 1 ? 1.18 : subK === 2 ? 1.42 : 0.82;
-                u = trunkObj.uStart + tFrac * trunkObj.uSpan + aizCrossX * 0.032 * env;
+            let u, ringRad, zOff;
+            if (s < 18) {
+                // Layer A: 6 asymmetric rim vine trunks (3 braided strands each) gripping r = 1.0
+                const trunkObj = TRUNKS[Math.floor(s / 3)];
+                const subK = s % 3;
+                const radScale = subK === 0 ? 0.55 : subK === 1 ? 0.82 : 1.05;
+                const twistMult = subK === 0 ? 1.05 : subK === 1 ? 1.45 : 1.95;
+                u = trunkObj.uStart + tFrac * trunkObj.uSpan + aizCrossX * 0.03 * env;
                 const phi = tFrac * trunkObj.twistTurns * twistMult * Math.PI * 2 + phiBias + aizAng * 0.52;
-                const rTube = 0.015 + trunkObj.swell * radScale * env * (0.46 + 0.58 * aizMag);
-                radOff = Math.cos(phi) * rTube;
-                zOff = Math.sin(phi) * rTube * 1.38;
-            } else if (isTendril) {
-                // Hug the compass hoop for first 30%, then peel off into an expressive swirling spiral tendril
-                u = tendrilObj.uStart + tFrac * tendrilObj.uSpan;
-                const baseWiggle = Math.sin(tFrac * Math.PI * 3.0 + phiBias) * 0.025 + aizCrossY * 0.018;
+                const rTube = 0.015 + trunkObj.swell * radScale * env * (0.46 + 0.56 * aizMag);
+                ringRad = 1.0 + Math.cos(phi) * rTube;
+                zOff = Math.sin(phi) * rTube * 1.35;
+            } else if (s < 26) {
+                // Layer B: 8 outer sweeping spiral vine tendrils curling gracefully off the compass hoop
+                const tend = OUTER_TENDRILS[s - 18];
+                u = tend.uStart + tFrac * tend.uSpan;
+                const baseWiggle = Math.sin(tFrac * Math.PI * 3.0 + phiBias) * 0.024 + aizCrossY * 0.016;
                 if (tFrac <= 0.30) {
                     const lt = tFrac / 0.30;
-                    radOff = baseWiggle * lt;
-                    zOff = Math.cos(lt * Math.PI * 1.5 + phiBias) * 0.045;
+                    ringRad = 1.0 + baseWiggle * lt;
+                    zOff = Math.cos(lt * Math.PI * 1.5 + phiBias) * 0.042;
                 } else {
                     const ct = (tFrac - 0.30) / 0.70;
-                    const spiralAng = ct * ct * 5.0 * tendrilObj.curlDir;
-                    const lift = Math.pow(ct, 0.82) * tendrilObj.reach * (0.82 + 0.28 * aizMag);
-                    const curlR = tendrilObj.reach * 0.36 * Math.sin(ct * Math.PI * 0.92);
-                    radOff = tendrilObj.side * lift + Math.sin(spiralAng) * curlR + baseWiggle;
+                    const spiralAng = ct * ct * 5.0 * tend.curlDir;
+                    const lift = Math.pow(ct, 0.82) * tend.reach * (0.82 + 0.28 * aizMag);
+                    const curlR = tend.reach * 0.35 * Math.sin(ct * Math.PI * 0.92);
+                    ringRad = 1.0 + lift + Math.sin(spiralAng) * curlR + baseWiggle;
                     u += (Math.cos(spiralAng) - 1.0) * curlR * 0.65;
-                    zOff = Math.sin(spiralAng * 0.75 + phiBias) * (0.04 + curlR * 0.95);
+                    zOff = Math.sin(spiralAng * 0.75 + phiBias) * (0.04 + curlR * 0.9);
                 }
+            } else if (s < 36) {
+                // Layer C: 10 counter-sweeping inward neural arches rooted at r = 1.0 curving deep around the core
+                const arch = INWARD_ARCHES[s - 26];
+                const dip = Math.sin(tFrac * Math.PI);
+                const archEnv = Math.pow(dip, 0.82);
+                const baseR = 1.0 - archEnv * (1.0 - arch.rMin);
+                const spiralU = arch.uStart + tFrac * arch.deltaU + Math.sin(tFrac * Math.PI * 2.0) * 0.16 * arch.twistDir;
+                const helicalPhi = tFrac * Math.PI * 5.2 + phiBias + aizAng * 0.55;
+                ringRad = clamp(baseR + aizCrossX * 0.052 * archEnv + Math.cos(helicalPhi) * 0.026 * archEnv, 0.14, 1.06);
+                u = spiralU + aizCrossY * 0.062 * archEnv;
+                zOff = (Math.sin(helicalPhi) * 0.072 + aizCrossY * 0.09) * archEnv;
+            } else if (s < 42) {
+                // Layer D1: 6 interwoven 3-fold & 5-fold chaotic Aizawa cortical-mandala rose ribbons inside the eye
+                const innerIdx = s - 36;
+                const lobes = (innerIdx % 2 === 0) ? 3.0 : 5.0;
+                const phaseOff = (innerIdx * Math.PI) / 3.0;
+                u = phaseOff + tFrac * Math.PI * 2.0 * 1.10 + aizCrossX * 0.085;
+                const petalWave = Math.cos(lobes * u + phaseOff * 0.7) * 0.18 + Math.sin((lobes + 2.0) * u - phaseOff) * 0.075;
+                const baseR = (innerIdx % 2 === 0 ? 0.54 : 0.39) + petalWave + aizCrossY * 0.06;
+                const helicalPhi = u * 4.0 + phiBias + aizAng * 0.58;
+                ringRad = clamp(baseR + Math.cos(helicalPhi) * 0.032, 0.14, 0.88);
+                zOff = Math.sin(helicalPhi) * 0.088 + aizCrossX * 0.105;
             } else {
-                // Fine high-frequency capillary rootlets tightly coiling around each primary trunk
-                const twistMult = subK === 0 ? 1.85 : 2.25;
-                u = trunkObj.uStart + (0.06 + tFrac * 0.88) * trunkObj.uSpan + aizCrossX * 0.022 * env;
-                const phi = tFrac * trunkObj.twistTurns * twistMult * Math.PI * 2 + phiBias + aizAng * 0.62;
-                const rTube = 0.022 + trunkObj.swell * (subK === 0 ? 0.64 : 0.86) * env * (0.50 + 0.54 * aizMag);
-                radOff = Math.cos(phi) * rTube;
-                zOff = Math.sin(phi) * rTube * 1.25;
+                // Layer D2: 6 inward-spiraling meandering brain-sulci tendrils linking rim lip to the inner heart ring
+                const subIdx = s - 42;
+                const rDecay = lerp(0.92, 0.15, Math.pow(tFrac, 0.86));
+                const sulciWave = Math.sin(tFrac * Math.PI * 6.5 + phiBias) * 0.058 * (1.0 - tFrac * 0.42);
+                const dir = subIdx % 2 === 0 ? 1 : -1;
+                u = (subIdx / 6) * Math.PI * 2.0 + tFrac * Math.PI * 1.85 * dir + aizCrossX * 0.10;
+                ringRad = clamp(rDecay + sulciWave + aizCrossY * 0.045, 0.13, 0.96);
+                zOff = (Math.cos(tFrac * Math.PI * 5.0 + phiBias) * 0.078 + aizCrossY * 0.078) * Math.sin(tFrac * Math.PI);
             }
 
             const cosU = Math.cos(u), sinU = Math.sin(u);
-            const ringRad = 1.0 + radOff;
             const px = ringRad * cosU;
             const py = ringRad * sinU;
             const pz = zOff;
@@ -1432,7 +1464,7 @@ function genAizawaFlux(count, rng) {
 
             if (prevStreamIdx >= 0 && !didReset) {
                 const d = Math.hypot(px - prevPx, py - prevPy, pz - prevPz);
-                if (d < 0.22) skeletonPairs.push(prevStreamIdx, idx);
+                if (d < 0.24) skeletonPairs.push(prevStreamIdx, idx);
             }
             prevStreamIdx = idx;
             prevPx = px; prevPy = py; prevPz = pz;
@@ -1440,32 +1472,34 @@ function genAizawaFlux(count, rng) {
         }
     }
 
-    // Add fine organic cross-vein filigree ribs weaving between sister strands within each vine trunk
+    // Add fine organic cross-vein filigree ribs within rim trunks AND synaptic bridges inside the cortical rose
     for (let t = 0; t < TRUNKS.length; t++) {
-        const s0 = t * 4;
-        const len = Math.min(streamLens[s0], streamLens[s0 + 1], streamLens[s0 + 2], streamLens[s0 + 3]);
-        for (let p = 6; p < len - 6; p += 5) {
-            const aIdx = streamStarts[s0 + (p % 4)] + p;
-            const bIdx = streamStarts[s0 + ((p + 1) % 4)] + Math.min(len - 1, p + 2);
+        const s0 = t * 3;
+        const len = Math.min(streamLens[s0], streamLens[s0 + 1], streamLens[s0 + 2]);
+        for (let p = 5; p < len - 5; p += 5) {
+            const aIdx = streamStarts[s0 + (p % 3)] + p;
+            const bIdx = streamStarts[s0 + ((p + 1) % 3)] + Math.min(len - 1, p + 2);
             const d = Math.hypot(
                 positions[aIdx * 3] - positions[bIdx * 3],
                 positions[aIdx * 3 + 1] - positions[bIdx * 3 + 1],
                 positions[aIdx * 3 + 2] - positions[bIdx * 3 + 2]
             );
-            if (d > 0.015 && d < 0.11) skeletonPairs.push(aIdx, bIdx);
+            if (d > 0.015 && d < 0.115) skeletonPairs.push(aIdx, bIdx);
         }
-        // Tie capillary rootlets cleanly into their parent trunk
-        const capS = 36 + t * 2;
-        const capLen = Math.min(streamLens[capS], len);
-        for (let p = 8; p < capLen - 8; p += 7) {
-            const aIdx = streamStarts[capS] + p;
-            const bIdx = streamStarts[s0 + (p % 3)] + p;
+    }
+    // Delicate cross-synapse ribs knitting the inward arches & cortical rose into a cohesive complex filigree
+    for (let a = 26; a < 42; a++) {
+        const b = 36 + ((a - 26) % 12);
+        const len = Math.min(streamLens[a], streamLens[b]);
+        for (let p = 6; p < len - 6; p += 6) {
+            const aIdx = streamStarts[a] + p;
+            const bIdx = streamStarts[b] + p;
             const d = Math.hypot(
                 positions[aIdx * 3] - positions[bIdx * 3],
                 positions[aIdx * 3 + 1] - positions[bIdx * 3 + 1],
                 positions[aIdx * 3 + 2] - positions[bIdx * 3 + 2]
             );
-            if (d > 0.015 && d < 0.105) skeletonPairs.push(aIdx, bIdx);
+            if (d > 0.02 && d < 0.13) skeletonPairs.push(aIdx, bIdx);
         }
     }
 
@@ -1541,9 +1575,9 @@ function buildNeighborGraph(positions, flows, count, rng) {
                             const qx = positions[j * 3], qy = positions[j * 3 + 1], qz = positions[j * 3 + 2];
                             const ddx = qx - px, ddy = qy - py, ddz = qz - pz;
                             const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-                            if (d2 >= 0.0014 && d2 <= 0.048) {
+                            if (d2 >= 0.0014 && d2 <= 0.050) {
                                 const mx = (px + qx) * 0.5, my = (py + qy) * 0.5, mz = (pz + qz) * 0.5;
-                                if (mx * mx + my * my + mz * mz > 0.45) {
+                                if (mx * mx + my * my + mz * mz > 0.015) {
                                     const dot = (ddx * fx + ddy * fy + ddz * fz) / Math.sqrt(d2);
                                     if (dot > -0.15) {
                                         candIds[candCount] = j; candDots[candCount] = dot; candCount++;
@@ -1601,10 +1635,10 @@ function buildNeighborGraph(positions, flows, count, rng) {
                 const d2 = (qx - px) ** 2 + (qy - py) ** 2 + (qz - pz) ** 2;
                 const mx = (px + qx) * 0.5, my = (py + qy) * 0.5, mz = (pz + qz) * 0.5;
                 const midR2 = mx * mx + my * my + mz * mz;
-                // Keep synaptic arcs strictly inside the vine braids & tendrils (never cutting across the center eye)
-                if (d2 >= 0.025 && d2 <= 0.14 && midR2 > 0.50) { chosen = j; break; }
-                const score = midR2 * 1.4 - Math.abs(d2 - 0.08);
-                if (midR2 > 0.48 && d2 < 0.18 && score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
+                // Allow short organic synaptic arcs across rim vines, inward arches & the inner cortical mandala (avoiding center pupil)
+                if (d2 >= 0.022 && d2 <= 0.135 && midR2 > 0.018) { chosen = j; break; }
+                const score = midR2 * 0.9 - Math.abs(d2 - 0.075);
+                if (midR2 > 0.016 && d2 < 0.17 && score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
             }
             arcNeighbors[arcOffset + k] = chosen >= 0 ? chosen : fallbackBest;
         }
@@ -3001,17 +3035,27 @@ function _createVoidEngine(canvas) {
         if (Math.abs(spread - lastSpread) < 0.0008) return;
         lastSpread = spread;
         const base = manifold.basePositions;
-        // Keep vine roots permanently anchored onto R = 1.0 (r = 196 compass hoop);
-        // clinical spread modulates lushness & tendril reach (0.58 withered -> 1.08 lush)
-        const curlGain = 0.58 + spread * 1.00;
+        // Rim vines stay locked onto R = 1.0 (compass hoop) while clinical spread modulates lush curl reach;
+        // inward arches & the inner complex cortical mandala bloom/tighten organically without detaching from the rim.
+        const rimCurlGain = 0.60 + spread * 0.92;
+        const innerScale = 0.78 + spread * 0.46;
         for (let i = 0; i < POINT_COUNT; i++) {
             const o = i * 3;
             const bx = base[o], by = base[o + 1], bz = base[o + 2];
-            const ringR = Math.hypot(bx, by) || 1.0;
+            const ringR = Math.hypot(bx, by) || 1e-4;
+            // Smooth blend: <= 0.78 uses inner mandala bloom; >= 0.92 anchors squarely to the r = 1.0 compass hoop
+            const rimMix = clamp((ringR - 0.78) / 0.14, 0, 1);
+            const sMix = rimMix * rimMix * (3 - 2 * rimMix);
             const cx = bx / ringR, cy = by / ringR;
-            activePositions[o] = cx + (bx - cx) * curlGain;
-            activePositions[o + 1] = cy + (by - cy) * curlGain;
-            activePositions[o + 2] = bz * curlGain;
+            const rimX = cx + (bx - cx) * rimCurlGain;
+            const rimY = cy + (by - cy) * rimCurlGain;
+            const rimZ = bz * rimCurlGain;
+            const inX = bx * innerScale;
+            const inY = by * innerScale;
+            const inZ = bz * innerScale;
+            activePositions[o] = lerp(inX, rimX, sMix);
+            activePositions[o + 1] = lerp(inY, rimY, sMix);
+            activePositions[o + 2] = lerp(inZ, rimZ, sMix);
         }
         renderer.uploadNodePositions(activePositions);
         if (typeof renderer.uploadSkeletonPositions === 'function') {

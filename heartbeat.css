@@ -1023,7 +1023,7 @@ body:not(.hb-void-active) .main-content {
 /* Open Observatory 12 o'clock Crown Readout (no boxy pill clutter) */
 .hb-dial-readout {
     position: absolute;
-    top: -18px;
+    top: -34px;
     left: 50%;
     transform: translateX(-50%);
     display: inline-flex;
@@ -1074,7 +1074,7 @@ body:not(.hb-void-active) .main-content {
 /* Integrated 6 o'clock Live Azimuth Heading + Transient Gesture Whisper */
 .hb-dial-foot {
     position: absolute;
-    bottom: -14px;
+    bottom: -30px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -1224,7 +1224,7 @@ body:not(.hb-void-active) .main-content {
         height: min(78vw, 356px);
     }
     .hb-dial-readout {
-        top: -22px;
+        top: -30px;
         font-size: 9px;
         letter-spacing: 0.2em;
         gap: 6px;
@@ -1236,7 +1236,7 @@ body:not(.hb-void-active) .main-content {
         font-size: 8px;
     }
     .hb-dial-foot {
-        bottom: -18px;
+        bottom: -26px;
     }
 }
 

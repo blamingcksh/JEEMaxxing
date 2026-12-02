@@ -335,7 +335,11 @@
 //        Boost line density (3400 pts / 48 interwoven Aizawa streams with 6
 //        asymmetric trunks, 12 sweeping outer & inner curling tendrils, 12
 //        capillary rootlets, cross-vein filigree ribs, and 14 crisp runners).
-const VERSION = 'jeemax-v150';
+// v151 - INWARD COMPLEX CORTICAL-MANDALA & RIM-VINE COMPASS:
+//        Extend the rim-hugging Aizawa vines inward into 10 counter-sweeping
+//        neural arches, a 3-fold + 5-fold interwoven cortical rose, and 6
+//        brain-sulci spirals converging around the central optical reticle.
+const VERSION = 'jeemax-v151';
 
 const SHELL = [
   './',
