@@ -15,6 +15,9 @@
 
 import {
     AppState,
+    solved,
+    studySecs,
+    getDailyHistory,
     idbGet,
     idbSet,
     todayLocalKey,
@@ -25,6 +28,7 @@ import {
     wipeAllAppData,
 } from './storage.js';
 import { HeartbeatAudio } from './heartbeat-audio.js';
+import { ProgressChronicle, buildChronicleTimeline } from './progress-chronicle.js';
 
 // ── Constants ───────────────────────────────────────────────────────────────
 export const MAX_RESERVOIR_HOURS = 18.0;
@@ -248,6 +252,7 @@ let _voidEngine = null;
 let _renderingPaused = false;
 let _vitalsOpen = false;
 let _navMenuOpen = false;
+let _chronicleOpen = false;
 let _lastActivityAt = Date.now();
 let _freezeStartedAt = null;
 let _hbStorageDegraded = false;
@@ -1537,11 +1542,14 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aFlow;
 layout(location = 2) in float aPhase;
 layout(location = 3) in float aBand;
+layout(location = 4) in vec3 aScatter;
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uBeatPulse;
 uniform float uIgnition;
 uniform float uScale;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uRippleOrigin;
 uniform float uRippleRadius;
 uniform float uRippleStrength;
@@ -1549,20 +1557,27 @@ out float vPhase;
 out float vBand;
 out float vDepth;
 out float vRipple;
+out float vShed;
 void main() {
     float ig = 0.04 + 0.96 * uIgnition;
     vec3 p = aPos * uScale * ig;
     float breath = 1.0 + uBeatPulse * 0.038 + sin(uTime * 0.9 + aPhase * 6.283185) * 0.012;
     p = p * breath + aFlow * (sin(uTime * 1.35 + aPhase * 18.8495) * 0.014 * ig);
+    float shed = smoothstep(0.0, 0.72, uDisintegrate - fract(aPhase * 3.71) * 0.28);
+    vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
+    p += aScatter * (shed * 0.16 + uAperture * 0.44);
+    p += aFlow * (shed * 0.035 * sin(uTime * 5.2 + aPhase * 22.0));
+    p += radDir * (uDisintegrate * 0.055 + uAperture * 1.18);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
-    p += normalize(p + vec3(1e-4, 2e-4, -1e-4)) * (ring * 0.12);
+    p += radDir * (ring * 0.12);
     vec4 clip = uViewProj * vec4(p, 1.0);
     gl_Position = clip;
     vPhase = aPhase;
     vBand = aBand;
     vDepth = clip.w;
     vRipple = ring;
+    vShed = shed;
 }`;
 
 const SKELETON_FRAG = `#version 300 es
@@ -1571,10 +1586,13 @@ in float vPhase;
 in float vBand;
 in float vDepth;
 in float vRipple;
+in float vShed;
 uniform float uTime;
 uniform float uLuminescence;
 uniform float uSkeletonAlpha;
 uniform float uFreezeMix;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uSubjBalance;
 uniform vec3 uColorCore;
 uniform vec3 uColorEdge;
@@ -1592,10 +1610,12 @@ void main() {
     vec3 col = mix(baseCol, subjCol, (1.0 - minBal) * 0.55);
     col = mix(col, vec3(0.32, 0.90, 0.80), uFreezeMix * 0.65);
     float shimmer = 0.62 + 0.38 * sin(vPhase * 36.0 - uTime * 2.1);
+    float fracture = 0.48 + 0.52 * sin(vPhase * 42.0 - uTime * 9.5);
     float balGain = mix(0.35, 1.15, bandBal);
     float depthAtten = clamp(3.1 / max(vDepth, 0.9), 0.30, 1.25);
-    float alpha = uSkeletonAlpha * shimmer * balGain * depthAtten * (0.65 + 0.45 * uLuminescence) + vRipple * 0.32;
-    fragColor = vec4((col + uColorCore * vRipple * 0.85) * alpha, 1.0);
+    float disAtten = mix(1.0, 0.44 * fracture, vShed) * (1.0 - uAperture * 0.86);
+    float alpha = (uSkeletonAlpha * shimmer * balGain * depthAtten * (0.65 + 0.45 * uLuminescence) + vRipple * 0.32) * disAtten;
+    fragColor = vec4((col + uColorCore * (vRipple * 0.85 + vShed * 0.25)) * alpha, 1.0);
 }`;
 
 const BEAM_VERT = `#version 300 es
@@ -1615,6 +1635,8 @@ uniform float uTime;
 uniform float uBeatPulse;
 uniform float uIgnition;
 uniform float uCamDist;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uRippleOrigin;
 uniform float uRippleRadius;
 uniform float uRippleStrength;
@@ -1632,8 +1654,8 @@ vec3 evalBeamPos(float t, vec3 p0, vec3 p1, float curve) {
     vec3 p = mix(p0, p1, t) * ig * breath;
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
     float arc = sin(t * 3.14159265) * curve * ig;
-    float vib = step(0.10, curve) * sin(t * 18.8495 + uTime * 22.0) * sin(t * 3.14159265) * 0.012;
-    p += radDir * (arc + vib);
+    float vib = (step(0.10, curve) + uDisintegrate * 0.65) * sin(t * 18.8495 + uTime * 22.0) * sin(t * 3.14159265) * (0.012 + uDisintegrate * 0.016);
+    p += radDir * (arc + vib + uDisintegrate * 0.075 + uAperture * 1.12);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
     p += radDir * (ring * 0.12);
@@ -1665,7 +1687,7 @@ void main() {
     gl_Position = vec4(posPx / halfRes, 0.0, 1.0);
     vAcross = aQuad.y;
     vHalfPx = halfPx;
-    vEnergy = aEnergy;
+    vEnergy = aEnergy * (1.0 + uDisintegrate * 0.22) * (1.0 - uAperture * 0.88);
     vWidth = aWidth;
     vTint = aTint;
     vDepth = clip.w;
@@ -1714,6 +1736,7 @@ layout(location = 1) in float aFlash;
 layout(location = 2) in float aPhase;
 layout(location = 3) in vec3 aFlow;
 layout(location = 4) in float aBand;
+layout(location = 5) in vec3 aScatter;
 uniform mat4 uViewProj;
 uniform float uDpr;
 uniform float uLuminescence;
@@ -1722,6 +1745,8 @@ uniform float uTime;
 uniform float uBeatPulse;
 uniform float uIgnition;
 uniform float uCamDist;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uRippleOrigin;
 uniform float uRippleRadius;
 uniform float uRippleStrength;
@@ -1731,26 +1756,39 @@ out float vDepth;
 out float vBand;
 out float vCoc;
 out float vRipple;
+out float vShed;
 void main() {
     float ig = 0.04 + 0.96 * uIgnition;
     vec3 p = aPos * ig;
     float breath = 1.0 + uBeatPulse * 0.038 + sin(uTime * 0.9 + aPhase * 6.283185) * 0.012;
     p = p * breath + aFlow * (sin(uTime * 1.35 + aPhase * 18.8495) * 0.014 * ig);
+    // Surgical micro-disintegration while holding: outer-phase grains shed slightly first
+    float shed = smoothstep(0.0, 0.70, uDisintegrate - fract(aPhase * 3.71) * 0.30);
+    vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
+    vec3 tremor = vec3(
+        sin(uTime * 19.0 + aPhase * 43.0),
+        cos(uTime * 17.0 + aPhase * 31.0),
+        sin(uTime * 21.0 + aPhase * 59.0)
+    ) * (0.0055 * shed);
+    p += aScatter * (shed * 0.175 + uAperture * 0.52) + tremor;
+    p += aFlow * (shed * 0.042 * sin(uTime * 4.8 + aPhase * 20.0));
+    p += radDir * (uDisintegrate * 0.06 + uAperture * 1.24);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
-    p += normalize(p + vec3(1e-4, 2e-4, -1e-4)) * (ring * 0.12);
+    p += radDir * (ring * 0.12);
     vec4 clip = uViewProj * vec4(p, 1.0);
     if (clip.w <= 0.08) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         gl_PointSize = 0.0;
         vFlash = 0.0;
+        vShed = 0.0;
         return;
     }
     gl_Position = clip;
     float coc = clamp(abs(clip.w - uCamDist) / 1.45, 0.0, 1.0);
     float distScale = clamp(2.8 / clip.w, 0.45, 2.1);
-    float baseSize = 1.8 + uDormantAlpha * 10.0;
-    float flashSize = aFlash * (9.5 + uLuminescence * 4.5);
+    float baseSize = 1.8 + uDormantAlpha * 10.0 + shed * 2.2;
+    float flashSize = aFlash * (9.5 + uLuminescence * 4.5) * (1.0 - uAperture * 0.65);
     gl_PointSize = (baseSize + flashSize + coc * 3.0 + ring * 5.5) * distScale * uDpr;
     vFlash = aFlash;
     vPhase = aPhase;
@@ -1758,6 +1796,7 @@ void main() {
     vBand = aBand;
     vCoc = coc;
     vRipple = ring;
+    vShed = shed;
 }`;
 
 const NODE_FRAG = `#version 300 es
@@ -1768,9 +1807,12 @@ in float vDepth;
 in float vBand;
 in float vCoc;
 in float vRipple;
+in float vShed;
 uniform float uLuminescence;
 uniform float uDormantAlpha;
 uniform float uFreezeMix;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uSubjBalance;
 uniform vec3 uColorCore;
 uniform vec3 uColorEdge;
@@ -1793,14 +1835,15 @@ void main() {
     baseCol = mix(baseCol, vec3(0.32, 0.90, 0.80), uFreezeMix * 0.58);
     float balGain = mix(0.40, 1.15, bandBal);
     float dofSoft = 1.0 / (1.0 + vCoc * 1.35);
-    float dormant = exp(-r2 * mix(8.5, 4.2, vCoc)) * uDormantAlpha * 0.50 * balGain;
+    float dormant = exp(-r2 * mix(8.5, 4.2, vCoc)) * (uDormantAlpha + vShed * 0.032) * 0.50 * balGain;
     float spikeCore = exp(-r2 * mix(22.0, 8.0, vCoc)) * dofSoft;
     float spikeHalo = exp(-r * mix(5.2, 3.0, vCoc));
     float crossGlint = (exp(-abs(uv.x) * 28.0) + exp(-abs(uv.y) * 28.0)) * exp(-r * 4.4) * 0.42 * (1.0 - vCoc * 0.7);
-    float activeFlash = vFlash + vRipple * 1.25;
+    float activeFlash = vFlash + vRipple * 1.25 + vShed * 0.22;
     float flashStrength = pow(max(activeFlash, 0.0), 1.35) * (1.8 + uLuminescence * 2.1);
     vec3 col = baseCol * dormant +
         (uColorCore * (spikeCore * 2.4 + crossGlint) + baseCol * spikeHalo * 0.85) * flashStrength;
+    col *= (1.0 - uAperture * 0.68);
     fragColor = vec4(col * depthAtten, 1.0);
 }`;
 
@@ -1901,6 +1944,8 @@ uniform float uBeatPulse;
 uniform float uFreezeMix;
 uniform float uPactMix;
 uniform float uIgnition;
+uniform float uDisintegrate;
+uniform float uAperture;
 uniform vec3 uColorEdge;
 uniform vec3 uColorAccent;
 out vec4 fragColor;
@@ -1935,15 +1980,29 @@ void main() {
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
     float caustic = 0.78 + 0.22 * sin(ang * 3.0 + uTime * 0.7) * cos(rad * 12.0 - uTime * 1.1);
-    float auraStrength = exp(-rad * 4.4) * (0.055 + 0.065 * uLuminescence + 0.045 * uBeatPulse) * uIgnition * caustic;
+    float auraStrength = exp(-rad * 4.4) * (0.055 + 0.065 * uLuminescence + 0.045 * uBeatPulse + 0.095 * uDisintegrate) * uIgnition * caustic * (1.0 - uAperture * 0.72);
     vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.45), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
     hdr += auraCol * auraStrength;
+
+    // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
+    if (uDisintegrate > 0.01 && uAperture < 0.95) {
+        float irisR = 0.07 + uDisintegrate * 0.14 + uAperture * 0.46;
+        float irisD = abs(rad - irisR);
+        float irisGlow = exp(-irisD * irisD * 3800.0) * uDisintegrate * (1.0 - uAperture) * 0.28;
+        hdr += mix(uColorAccent, vec3(0.86, 0.95, 1.0), 0.55) * irisGlow;
+    }
 
     // Whisper-thin optical containment halo while locked into an active Pact
     if (uPactMix > 0.01) {
         float ringDist = abs(rad - 0.36);
         float pactRing = exp(-ringDist * ringDist * 14000.0) * uPactMix * (0.14 + 0.05 * sin(ang * 6.0 - uTime * 1.4));
         hdr += mix(uColorAccent, vec3(0.45, 0.94, 0.80), 0.55) * pactRing;
+    }
+
+    // Quiet radial theater scrim when the 3D Progress Chronicle opens inside the parted manifold
+    if (uAperture > 0.01) {
+        float centerClear = smoothstep(0.55, 0.05, rad) * uAperture;
+        hdr *= (1.0 - centerClear * 0.58);
     }
 
     float vig = 1.0 - smoothstep(0.32, 1.15, r2 * 1.45);
@@ -2040,17 +2099,20 @@ class KLSRWebGL2Renderer {
         this.skeletonProg = createProgram(gl, SKELETON_VERT, SKELETON_FRAG);
         this.skeletonU = getUniforms(gl, this.skeletonProg, [
             'uViewProj', 'uTime', 'uBeatPulse', 'uIgnition', 'uScale', 'uLuminescence', 'uSkeletonAlpha', 'uFreezeMix',
+            'uDisintegrate', 'uAperture',
             'uRippleOrigin', 'uRippleRadius', 'uRippleStrength', 'uSubjBalance', 'uColorCore', 'uColorEdge', 'uColorAccent',
         ]);
         this.beamProg = createProgram(gl, BEAM_VERT, BEAM_FRAG);
         this.beamU = getUniforms(gl, this.beamProg, [
             'uViewProj', 'uResolution', 'uDpr', 'uLuminescence', 'uTime', 'uBeatPulse', 'uIgnition', 'uCamDist',
-            'uFreezeMix', 'uRippleOrigin', 'uRippleRadius', 'uRippleStrength', 'uColorCore', 'uColorEdge', 'uColorAccent',
+            'uFreezeMix', 'uDisintegrate', 'uAperture',
+            'uRippleOrigin', 'uRippleRadius', 'uRippleStrength', 'uColorCore', 'uColorEdge', 'uColorAccent',
         ]);
         this.nodeProg = createProgram(gl, NODE_VERT, NODE_FRAG);
         this.nodeU = getUniforms(gl, this.nodeProg, [
             'uViewProj', 'uDpr', 'uLuminescence', 'uDormantAlpha', 'uTime', 'uBeatPulse', 'uIgnition', 'uCamDist',
-            'uFreezeMix', 'uRippleOrigin', 'uRippleRadius', 'uRippleStrength', 'uSubjBalance', 'uColorCore', 'uColorEdge', 'uColorAccent',
+            'uFreezeMix', 'uDisintegrate', 'uAperture',
+            'uRippleOrigin', 'uRippleRadius', 'uRippleStrength', 'uSubjBalance', 'uColorCore', 'uColorEdge', 'uColorAccent',
         ]);
         this.persistProg = createProgram(gl, FULLSCREEN_VERT, PERSIST_FRAG);
         this.persistU = getUniforms(gl, this.persistProg, ['uSceneTex', 'uPrevTrailTex', 'uDecay']);
@@ -2063,7 +2125,8 @@ class KLSRWebGL2Renderer {
         this.compProg = createProgram(gl, FULLSCREEN_VERT, COMPOSITE_FRAG);
         this.compU = getUniforms(gl, this.compProg, [
             'uTrailTex', 'uBloomTex', 'uStreakTex', 'uStreakTexelX', 'uAspect', 'uBloomStrength',
-            'uLuminescence', 'uTime', 'uBeatPulse', 'uFreezeMix', 'uPactMix', 'uIgnition', 'uColorEdge', 'uColorAccent',
+            'uLuminescence', 'uTime', 'uBeatPulse', 'uFreezeMix', 'uPactMix', 'uIgnition',
+            'uDisintegrate', 'uAperture', 'uColorEdge', 'uColorAccent',
         ]);
     }
 
@@ -2127,6 +2190,11 @@ class KLSRWebGL2Renderer {
         gl.bufferData(gl.ARRAY_BUFFER, this.nodeCount * 4, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 0, 0);
 
+        this.nodeScatterVbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.nodeScatterVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, this.nodeCount * 3 * 4, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 3, gl.FLOAT, false, 0, 0);
+
         this.skeletonVao = gl.createVertexArray();
         gl.bindVertexArray(this.skeletonVao);
         this.skeletonPosVbo = gl.createBuffer();
@@ -2139,6 +2207,8 @@ class KLSRWebGL2Renderer {
         gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.nodeBandVbo);
         gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.nodeScatterVbo);
+        gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0);
         this.skeletonIbo = gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.skeletonIbo);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, 4, gl.STATIC_DRAW);
@@ -2200,6 +2270,11 @@ class KLSRWebGL2Renderer {
         this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, bands);
     }
 
+    uploadScatter(scatterDirs) {
+        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.nodeScatterVbo);
+        this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, scatterDirs);
+    }
+
     uploadSkeletonPositions(basePositions) {
         this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.skeletonPosVbo);
         this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, basePositions);
@@ -2220,7 +2295,8 @@ class KLSRWebGL2Renderer {
     render({
         viewProj, nodeFlashes, segmentCount, luminescence, persistence, dormantAlpha,
         spec, time, dt, beatPulse = 0, ignition = 1, camDist = 3.05,
-        freezeMix = 0, pactMix = 0, skeletonAlpha = 0.14, skeletonScale = 1.0,
+        freezeMix = 0, pactMix = 0, disintegrate = 0, aperture = 0,
+        skeletonAlpha = 0.14, skeletonScale = 1.0,
         subjBalance = [1, 1, 1], rippleOrigin = [0, 0, 0], rippleRadius = 0, rippleStrength = 0,
     }) {
         const gl = this.gl;
@@ -2241,6 +2317,8 @@ class KLSRWebGL2Renderer {
             gl.uniform1f(this.skeletonU.uLuminescence, luminescence);
             gl.uniform1f(this.skeletonU.uSkeletonAlpha, skeletonAlpha);
             gl.uniform1f(this.skeletonU.uFreezeMix, freezeMix);
+            gl.uniform1f(this.skeletonU.uDisintegrate, disintegrate);
+            gl.uniform1f(this.skeletonU.uAperture, aperture);
             gl.uniform3fv(this.skeletonU.uRippleOrigin, rippleOrigin);
             gl.uniform1f(this.skeletonU.uRippleRadius, rippleRadius);
             gl.uniform1f(this.skeletonU.uRippleStrength, rippleStrength);
@@ -2264,6 +2342,8 @@ class KLSRWebGL2Renderer {
         gl.uniform1f(this.nodeU.uIgnition, ignition);
         gl.uniform1f(this.nodeU.uCamDist, camDist);
         gl.uniform1f(this.nodeU.uFreezeMix, freezeMix);
+        gl.uniform1f(this.nodeU.uDisintegrate, disintegrate);
+        gl.uniform1f(this.nodeU.uAperture, aperture);
         gl.uniform3fv(this.nodeU.uRippleOrigin, rippleOrigin);
         gl.uniform1f(this.nodeU.uRippleRadius, rippleRadius);
         gl.uniform1f(this.nodeU.uRippleStrength, rippleStrength);
@@ -2288,6 +2368,8 @@ class KLSRWebGL2Renderer {
             gl.uniform1f(this.beamU.uIgnition, ignition);
             gl.uniform1f(this.beamU.uCamDist, camDist);
             gl.uniform1f(this.beamU.uFreezeMix, freezeMix);
+            gl.uniform1f(this.beamU.uDisintegrate, disintegrate);
+            gl.uniform1f(this.beamU.uAperture, aperture);
             gl.uniform3fv(this.beamU.uRippleOrigin, rippleOrigin);
             gl.uniform1f(this.beamU.uRippleRadius, rippleRadius);
             gl.uniform1f(this.beamU.uRippleStrength, rippleStrength);
@@ -2364,6 +2446,8 @@ class KLSRWebGL2Renderer {
         gl.uniform1f(this.compU.uFreezeMix, freezeMix);
         gl.uniform1f(this.compU.uPactMix, pactMix);
         gl.uniform1f(this.compU.uIgnition, ignition);
+        gl.uniform1f(this.compU.uDisintegrate, disintegrate);
+        gl.uniform1f(this.compU.uAperture, aperture);
         gl.uniform3fv(this.compU.uColorEdge, spec.edge);
         gl.uniform3fv(this.compU.uColorAccent, spec.accent);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2396,10 +2480,11 @@ class KLSR2DFallbackRenderer {
     uploadPhases() {}
     uploadFlows() {}
     uploadBands() {}
+    uploadScatter(scatterDirs) { this.scatterDirs = scatterDirs; }
     uploadSkeletonPositions() {}
     uploadSkeleton() {}
     uploadNodePositions(pos) { this.nodePositions.set(pos); }
-    render({ viewProj, segmentCount, luminescence, persistence, spec }) {
+    render({ viewProj, segmentCount, luminescence, persistence, spec, disintegrate = 0, aperture = 0 }) {
         const ctx = this.ctx;
         if (!ctx) return;
         const w = this.width, h = this.height;
@@ -2415,25 +2500,37 @@ class KLSR2DFallbackRenderer {
         };
 
         const ec = spec.edge.map(c => Math.round(clamp(c, 0, 1) * 255));
-        ctx.fillStyle = `rgba(${ec[0]}, ${ec[1]}, ${ec[2]}, ${clamp(0.12 * luminescence, 0.04, 0.35)})`;
+        const nodeAlpha = clamp(0.12 * luminescence * (1 - aperture * 0.62) + disintegrate * 0.08, 0.03, 0.42);
+        ctx.fillStyle = `rgba(${ec[0]}, ${ec[1]}, ${ec[2]}, ${nodeAlpha})`;
+        const scat = this.scatterDirs;
+        const spreadBoost = 1 + disintegrate * 0.08 + aperture * 0.95;
         for (let i = 0; i < this.nodeCount; i += 4) {
-            const p = project(this.nodePositions[i * 3], this.nodePositions[i * 3 + 1], this.nodePositions[i * 3 + 2]);
-            if (p) ctx.fillRect(p[0], p[1], 1.3, 1.3);
+            const sx = scat ? scat[i * 3] * (disintegrate * 0.16 + aperture * 0.45) : 0;
+            const sy = scat ? scat[i * 3 + 1] * (disintegrate * 0.16 + aperture * 0.45) : 0;
+            const sz = scat ? scat[i * 3 + 2] * (disintegrate * 0.16 + aperture * 0.45) : 0;
+            const p = project(
+                this.nodePositions[i * 3] * spreadBoost + sx,
+                this.nodePositions[i * 3 + 1] * spreadBoost + sy,
+                this.nodePositions[i * 3 + 2] * spreadBoost + sz
+            );
+            if (p) ctx.fillRect(p[0], p[1], 1.3 + disintegrate * 0.6, 1.3 + disintegrate * 0.6);
         }
 
-        const cc = spec.core.map(c => Math.round(clamp(c, 0, 1) * 255));
-        ctx.lineWidth = 1.4;
-        for (let i = 0; i < segmentCount; i++) {
-            const o = i * this.instanceStrideFloats;
-            const p0 = project(this.instanceData[o], this.instanceData[o + 1], this.instanceData[o + 2]);
-            const p1 = project(this.instanceData[o + 3], this.instanceData[o + 4], this.instanceData[o + 5]);
-            if (!p0 || !p1) continue;
-            const alpha = clamp(this.instanceData[o + 6] * 0.55 * luminescence, 0.05, 1.0);
-            ctx.strokeStyle = `rgba(${cc[0]}, ${cc[1]}, ${cc[2]}, ${alpha})`;
-            ctx.beginPath();
-            ctx.moveTo(p0[0], p0[1]);
-            ctx.lineTo(p1[0], p1[1]);
-            ctx.stroke();
+        if (aperture < 0.85) {
+            const cc = spec.core.map(c => Math.round(clamp(c, 0, 1) * 255));
+            ctx.lineWidth = 1.4;
+            for (let i = 0; i < segmentCount; i++) {
+                const o = i * this.instanceStrideFloats;
+                const p0 = project(this.instanceData[o] * spreadBoost, this.instanceData[o + 1] * spreadBoost, this.instanceData[o + 2] * spreadBoost);
+                const p1 = project(this.instanceData[o + 3] * spreadBoost, this.instanceData[o + 4] * spreadBoost, this.instanceData[o + 5] * spreadBoost);
+                if (!p0 || !p1) continue;
+                const alpha = clamp(this.instanceData[o + 6] * 0.55 * luminescence * (1 - aperture * 0.85), 0.03, 1.0);
+                ctx.strokeStyle = `rgba(${cc[0]}, ${cc[1]}, ${cc[2]}, ${alpha})`;
+                ctx.beginPath();
+                ctx.moveTo(p0[0], p0[1]);
+                ctx.lineTo(p1[0], p1[1]);
+                ctx.stroke();
+            }
         }
     }
 }
@@ -2507,6 +2604,64 @@ function _createVoidEngine(canvas) {
 
     let freezeMix = 0;
     let pactMix = 0;
+    let disintegrateMix = 0;
+    let apertureMix = 0;
+    let targetAperture = 0;
+
+    const HOLD_GRACE_MS = 130;
+    const HOLD_DURATION_MS = 590;
+    const HOLD_MOVE_CANCEL_PX = 14;
+    const HOLD_CIRCUMFERENCE = 2 * Math.PI * 36;
+    const hold = {
+        active: false,
+        committed: false,
+        pointerId: null,
+        x: 0,
+        y: 0,
+        startMs: 0,
+        progress: 0,
+        pulseStage: 0,
+    };
+
+    function _syncHoldReticle(visible, x, y, progress) {
+        if (typeof document === 'undefined') return;
+        const voidEl = document.getElementById('heartbeat-void');
+        const reticle = document.getElementById('hb-hold-reticle');
+        const arc = document.getElementById('hb-hold-reticle-arc');
+        if (voidEl && voidEl.classList) {
+            voidEl.classList.toggle('hb-holding', Boolean(visible));
+        }
+        if (!reticle) return;
+        if (visible) {
+            const p = clamp(progress, 0, 1);
+            const scale = 0.94 + p * 0.14;
+            reticle.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+            reticle.classList.add('is-active');
+            if (arc) {
+                arc.style.strokeDasharray = `${HOLD_CIRCUMFERENCE.toFixed(2)}`;
+                arc.style.strokeDashoffset = `${(HOLD_CIRCUMFERENCE * (1 - p)).toFixed(2)}`;
+            }
+        } else {
+            reticle.classList.remove('is-active');
+        }
+    }
+
+    function _cancelHold() {
+        hold.active = false;
+        hold.pointerId = null;
+        hold.progress = 0;
+        hold.pulseStage = 0;
+        _syncHoldReticle(false, 0, 0, 0);
+    }
+
+    function _canStartHold() {
+        if (_flatlineActive || _vitalsOpen || _navMenuOpen || _chronicleOpen || _renderingPaused) return false;
+        if (typeof document !== 'undefined') {
+            const voidEl = document.getElementById('heartbeat-void');
+            if (voidEl && voidEl.classList && !voidEl.classList.contains('hb-ready')) return false;
+        }
+        return true;
+    }
 
     function triggerShockwave(origin = [0, 0, 0], strength = 1.0) {
         ripple.origin[0] = origin[0];
@@ -2568,10 +2723,11 @@ function _createVoidEngine(canvas) {
     renderer.uploadPhases(manifold.phases);
     renderer.uploadFlows(manifold.flowDirs);
     renderer.uploadBands(manifold.bands);
+    if (typeof renderer.uploadScatter === 'function') renderer.uploadScatter(manifold.scatterDirs);
     renderer.uploadSkeleton(manifold.skeletonIndices);
     renderer.uploadSkeletonPositions(manifold.basePositions);
 
-    // Orbit, zoom, inertia & tap-shockwave pointer controls
+    // Orbit, zoom, inertia, tap-shockwave & press-and-hold micro-disintegration controls
     if (typeof canvas.addEventListener === 'function') {
         const activePointers = new Map();
         let lastPinch = 0;
@@ -2582,6 +2738,7 @@ function _createVoidEngine(canvas) {
             return pts.length < 2 ? 0 : Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         };
         canvas.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
             activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             cam.dragging = activePointers.size === 1;
             cam.lastX = e.clientX; cam.lastY = e.clientY;
@@ -2589,8 +2746,19 @@ function _createVoidEngine(canvas) {
             lastMoveTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (activePointers.size === 1) {
                 downPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, t: lastMoveTime };
+                if (_canStartHold()) {
+                    hold.active = true;
+                    hold.committed = false;
+                    hold.pointerId = e.pointerId;
+                    hold.x = e.clientX;
+                    hold.y = e.clientY;
+                    hold.startMs = lastMoveTime;
+                    hold.progress = 0;
+                    hold.pulseStage = 0;
+                }
             } else {
                 downPointer = null;
+                _cancelHold();
             }
             if (activePointers.size === 2) lastPinch = pinchDist();
             try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -2606,7 +2774,18 @@ function _createVoidEngine(canvas) {
                 if (lastPinch > 0) cam.targetDist = clamp(cam.targetDist + (lastPinch - dist) * 0.0065, 1.55, 5.5);
                 lastPinch = dist;
                 downPointer = null;
+                _cancelHold();
             } else if (cam.dragging && activePointers.size === 1) {
+                if (hold.active && hold.pointerId === e.pointerId) {
+                    const moveFromOrigin = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
+                    if (moveFromOrigin > HOLD_MOVE_CANCEL_PX) {
+                        _cancelHold();
+                    } else if (hold.progress > 0.01) {
+                        // Lock camera gently steady while deliberately holding & micro-disintegrating
+                        cam.lastX = e.clientX; cam.lastY = e.clientY;
+                        return;
+                    }
+                }
                 const nowT = typeof performance !== 'undefined' ? performance.now() : Date.now();
                 const dtDrag = clamp((nowT - lastMoveTime) * 0.001, 0.004, 0.05);
                 lastMoveTime = nowT;
@@ -2621,10 +2800,14 @@ function _createVoidEngine(canvas) {
             }
         });
         const endDrag = (e) => {
-            if (downPointer && downPointer.id === e.pointerId && e.type === 'pointerup') {
-                const nowT = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const wasCommittedHold = hold.committed && hold.pointerId === e.pointerId;
+            const heldDuration = downPointer ? ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - downPointer.t) : 0;
+            if (hold.pointerId === e.pointerId) {
+                _cancelHold();
+            }
+            if (!wasCommittedHold && downPointer && downPointer.id === e.pointerId && e.type === 'pointerup') {
                 const moveDist = Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y);
-                if (moveDist < 12 && (nowT - downPointer.t) < 380) {
+                if (moveDist < 12 && heldDuration < 340) {
                     const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth || 800, height: window.innerHeight || 600 };
                     const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
                     const ny = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
@@ -2644,6 +2827,7 @@ function _createVoidEngine(canvas) {
                 }
             }
             downPointer = null;
+            hold.committed = false;
             activePointers.delete(e.pointerId);
             if (activePointers.size < 2) lastPinch = 0;
             if (activePointers.size === 1) {
@@ -2750,6 +2934,43 @@ function _createVoidEngine(canvas) {
         const stateBlend = 1 - Math.exp(-dt * 2.8);
         freezeMix = lerp(freezeMix, vp.sleepFrozen ? 1.0 : 0.0, stateBlend);
         pactMix = lerp(pactMix, vp.pactFrozen ? 1.0 : 0.0, stateBlend);
+
+        // Press-and-hold micro-disintegration progression (continuous 1:1 with pointer)
+        let targetDis = 0;
+        if (hold.active) {
+            const heldMs = Math.max(0, now - hold.startMs);
+            if (heldMs >= HOLD_GRACE_MS) {
+                const p = clamp((heldMs - HOLD_GRACE_MS) / HOLD_DURATION_MS, 0, 1);
+                hold.progress = p;
+                targetDis = p;
+                _syncHoldReticle(true, hold.x, hold.y, p);
+                if (hold.pulseStage === 0 && p >= 0.06) {
+                    hold.pulseStage = 1;
+                    try { HeartbeatAudio.playChronicleHoldPulse(0.15); } catch (_) {}
+                    try { if (window.FX?.haptic) window.FX.haptic([7]); } catch (_) {}
+                } else if (hold.pulseStage === 1 && p >= 0.45) {
+                    hold.pulseStage = 2;
+                    try { HeartbeatAudio.playChronicleHoldPulse(0.52); } catch (_) {}
+                    try { if (window.FX?.haptic) window.FX.haptic([9]); } catch (_) {}
+                } else if (hold.pulseStage === 2 && p >= 0.82) {
+                    hold.pulseStage = 3;
+                    try { HeartbeatAudio.playChronicleHoldPulse(0.88); } catch (_) {}
+                }
+                if (p >= 1.0) {
+                    hold.committed = true;
+                    _cancelHold();
+                    triggerShockwave([0, 0, 0], 1.35);
+                    _pulseBoost = Math.max(_pulseBoost, 0.72);
+                    try { void openChronicle({ fromHold: true }); } catch (_) {}
+                }
+            }
+        }
+        const disRate = targetDis > disintegrateMix ? 14.0 : 7.5;
+        disintegrateMix = lerp(disintegrateMix, _chronicleOpen ? 0.42 : targetDis, 1 - Math.exp(-dt * disRate));
+        const apRate = targetAperture > apertureMix ? 4.6 : 5.4;
+        apertureMix = lerp(apertureMix, targetAperture, 1 - Math.exp(-dt * apRate));
+        if (Math.abs(disintegrateMix) < 0.0005) disintegrateMix = 0;
+        if (Math.abs(apertureMix) < 0.0005) apertureMix = 0;
 
         updatePositions(vp.spread);
 
@@ -2895,6 +3116,8 @@ function _createVoidEngine(canvas) {
             camDist: cam.dist,
             freezeMix,
             pactMix,
+            disintegrate: disintegrateMix,
+            aperture: apertureMix,
             skeletonAlpha,
             skeletonScale,
             subjBalance: vp.subjBalance,
@@ -2910,7 +3133,24 @@ function _createVoidEngine(canvas) {
 
     return {
         resize: () => renderer.resize(),
-        destroy: () => { if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId); },
+        setChronicleOpen: (open) => {
+            targetAperture = open ? 1.0 : 0.0;
+            if (!open) _cancelHold();
+            else {
+                triggerShockwave([0, 0, 0], 1.25);
+                _pulseBoost = Math.max(_pulseBoost, 0.55);
+            }
+        },
+        getHoldTelemetry: () => ({
+            holding: hold.active,
+            holdProgress: hold.progress,
+            disintegrate: disintegrateMix,
+            aperture: apertureMix,
+        }),
+        destroy: () => {
+            _cancelHold();
+            if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        },
     };
 }
 
@@ -2985,6 +3225,22 @@ function _ensureDomContainers() {
         document.body.appendChild(fl);
         const resetBtn = document.getElementById('hb-flatline-reset-btn');
         if (resetBtn) resetBtn.addEventListener('click', resetFromFlatline);
+    }
+
+    const voidEl = document.getElementById('heartbeat-void');
+    if (voidEl && !document.getElementById('hb-hold-reticle')) {
+        const ret = document.createElement('div');
+        ret.id = 'hb-hold-reticle';
+        ret.className = 'hb-hold-reticle';
+        ret.setAttribute('aria-hidden', 'true');
+        ret.innerHTML = `
+            <svg viewBox="0 0 88 88" aria-hidden="true">
+                <circle class="hb-hold-reticle-track" cx="44" cy="44" r="36"></circle>
+                <circle class="hb-hold-reticle-arc" id="hb-hold-reticle-arc" cx="44" cy="44" r="36"></circle>
+            </svg>
+            <div class="hb-hold-reticle-lbl">OPENING CHRONICLE</div>
+        `;
+        voidEl.appendChild(ret);
     }
 }
 
@@ -3184,11 +3440,81 @@ function _refreshHudAndVitals() {
 
 export function openVitals() {
     closeNavMenu();
+    if (_chronicleOpen) closeChronicle({ silent: true });
     _ensureDomContainers();
     _vitalsOpen = true;
     const overlay = document.getElementById('heartbeat-vitals-overlay');
     if (overlay) overlay.hidden = false;
     _renderVitals();
+}
+
+export async function getChronicleData() {
+    let dailyHistory = [];
+    try {
+        dailyHistory = await getDailyHistory();
+    } catch (_) {
+        dailyHistory = (typeof window !== 'undefined' && Array.isArray(window._dailyHistoryCache))
+            ? window._dailyHistoryCache
+            : [];
+    }
+    return buildChronicleTimeline({
+        dailyHistory,
+        hbState: _hb,
+        questionBank: (AppState && Array.isArray(AppState.questionBank)) ? AppState.questionBank : [],
+        mocks: (AppState && Array.isArray(AppState.mocks)) ? AppState.mocks : [],
+        liveSolved: solved,
+        liveStudySecs: studySecs,
+        todayKey: _safeTodayKey(),
+    });
+}
+
+export async function openChronicle(opts = {}) {
+    if (_flatlineActive || _chronicleOpen) return false;
+    closeVitals();
+    closeNavMenu();
+    _ensureDomContainers();
+    _chronicleOpen = true;
+    if (_voidEngine && typeof _voidEngine.setChronicleOpen === 'function') {
+        _voidEngine.setChronicleOpen(true);
+    }
+    try { HeartbeatAudio.playChronicleOpen(); } catch (_) {}
+    try { if (window.FX?.haptic) window.FX.haptic([12, 26, 18]); } catch (_) {}
+
+    const timeline = await getChronicleData();
+    if (!_chronicleOpen) return false;
+
+    await ProgressChronicle.open(timeline, {
+        onClose: () => {
+            _chronicleOpen = false;
+            if (_voidEngine && typeof _voidEngine.setChronicleOpen === 'function') {
+                _voidEngine.setChronicleOpen(false);
+            }
+            try { HeartbeatAudio.playChronicleClose(); } catch (_) {}
+        },
+        onClickSfx: () => {
+            try { HeartbeatAudio.playClick(); } catch (_) {}
+        },
+        onDayTick: (norm, intensity) => {
+            try { HeartbeatAudio.playChronicleDayTick(norm, intensity); } catch (_) {}
+        },
+    });
+    return true;
+}
+
+export function closeChronicle(opts = {}) {
+    if (!_chronicleOpen && !(ProgressChronicle && ProgressChronicle.isOpen)) return;
+    _chronicleOpen = false;
+    if (_voidEngine && typeof _voidEngine.setChronicleOpen === 'function') {
+        _voidEngine.setChronicleOpen(false);
+    }
+    ProgressChronicle.close({ silent: true });
+    if (!opts.silent) {
+        try { HeartbeatAudio.playChronicleClose(); } catch (_) {}
+    }
+}
+
+export function isChronicleOpen() {
+    return Boolean(_chronicleOpen);
 }
 
 export function closeVitals() {
@@ -3278,6 +3604,7 @@ async function _enterFlatlineSequence(checkNowMs = Date.now()) {
         _ensureDomContainers();
         closeVitals();
         closeNavMenu();
+        closeChronicle({ silent: true });
         const fl = document.getElementById('heartbeat-flatline-overlay');
         const msg = document.getElementById('hb-flatline-msg');
         const btn = document.getElementById('hb-flatline-reset-btn');
@@ -3345,6 +3672,9 @@ export function syncVoidState() {
     );
     document.body.classList.toggle('hb-void-active', isVoidActive);
     _renderingPaused = !isVoidActive;
+    if (!isVoidActive && _chronicleOpen) {
+        closeChronicle({ silent: true });
+    }
     if (isVoidActive) {
         closeNavMenu();
         if (_voidEngine) _voidEngine.resize();
@@ -3354,6 +3684,7 @@ export function syncVoidState() {
 export function returnToVoid() {
     closeVitals();
     closeNavMenu();
+    closeChronicle({ silent: true });
     if (typeof window.switchTab === 'function') window.switchTab('practice', null);
     if (typeof window.goToSubjects === 'function') window.goToSubjects();
     syncVoidState();
@@ -3425,6 +3756,14 @@ export async function initHeartbeat() {
         if (navBtn && !navBtn.dataset.hbBound) {
             navBtn.dataset.hbBound = '1';
             navBtn.addEventListener('click', (e) => { e.stopPropagation(); try { HeartbeatAudio.playClick(); } catch (_) {} toggleNavMenu(); });
+        }
+        const holdHintBtn = document.getElementById('hb-hold-hint');
+        if (holdHintBtn && !holdHintBtn.dataset.hbBound) {
+            holdHintBtn.dataset.hbBound = '1';
+            holdHintBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                void openChronicle({ fromHint: true });
+            });
         }
         document.querySelectorAll('.hb-subj-btn').forEach(btn => {
             if (!btn.dataset.hbSfxBound) {
@@ -3525,6 +3864,11 @@ export const Heartbeat = {
     isFlatlined: () => Boolean(_hb.flatlined || _flatlineActive),
     openVitals,
     closeVitals,
+    openChronicle,
+    closeChronicle,
+    isChronicleOpen,
+    getChronicleData,
+    getHoldTelemetry: () => (_voidEngine && typeof _voidEngine.getHoldTelemetry === 'function' ? _voidEngine.getHoldTelemetry() : { holding: false, holdProgress: 0, disintegrate: 0, aperture: 0 }),
     toggleNavMenu,
     closeNavMenu,
     syncVoidState,

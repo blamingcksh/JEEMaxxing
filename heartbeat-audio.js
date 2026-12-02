@@ -3071,6 +3071,156 @@ export function duck(secs = 0.75, floor = 0.32) {
     } catch (_) {}
 }
 
+let _lastChronicleStepAt = 0;
+
+/**
+ * Tactile crystalline pulse while holding the Aizawa manifold to open the 3D Chronicle.
+ * Climbs harmonically along the active Vibe's musical scale as hold progress advances 0..1.
+ */
+export function playChronicleHoldPulse(progress = 0.5) {
+    if (!_enabled) return false;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const p = clamp(Number(progress) || 0, 0, 1);
+        const now = ac.currentTime;
+        const out = _sfxBus || ac.destination;
+        const scaleLen = _vibe().scale.length;
+        const deg = Math.min(scaleLen - 1, Math.floor(p * Math.min(7, scaleLen)));
+        const freq = _scaleFreq(deg, 2);
+
+        const osc = ac.createOscillator();
+        const overtone = ac.createOscillator();
+        const otGain = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * (1.012 + p * 0.02), now + 0.18);
+        overtone.type = 'triangle';
+        overtone.frequency.setValueAtTime(freq * 2.0025, now);
+        otGain.gain.value = 0.16 + p * 0.16;
+
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(_nyquistSafe(ac, 920 + p * 2100), now);
+        lp.Q.value = 1.4;
+
+        const amp = 0.032 + p * 0.034;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(amp, now + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+        osc.connect(lp);
+        overtone.connect(otGain).connect(lp);
+        lp.connect(g).connect(out);
+        if (_reverbSend) g.connect(_reverbSend);
+        _autoDisconnect(osc, [osc, overtone, otGain, lp, g]);
+        osc.start(now);
+        overtone.start(now);
+        osc.stop(now + 0.26);
+        overtone.stop(now + 0.26);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Lush harmonic bloom when the micro-disintegrated manifold parts into the 3D Progress Chronicle.
+ */
+export function playChronicleOpen() {
+    if (!_enabled) return false;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const now = ac.currentTime;
+        const out = _sfxBus || ac.destination;
+        duck(0.9, 0.36);
+
+        const sub = ac.createOscillator();
+        const subG = ac.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(118, now);
+        sub.frequency.exponentialRampToValueAtTime(46, now + 0.34);
+        subG.gain.setValueAtTime(0.0001, now);
+        subG.gain.linearRampToValueAtTime(0.24, now + 0.015);
+        subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+        sub.connect(subG).connect(out);
+        if (_reverbSend) subG.connect(_reverbSend);
+        _autoDisconnect(sub, [sub, subG]);
+        sub.start(now);
+        sub.stop(now + 0.50);
+
+        const timbre = _vibe().leadTimbre || 'feltCelesta';
+        [0, 2, 4, 6, 7].forEach((deg, idx) => {
+            const oct = idx >= 3 ? 3 : 2;
+            _schedMotifVoice(ac, now + 0.01 + idx * 0.048, _scaleFreq(deg, oct), 0.72, (idx - 2) * 0.32, timbre, 0.96);
+        });
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Gentle inward resolve chime when folding the 3D Chronicle back into the beating Heartbeat.
+ */
+export function playChronicleClose() {
+    if (!_enabled) return false;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const now = ac.currentTime;
+        const timbre = _vibe().leadTimbre || 'feltCelesta';
+        [4, 2, 0].forEach((deg, idx) => {
+            _schedMotifVoice(ac, now + idx * 0.042, _scaleFreq(deg, 2), 0.46, (1 - idx) * 0.24, timbre, 0.78);
+        });
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Feather-light glass tick when scrubbing or replaying day-by-day along the 3D Chronicle spine.
+ */
+export function playChronicleDayTick(normProgress = 0.5, intensity = 0.5) {
+    if (!_enabled) return false;
+    const nowMs = Date.now();
+    if (nowMs - _lastChronicleStepAt < 48) return false;
+    _lastChronicleStepAt = nowMs;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const now = ac.currentTime;
+        const out = _sfxBus || ac.destination;
+        const p = clamp(Number(normProgress) || 0, 0, 1);
+        const inten = clamp(Number(intensity) || 0, 0, 1);
+        const scaleLen = _vibe().scale.length;
+        const step = Math.floor(p * (scaleLen + 2));
+        const deg = step % scaleLen;
+        const oct = 2 + (step >= scaleLen ? 1 : 0);
+        const freq = _scaleFreq(deg, oct);
+
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        const amp = 0.016 + inten * 0.032;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(amp, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        osc.connect(g).connect(out);
+        if (_reverbSend) g.connect(_reverbSend);
+        _autoDisconnect(osc, [osc, g]);
+        osc.start(now);
+        osc.stop(now + 0.16);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
 /** Read-only diagnostic & audio telemetry snapshot (for QA verification). */
 export function getDiagnostics() {
     let rmsL = 0, rmsR = 0, stereoDiff = 0, peak = 0;
@@ -3279,6 +3429,10 @@ export const HeartbeatAudio = {
     onSolveResult,
     setRecapDuck,
     duck,
+    playChronicleHoldPulse,
+    playChronicleOpen,
+    playChronicleClose,
+    playChronicleDayTick,
     getDiagnostics,
 };
 

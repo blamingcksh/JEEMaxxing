@@ -308,7 +308,12 @@
 //        Hide duplicate ← VOID and Chapters heading in #practice-chapters-view,
 //        align action controls onto the single top bar, and expand the
 //        constellation canvas cleanly to match top/bottom viewport margins.
-const VERSION = 'jeemax-v144';
+// v145 - 3D PROGRESS CHRONICLE & HOLD MICRO-DISINTEGRATION:
+//        Press-and-hold on the home Heartbeat Aizawa diagram triggers subtle GPU
+//        micro-disintegration & radial aperture parting into a 3D day-by-day
+//        progress sculpture (Helix + Monolith skyline lenses, day inspector,
+//        scrubber & chronological replay) via progress-chronicle.js/css.
+const VERSION = 'jeemax-v145';
 
 const SHELL = [
   './',
@@ -317,6 +322,8 @@ const SHELL = [
   './heartbeat.css',
   './heartbeat.js',
   './heartbeat-audio.js',
+  './progress-chronicle.css',
+  './progress-chronicle.js',
   './identity-media.css',
   './identity-media.js',
   './chroma-wash.css',
