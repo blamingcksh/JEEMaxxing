@@ -117,28 +117,33 @@ try {
     });
     check(JSON.stringify(readyState.btns) === JSON.stringify(['PHYSICS', 'CHEMISTRY', 'MATHS']),
         'Three minimal subject buttons (PHYSICS, CHEMISTRY, MATHS) appear after intro');
-    check(readyState.util.includes('VITALS') && readyState.util.includes('PACT') && readyState.util.includes('AUDIO') && readyState.util.includes('≡'),
-        'Minimal utility buttons (VITALS, PACT, AUDIO, ≡) appear after intro');
+    check(readyState.util.includes('VITALS') && readyState.util.includes('PACT') && readyState.util.includes('≡') && !readyState.util.includes('AUDIO'),
+        'Minimal 3-pill utility cluster (VITALS, PACT, ≡) appears with Audio/Vibe moved into the Heartbeat dial');
 
-    // Toggle industrial audio button ON -> MUTED -> ON cleanly
-    await page.click('#hb-audio-btn');
+    // Tap center of Heartbeat dial -> toggles Audio ON -> MUTED -> ON cleanly
+    await page.mouse.click(720, 450);
+    await page.waitForTimeout(120);
     const audioMuted = await page.evaluate(() => ({
         enabled: window.HeartbeatAudio?.isEnabled(),
-        label: document.querySelector('#hb-audio-btn .hb-audio-lbl')?.textContent,
+        label: document.getElementById('hb-dial-name')?.textContent,
+        mutedCls: document.getElementById('hb-dial')?.classList.contains('is-muted'),
     }));
-    await page.click('#hb-audio-btn');
+    await page.mouse.click(720, 450);
+    await page.waitForTimeout(120);
     const audioRestored = await page.evaluate(async () => {
         const unlocked = await window.HeartbeatAudio?.unlock();
         window.HeartbeatAudio?.playClick();
         window.HeartbeatAudio?.playChamberLoad();
         return {
             enabled: window.HeartbeatAudio?.isEnabled(),
-            label: document.querySelector('#hb-audio-btn .hb-audio-lbl')?.textContent,
+            label: document.getElementById('hb-dial-name')?.textContent,
+            mutedCls: document.getElementById('hb-dial')?.classList.contains('is-muted'),
             unlocked,
         };
     });
-    check(audioMuted.enabled === false && audioMuted.label === 'MUTED' && audioRestored.enabled === true && audioRestored.label === 'AUDIO' && audioRestored.unlocked === true,
-        'Procedural industrial background audio toggles, unlocks AudioContext & fires SFX cleanly (AUDIO ↔ MUTED)');
+    check(audioMuted.enabled === false && audioMuted.label === 'MUTED' && audioMuted.mutedCls === true &&
+          audioRestored.enabled === true && audioRestored.label === 'APERTURE' && audioRestored.mutedCls === false && audioRestored.unlocked === true,
+        'Tapping Heartbeat dial toggles Audio ON ↔ MUTED, updates optical bezel state & unlocks SFX cleanly');
     check(!readyState.hasEloRow && !readyState.hasStakes, 'User ELO row and Shadow Duel stakes are absent');
     check(readyState.bodyVoid && readyState.canvasBox.width === 1440 && readyState.canvasBox.height === 900,
         'Full-viewport 1440x900 void active');

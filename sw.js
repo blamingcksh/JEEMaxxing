@@ -313,7 +313,12 @@
 //        micro-disintegration & radial aperture parting into a 3D day-by-day
 //        progress sculpture (Helix + Monolith skyline lenses, day inspector,
 //        scrubber & chronological replay) via progress-chronicle.js/css.
-const VERSION = 'jeemax-v145';
+// v146 - PRECISION OPTICAL DIAL BEZEL & UNIFIED 3-GESTURE HEARTBEAT:
+//        Anchor the Heartbeat manifold inside a minimalist Leica-style optical
+//        dial bezel, drop redundant top-bar Audio/Vibe pills, tap center dial
+//        to toggle audio ON/OFF, and rotate with micro-detent ticks + magnetic
+//        90-degree snaps to switch Focus Vibes directly on the manifold.
+const VERSION = 'jeemax-v146';
 
 const SHELL = [
   './',

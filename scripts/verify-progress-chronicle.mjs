@@ -217,9 +217,58 @@ try {
 
     const hintVisible = await page.evaluate(() => {
         const el = document.getElementById('hb-hold-hint');
-        return !!el && parseFloat(getComputedStyle(el).opacity) > 0.5;
+        const dial = document.getElementById('hb-dial');
+        const pills = Array.from(document.querySelectorAll('.hb-util .hb-pill-btn')).map(b => b.textContent.trim());
+        return {
+            hintOk: !!el && parseFloat(getComputedStyle(el).opacity) > 0.5,
+            dialOk: !!dial && dial.querySelectorAll('.hb-dial-cardinal').length === 4,
+            pills,
+        };
     });
-    check(hintVisible, 'Subtle HOLD MANIFOLD · 3D CHRONICLE micro-hint is visible after boot');
+    check(hintVisible.hintOk && hintVisible.dialOk && hintVisible.pills.length === 3,
+        `Optical dial bezel (4 Vibe detents), micro-hint & clean 3-pill top bar (${hintVisible.pills.join(' · ')}) visible after boot`);
+
+    console.log('── [3b] Optical Dial: Rotate to Switch Vibe & Tap Center to Toggle Mute ──');
+    // Drag horizontally across the manifold (>140px -> >50° snap) to rotate APERTURE -> AETHER
+    await page.mouse.move(620, 450);
+    await page.mouse.down();
+    for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(620 + step * 20, 450);
+        await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chronicle-01b-dial-aether.png') });
+    const afterRotate = await page.evaluate(() => ({
+        dial: window.Heartbeat?.getDialState(),
+        name: document.getElementById('hb-dial-name')?.textContent,
+        vibeAttr: document.getElementById('hb-dial')?.getAttribute('data-vibe'),
+    }));
+    check(afterRotate.dial?.vibe === 'aether' && afterRotate.name === 'AETHER' && afterRotate.vibeAttr === 'aether' && Math.round(afterRotate.dial?.targetAngle) === 90,
+        `Rotating manifold snapped cleanly APERTURE → AETHER (angle=${afterRotate.dial?.angle?.toFixed(1)}°, target=${afterRotate.dial?.targetAngle}°)`);
+
+    // Tap center of dial -> mutes audio cleanly & shows muted bezel state
+    await page.mouse.click(720, 450);
+    await page.waitForTimeout(260);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chronicle-01c-dial-muted.png') });
+    const afterMuteTap = await page.evaluate(() => ({
+        enabled: window.HeartbeatAudio?.isEnabled(),
+        name: document.getElementById('hb-dial-name')?.textContent,
+        mutedCls: document.getElementById('hb-dial')?.classList.contains('is-muted'),
+    }));
+    check(afterMuteTap.enabled === false && afterMuteTap.name === 'MUTED' && afterMuteTap.mutedCls === true,
+        'Tapping center dial toggles Audio OFF with hushed dashed standby bezel');
+
+    // Tap center again -> restores Audio ON
+    await page.mouse.click(720, 450);
+    await page.waitForTimeout(220);
+    const afterUnmuteTap = await page.evaluate(() => ({
+        enabled: window.HeartbeatAudio?.isEnabled(),
+        name: document.getElementById('hb-dial-name')?.textContent,
+        mutedCls: document.getElementById('hb-dial')?.classList.contains('is-muted'),
+    }));
+    check(afterUnmuteTap.enabled === true && afterUnmuteTap.name === 'AETHER' && afterUnmuteTap.mutedCls === false,
+        'Second center tap restores Audio ON cleanly back to AETHER');
 
     console.log('── [4] Press-and-Hold Early Release (Micro-Disintegration Snap-Back) ──');
     await page.mouse.move(720, 450);

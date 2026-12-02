@@ -2590,8 +2590,8 @@ function _createVoidEngine(canvas) {
     let lastSpread = -1;
 
     const cam = {
-        yaw: 0.45, pitch: 0.22, dist: 3.05,
-        targetYaw: 0.45, targetPitch: 0.22, targetDist: 3.05,
+        yaw: 0.45, pitch: 0.22, dist: 3.48,
+        targetYaw: 0.45, targetPitch: 0.22, targetDist: 3.48,
         velYaw: 0, velPitch: 0,
         mouseX: 0, mouseY: 0, dragging: false, lastX: 0, lastY: 0,
     };
@@ -2604,9 +2604,160 @@ function _createVoidEngine(canvas) {
 
     let freezeMix = 0;
     let pactMix = 0;
+    let muteMix = 0;
     let disintegrateMix = 0;
     let apertureMix = 0;
     let targetAperture = 0;
+
+    // ── Precision Optical Dial State (Tap = Audio ON/OFF · Rotate = 90° Vibe Snap) ──
+    const DIAL_VIBES = (HeartbeatAudio && Array.isArray(HeartbeatAudio.VIBE_ORDER))
+        ? HeartbeatAudio.VIBE_ORDER
+        : ['aperture', 'aether', 'kinetic', 'solstice'];
+    const DIAL_DEG_PER_PX = 0.42;
+    const DIAL_TICK_STEP_DEG = 12;
+    const DIAL_SNAP_THRESHOLD_DEG = 50;
+    const _initVibeIdx = Math.max(0, DIAL_VIBES.indexOf((HeartbeatAudio && HeartbeatAudio.getVibe && HeartbeatAudio.getVibe()) || 'aperture'));
+    const dial = {
+        angle: _initVibeIdx * 90,
+        targetAngle: _initVibeIdx * 90,
+        activeSlot: _initVibeIdx,
+        lastTickBucket: Math.round((_initVibeIdx * 90) / DIAL_TICK_STEP_DEG),
+        turning: false,
+        snapTimer: null,
+        whisperTimer: null,
+        lastRenderedDeg: null,
+    };
+
+    function _dialVibeMeta(id) {
+        const map = (HeartbeatAudio && HeartbeatAudio.VIBES) || {};
+        return map[id] || { id, label: String(id || 'APERTURE').toUpperCase(), bpm: 108 };
+    }
+
+    function _buildDialRotor() {
+        if (typeof document === 'undefined') return;
+        const rotor = document.getElementById('hb-dial-rotor');
+        if (!rotor || rotor.dataset.hbBuilt) return;
+        rotor.dataset.hbBuilt = '1';
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const frag = document.createDocumentFragment();
+        const cx = 200, cy = 200;
+
+        // 72 Leica-style micro-ticks every 5 degrees (skip cardinal Vibe pip angles)
+        for (let i = 0; i < 72; i++) {
+            const deg = i * 5;
+            if (deg % 90 === 0) continue;
+            const isMajor = deg % 30 === 0;
+            const rad = ((deg - 90) * Math.PI) / 180;
+            const rOut = 185.5;
+            const rIn = isMajor ? 174.5 : 179.5;
+            const line = document.createElementNS(svgNS, 'line');
+            line.setAttribute('x1', (cx + Math.cos(rad) * rIn).toFixed(2));
+            line.setAttribute('y1', (cy + Math.sin(rad) * rIn).toFixed(2));
+            line.setAttribute('x2', (cx + Math.cos(rad) * rOut).toFixed(2));
+            line.setAttribute('y2', (cy + Math.sin(rad) * rOut).toFixed(2));
+            line.setAttribute('class', isMajor ? 'hb-dial-tick is-major' : 'hb-dial-tick');
+            frag.appendChild(line);
+        }
+
+        // 4 Cardinal Vibe Detent Pips placed at -k*90° so +90° clockwise rotation lands VIBE_ORDER[k] under 12 o'clock
+        for (let k = 0; k < DIAL_VIBES.length; k++) {
+            const vId = DIAL_VIBES[k];
+            const deg = -k * 90;
+            const rad = ((deg - 90) * Math.PI) / 180;
+            const px = cx + Math.cos(rad) * 181;
+            const py = cy + Math.sin(rad) * 181;
+
+            const ring = document.createElementNS(svgNS, 'circle');
+            ring.setAttribute('cx', px.toFixed(2));
+            ring.setAttribute('cy', py.toFixed(2));
+            ring.setAttribute('r', '5.8');
+            ring.setAttribute('data-vibe', vId);
+            ring.setAttribute('class', 'hb-dial-cardinal-ring');
+            frag.appendChild(ring);
+
+            const dot = document.createElementNS(svgNS, 'circle');
+            dot.setAttribute('cx', px.toFixed(2));
+            dot.setAttribute('cy', py.toFixed(2));
+            dot.setAttribute('r', '2.7');
+            dot.setAttribute('data-vibe', vId);
+            dot.setAttribute('class', 'hb-dial-cardinal');
+            frag.appendChild(dot);
+        }
+        rotor.appendChild(frag);
+    }
+
+    function _showDialWhisper(text, ms = 1650) {
+        if (typeof document === 'undefined') return;
+        const el = document.getElementById('hb-dial-whisper');
+        if (!el) return;
+        el.textContent = text;
+        el.classList.add('is-visible');
+        if (dial.whisperTimer) clearTimeout(dial.whisperTimer);
+        dial.whisperTimer = setTimeout(() => {
+            el.classList.remove('is-visible');
+        }, ms);
+    }
+
+    function _syncDialUI() {
+        if (typeof document === 'undefined') return;
+        const dialEl = document.getElementById('hb-dial');
+        if (!dialEl) return;
+        const audioOn = Boolean(HeartbeatAudio && typeof HeartbeatAudio.isEnabled === 'function' ? HeartbeatAudio.isEnabled() : true);
+        const vibeId = (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function' ? HeartbeatAudio.getVibe() : 'aperture') || 'aperture';
+        const meta = _dialVibeMeta(vibeId);
+
+        dialEl.setAttribute('data-vibe', vibeId);
+        dialEl.classList.toggle('is-muted', !audioOn);
+        dialEl.classList.toggle('is-turning', dial.turning);
+
+        const nameEl = document.getElementById('hb-dial-name');
+        const bpmEl = document.getElementById('hb-dial-bpm');
+        if (nameEl) nameEl.textContent = audioOn ? meta.label : 'MUTED';
+        if (bpmEl) bpmEl.textContent = audioOn ? `${meta.bpm} BPM` : meta.label;
+
+        dialEl.querySelectorAll('.hb-dial-cardinal, .hb-dial-cardinal-ring').forEach(node => {
+            node.classList.toggle('is-active', node.getAttribute('data-vibe') === vibeId);
+        });
+    }
+
+    function _renderDialRotor(angleDeg) {
+        if (typeof document === 'undefined') return;
+        if (dial.lastRenderedDeg !== null && Math.abs(angleDeg - dial.lastRenderedDeg) < 0.04) return;
+        dial.lastRenderedDeg = angleDeg;
+        const rotor = document.getElementById('hb-dial-rotor');
+        if (rotor) {
+            rotor.style.transform = `rotate(${angleDeg.toFixed(2)}deg)`;
+        }
+    }
+
+    function _syncDialSlotToVibe(vibeId) {
+        const idx = DIAL_VIBES.indexOf(vibeId);
+        if (idx < 0) return;
+        const curMod = ((dial.activeSlot % 4) + 4) % 4;
+        if (curMod !== idx) {
+            let diff = idx - curMod;
+            if (diff > 2) diff -= 4;
+            if (diff < -2) diff += 4;
+            dial.activeSlot += diff;
+            dial.targetAngle = dial.activeSlot * 90;
+        }
+        _syncDialUI();
+    }
+
+    _buildDialRotor();
+    _syncDialUI();
+    _renderDialRotor(dial.angle);
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('hb:vibe-change', (e) => {
+            const vId = e && e.detail && e.detail.vibe;
+            if (vId) _syncDialSlotToVibe(vId);
+            else _syncDialUI();
+        });
+        window.addEventListener('hb:audio-change', () => {
+            _syncDialUI();
+        });
+    }
 
     const HOLD_GRACE_MS = 130;
     const HOLD_DURATION_MS = 590;
@@ -2797,6 +2948,45 @@ function _createVoidEngine(canvas) {
                 cam.targetPitch = clamp(cam.targetPitch + dPitch, -1.35, 1.35);
                 cam.velYaw = lerp(cam.velYaw, clamp(dYaw / dtDrag, -6.0, 6.0), 0.55);
                 cam.velPitch = lerp(cam.velPitch, clamp(dPitch / dtDrag, -4.0, 4.0), 0.55);
+
+                // Rotary Optical Dial coupling: 1:1 rotation, micro-detent ticks & magnetic 90° Vibe snap
+                if (downPointer && Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y) > 8 && Math.abs(dx) > 0.01) {
+                    if (!dial.turning) {
+                        dial.turning = true;
+                        _syncDialUI();
+                    }
+                    dial.angle += dx * DIAL_DEG_PER_PX;
+                    dial.targetAngle = dial.angle;
+                    const tickBucket = Math.floor(dial.angle / DIAL_TICK_STEP_DEG);
+                    if (tickBucket !== dial.lastTickBucket) {
+                        const dir = tickBucket > dial.lastTickBucket ? 1 : -1;
+                        dial.lastTickBucket = tickBucket;
+                        try { HeartbeatAudio.playDialTick(dir); } catch (_) {}
+                        try { if (window.FX?.haptic) window.FX.haptic([4]); } catch (_) {}
+                    }
+
+                    const deltaFromDetent = dial.angle - dial.activeSlot * 90;
+                    if (Math.abs(deltaFromDetent) >= DIAL_SNAP_THRESHOLD_DEG) {
+                        const stepDir = deltaFromDetent > 0 ? 1 : -1;
+                        dial.activeSlot += stepDir;
+                        const nextIdx = ((dial.activeSlot % DIAL_VIBES.length) + DIAL_VIBES.length) % DIAL_VIBES.length;
+                        const nextVibe = DIAL_VIBES[nextIdx];
+                        try { HeartbeatAudio.setVibe(nextVibe); } catch (_) {}
+                        try { HeartbeatAudio.playDialSnap(stepDir); } catch (_) {}
+                        try { if (window.FX?.haptic) window.FX.haptic([8, 16, 10]); } catch (_) {}
+                        triggerShockwave([0, 0, 0], 0.85);
+                        _pulseBoost = Math.max(_pulseBoost, 0.44);
+                        const meta = _dialVibeMeta(nextVibe);
+                        _showDialWhisper(`${meta.label} · ${meta.bpm} BPM`);
+                        const dialEl = document.getElementById('hb-dial');
+                        if (dialEl) {
+                            dialEl.classList.add('is-snapped');
+                            if (dial.snapTimer) clearTimeout(dial.snapTimer);
+                            dial.snapTimer = setTimeout(() => dialEl.classList.remove('is-snapped'), 520);
+                        }
+                        _syncDialUI();
+                    }
+                }
             }
         });
         const endDrag = (e) => {
@@ -2804,6 +2994,12 @@ function _createVoidEngine(canvas) {
             const heldDuration = downPointer ? ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - downPointer.t) : 0;
             if (hold.pointerId === e.pointerId) {
                 _cancelHold();
+            }
+            if (dial.turning) {
+                dial.turning = false;
+                dial.targetAngle = dial.activeSlot * 90;
+                dial.lastTickBucket = Math.round(dial.targetAngle / DIAL_TICK_STEP_DEG);
+                _syncDialUI();
             }
             if (!wasCommittedHold && downPointer && downPointer.id === e.pointerId && e.type === 'pointerup') {
                 const moveDist = Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y);
@@ -2822,8 +3018,32 @@ function _createVoidEngine(canvas) {
                     const wz = -sy * vx + cy * sp * vy;
                     const wLen = Math.hypot(wx, wy, wz);
                     const clampS = wLen > 0.85 ? (0.85 / wLen) : 1.0;
-                    triggerShockwave([wx * clampS, wy * clampS, wz * clampS], 1.0);
-                    _pulseBoost = Math.max(_pulseBoost, 0.35);
+
+                    // Tap inside the central optical dial radius toggles Audio ON <-> OFF
+                    const cxPx = rect.left + rect.width * 0.5;
+                    const cyPx = rect.top + rect.height * 0.5;
+                    const distFromCenter = Math.hypot(e.clientX - cxPx, e.clientY - cyPx);
+                    const dialRadiusPx = Math.min(Math.min(rect.width, rect.height) * 0.37, 330) * 1.08;
+
+                    if (distFromCenter <= dialRadiusPx && !_chronicleOpen && !_flatlineActive && !_vitalsOpen) {
+                        const nowOn = Boolean(HeartbeatAudio && typeof HeartbeatAudio.toggle === 'function' ? HeartbeatAudio.toggle() : true);
+                        const vMeta = _dialVibeMeta(HeartbeatAudio && HeartbeatAudio.getVibe ? HeartbeatAudio.getVibe() : 'aperture');
+                        if (nowOn) {
+                            try { HeartbeatAudio.playAudioToggleCue(true); } catch (_) {}
+                            try { if (window.FX?.haptic) window.FX.haptic([10]); } catch (_) {}
+                            triggerShockwave([wx * clampS, wy * clampS, wz * clampS], 1.12);
+                            _pulseBoost = Math.max(_pulseBoost, 0.58);
+                            _showDialWhisper(`${vMeta.label} · AUDIO ON`);
+                        } else {
+                            try { if (window.FX?.haptic) window.FX.haptic([6]); } catch (_) {}
+                            triggerShockwave([0, 0, 0], 0.42);
+                            _showDialWhisper('AUDIO MUTED · TAP TO RESUME');
+                        }
+                        _syncDialUI();
+                    } else {
+                        triggerShockwave([wx * clampS, wy * clampS, wz * clampS], 1.0);
+                        _pulseBoost = Math.max(_pulseBoost, 0.35);
+                    }
                 }
             }
             downPointer = null;
@@ -2934,6 +3154,15 @@ function _createVoidEngine(canvas) {
         const stateBlend = 1 - Math.exp(-dt * 2.8);
         freezeMix = lerp(freezeMix, vp.sleepFrozen ? 1.0 : 0.0, stateBlend);
         pactMix = lerp(pactMix, vp.pactFrozen ? 1.0 : 0.0, stateBlend);
+        const audioOn = Boolean(HeartbeatAudio && typeof HeartbeatAudio.isEnabled === 'function' ? HeartbeatAudio.isEnabled() : true);
+        muteMix = lerp(muteMix, audioOn ? 0.0 : 1.0, stateBlend);
+
+        // Smooth magnetic settle of the optical dial rotor into its 90° Vibe detent
+        if (!dial.turning) {
+            dial.angle = lerp(dial.angle, dial.targetAngle, 1 - Math.exp(-dt * 11.5));
+            if (Math.abs(dial.targetAngle - dial.angle) < 0.05) dial.angle = dial.targetAngle;
+        }
+        _renderDialRotor(dial.angle);
 
         // Press-and-hold micro-disintegration progression (continuous 1:1 with pointer)
         let targetDis = 0;
@@ -3093,8 +3322,9 @@ function _createVoidEngine(canvas) {
 
         const dormantAlpha = 0.018 + Math.min(0.025, vp.spread * 0.02);
         const effectiveFboPersistence = 0.18 + Math.pow(vp.klsrPersistence, 2.2) * 0.56;
-        const skeletonAlpha = clamp((0.08 + vp.klsrLuminescence * 0.065) * (0.85 + 0.25 * freezeMix), 0.05, 0.20);
+        const skeletonAlpha = clamp((0.08 + vp.klsrLuminescence * 0.065) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.16), 0.05, 0.20);
         const skeletonScale = 0.86 + vp.spread * 0.42;
+        const renderLum = vp.klsrLuminescence * (1 - muteMix * 0.18);
         const renderSpec = freezeMix > 0.005 ? {
             core: lerpVec3(vp.spec.core, [0.94, 1.0, 0.99], freezeMix * 0.7),
             edge: lerpVec3(vp.spec.edge, [0.28, 0.88, 0.78], freezeMix * 0.75),
@@ -3105,7 +3335,7 @@ function _createVoidEngine(canvas) {
             viewProj,
             nodeFlashes,
             segmentCount: writeCount,
-            luminescence: vp.klsrLuminescence,
+            luminescence: renderLum,
             persistence: effectiveFboPersistence,
             dormantAlpha,
             spec: renderSpec,
@@ -3146,6 +3376,14 @@ function _createVoidEngine(canvas) {
             holdProgress: hold.progress,
             disintegrate: disintegrateMix,
             aperture: apertureMix,
+        }),
+        getDialState: () => ({
+            angle: dial.angle,
+            targetAngle: dial.targetAngle,
+            activeSlot: dial.activeSlot,
+            turning: dial.turning,
+            vibe: HeartbeatAudio && HeartbeatAudio.getVibe ? HeartbeatAudio.getVibe() : 'aperture',
+            audioEnabled: HeartbeatAudio && HeartbeatAudio.isEnabled ? HeartbeatAudio.isEnabled() : true,
         }),
         destroy: () => {
             _cancelHold();
@@ -3869,6 +4107,7 @@ export const Heartbeat = {
     isChronicleOpen,
     getChronicleData,
     getHoldTelemetry: () => (_voidEngine && typeof _voidEngine.getHoldTelemetry === 'function' ? _voidEngine.getHoldTelemetry() : { holding: false, holdProgress: 0, disintegrate: 0, aperture: 0 }),
+    getDialState: () => (_voidEngine && typeof _voidEngine.getDialState === 'function' ? _voidEngine.getDialState() : { angle: 0, targetAngle: 0, activeSlot: 0, turning: false, vibe: 'aperture', audioEnabled: true }),
     toggleNavMenu,
     closeNavMenu,
     syncVoidState,

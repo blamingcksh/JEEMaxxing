@@ -1997,6 +1997,11 @@ export function setAudioEnabled(on) {
     _enabled = Boolean(on);
     _savePrefs(_enabled, _vibeId);
     _syncButtonUI();
+    try {
+        if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('hb:audio-change', { detail: { enabled: _enabled, vibe: _vibeId } }));
+        }
+    } catch (_) {}
     if (_enabled) {
         unlockAudio();
     } else if (_ac && _masterGain) {
@@ -3072,6 +3077,116 @@ export function duck(secs = 0.75, floor = 0.32) {
 }
 
 let _lastChronicleStepAt = 0;
+let _lastDialTickAt = 0;
+
+/**
+ * Ultra-crisp Leica-lens / Digital-Crown micro-detent tick while rotating the Heartbeat dial.
+ * Respects mute strictly (zero sound when audio is disabled).
+ */
+export function playDialTick(direction = 1) {
+    if (!_enabled) return false;
+    const nowMs = Date.now();
+    if (nowMs - _lastDialTickAt < 26) return false;
+    _lastDialTickAt = nowMs;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const now = ac.currentTime;
+        const out = _sfxBus || ac.destination;
+        const dir = direction >= 0 ? 1 : -1;
+
+        // Micro mechanical-glass tick: short resonant bandpass impulse + whisper harmonic ping
+        const osc = ac.createOscillator();
+        const bp = ac.createBiquadFilter();
+        const g = ac.createGain();
+        osc.type = 'triangle';
+        const baseHz = dir > 0 ? 1480 : 1260;
+        osc.frequency.setValueAtTime(baseHz, now);
+        osc.frequency.exponentialRampToValueAtTime(baseHz * 0.56, now + 0.016);
+
+        bp.type = 'bandpass';
+        bp.frequency.value = dir > 0 ? 1850 : 1550;
+        bp.Q.value = 2.4;
+
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.062, now + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+
+        osc.connect(bp).connect(g).connect(out);
+        if (_reverbSend) {
+            const rv = ac.createGain();
+            rv.gain.value = 0.14;
+            g.connect(rv).connect(_reverbSend);
+            _autoDisconnect(osc, [osc, bp, g, rv]);
+        } else {
+            _autoDisconnect(osc, [osc, bp, g]);
+        }
+        osc.start(now);
+        osc.stop(now + 0.028);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Magnetic 90-degree Vibe detent lock-in chime: tactile warm sub-notch + active Vibe harmonic fifth.
+ */
+export function playDialSnap(direction = 1) {
+    if (!_enabled) return false;
+    const ac = _buildGraph();
+    if (!ac || ac.state !== 'running') return false;
+    try {
+        const now = ac.currentTime;
+        const out = _sfxBus || ac.destination;
+        const dir = direction >= 0 ? 1 : -1;
+
+        // Soft weighted detent thump
+        const thump = ac.createOscillator();
+        const tg = ac.createGain();
+        thump.type = 'sine';
+        thump.frequency.setValueAtTime(dir > 0 ? 116 : 98, now);
+        thump.frequency.exponentialRampToValueAtTime(48, now + 0.085);
+        tg.gain.setValueAtTime(0.0001, now);
+        tg.gain.linearRampToValueAtTime(0.18, now + 0.004);
+        tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+        thump.connect(tg).connect(out);
+        _autoDisconnect(thump, [thump, tg]);
+        thump.start(now);
+        thump.stop(now + 0.13);
+
+        // Luminous 2-note interval in the newly snapped Vibe's musical scale
+        const timbre = _vibe().leadTimbre || 'feltCelesta';
+        const degs = dir > 0 ? [0, 4] : [4, 0];
+        degs.forEach((deg, idx) => {
+            _schedMotifVoice(ac, now + 0.008 + idx * 0.036, _scaleFreq(deg, 2 + (idx === 1 && dir > 0 ? 1 : 0)), 0.62, (idx - 0.5) * 0.34, timbre, 0.90);
+        });
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Clean tactile toggle cue when tapping the Heartbeat center to turn audio ON or OFF.
+ */
+export function playAudioToggleCue(isNowOn) {
+    if (isNowOn) {
+        const ac = _buildGraph();
+        if (!ac || ac.state !== 'running') return false;
+        try {
+            const now = ac.currentTime;
+            const timbre = _vibe().leadTimbre || 'feltCelesta';
+            [0, 2, 4].forEach((deg, idx) => {
+                _schedMotifVoice(ac, now + idx * 0.036, _scaleFreq(deg, 2), 0.54, (idx - 1) * 0.28, timbre, 0.88);
+            });
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+    return false;
+}
 
 /**
  * Tactile crystalline pulse while holding the Aizawa manifold to open the 3D Chronicle.
@@ -3414,6 +3529,7 @@ export const HeartbeatAudio = {
     setEnabled: setAudioEnabled,
     isEnabled: isAudioEnabled,
     VIBES,
+    VIBE_ORDER,
     getVibe,
     getVibes,
     setVibe,
@@ -3424,6 +3540,9 @@ export const HeartbeatAudio = {
     playBootIgnition,
     playFlatlineDrop,
     playSliderBump,
+    playDialTick,
+    playDialSnap,
+    playAudioToggleCue,
     setPactPreview,
     playPactSeal,
     onSolveResult,

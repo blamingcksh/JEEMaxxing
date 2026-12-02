@@ -801,3 +801,278 @@ body:not(.hb-void-active) .main-content {
 #lockin-duel-stakes {
     display: none !important;
 }
+
+/* ============================================================================
+   Precision Optical Dial Bezel — Anchors the Heartbeat Manifold as a Tactile
+   3-Gesture Instrument (Tap = Audio ON/OFF · Rotate = Vibe Snap · Hold = 3D)
+   ============================================================================ */
+.hb-dial {
+    --hb-dial-accent: #7dd3fc;
+    position: fixed;
+    left: 50%;
+    top: 48.5%;
+    width: min(74vmin, 650px);
+    height: min(74vmin, 650px);
+    transform: translate(-50%, -50%) scale(0.95);
+    z-index: 12;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.65s cubic-bezier(0.23, 1, 0.32, 1),
+                transform 0.65s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hb-void.hb-ready .hb-dial {
+    transform: translate(-50%, -50%) scale(1);
+    pointer-events: none;
+}
+
+.hb-dial[data-vibe="aperture"] { --hb-dial-accent: #7dd3fc; }
+.hb-dial[data-vibe="aether"]   { --hb-dial-accent: #c4b5fd; }
+.hb-dial[data-vibe="kinetic"]  { --hb-dial-accent: #6ee7b7; }
+.hb-dial[data-vibe="solstice"] { --hb-dial-accent: #fcd34d; }
+
+.hb-dial-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+}
+
+.hb-dial-outer {
+    fill: none;
+    stroke: rgba(208, 228, 255, 0.24);
+    stroke-width: 1.0;
+    transition: stroke 0.28s ease, stroke-opacity 0.28s ease;
+}
+
+.hb-dial-inner {
+    fill: none;
+    stroke: rgba(208, 228, 255, 0.09);
+    stroke-width: 0.7;
+    stroke-dasharray: 2 7;
+    transition: stroke 0.28s ease, opacity 0.28s ease;
+}
+
+.hb-dial-rotor {
+    transform-origin: 200px 200px;
+    will-change: transform;
+}
+
+.hb-dial-tick {
+    stroke: rgba(208, 226, 255, 0.22);
+    stroke-width: 0.8;
+    stroke-linecap: round;
+}
+
+.hb-dial-tick.is-major {
+    stroke: rgba(224, 238, 255, 0.44);
+    stroke-width: 1.05;
+}
+
+.hb-dial-cardinal {
+    fill: rgba(210, 228, 255, 0.36);
+    stroke: none;
+    transition: fill 0.22s ease, opacity 0.22s ease;
+}
+
+.hb-dial-cardinal[data-vibe="aperture"] { fill: #7dd3fc; }
+.hb-dial-cardinal[data-vibe="aether"]   { fill: #c4b5fd; }
+.hb-dial-cardinal[data-vibe="kinetic"]  { fill: #6ee7b7; }
+.hb-dial-cardinal[data-vibe="solstice"] { fill: #fcd34d; }
+
+.hb-dial-cardinal:not(.is-active) {
+    opacity: 0.38;
+}
+
+.hb-dial-cardinal.is-active {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px var(--hb-dial-accent));
+}
+
+.hb-dial-cardinal-ring {
+    fill: none;
+    stroke: rgba(218, 236, 255, 0.2);
+    stroke-width: 0.8;
+}
+
+.hb-dial-cardinal-ring.is-active {
+    stroke: var(--hb-dial-accent);
+    stroke-opacity: 0.75;
+}
+
+.hb-dial-needle polygon {
+    fill: var(--hb-dial-accent);
+    filter: drop-shadow(0 0 7px var(--hb-dial-accent));
+    transition: fill 0.24s ease, opacity 0.24s ease;
+}
+
+.hb-dial-needle line {
+    stroke: var(--hb-dial-accent);
+    stroke-width: 1.1;
+    stroke-opacity: 0.75;
+    transition: stroke 0.24s ease, opacity 0.24s ease;
+}
+
+.hb-dial.is-ticking .hb-dial-needle {
+    opacity: 1;
+}
+
+/* 12 o'clock Vibe / Audio Status Readout */
+.hb-dial-readout {
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    background: rgba(3, 5, 10, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.24em;
+    color: rgba(232, 242, 255, 0.86);
+    white-space: nowrap;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72);
+    transition: color 0.24s ease, opacity 0.24s ease, border-color 0.24s ease, transform 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hb-dial-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--hb-dial-accent);
+    box-shadow: 0 0 8px var(--hb-dial-accent);
+    flex-shrink: 0;
+    transition: background 0.24s ease, box-shadow 0.24s ease, border-color 0.24s ease;
+}
+
+.hb-dial-bpm {
+    font-size: 9px;
+    letter-spacing: 0.16em;
+    color: rgba(190, 212, 242, 0.44);
+    font-variant-numeric: tabular-nums;
+    transition: color 0.24s ease, opacity 0.24s ease;
+}
+
+/* Active Rotation / Snap Feedback */
+.hb-dial.is-turning .hb-dial-outer,
+.hb-dial.is-snapped .hb-dial-outer {
+    stroke: var(--hb-dial-accent);
+    stroke-opacity: 0.42;
+}
+
+.hb-dial.is-turning .hb-dial-readout,
+.hb-dial.is-snapped .hb-dial-readout {
+    color: #ffffff;
+    transform: translateX(-50%) translateY(-2px);
+}
+
+.hb-dial.is-turning .hb-dial-bpm,
+.hb-dial.is-snapped .hb-dial-bpm {
+    color: var(--hb-dial-accent);
+}
+
+/* Muted Standby State — unmistakable at a glance without a top-bar button */
+.hb-dial.is-muted .hb-dial-outer {
+    stroke: rgba(175, 195, 224, 0.15);
+    stroke-dasharray: 4 7;
+}
+
+.hb-dial.is-muted .hb-dial-inner {
+    opacity: 0.35;
+}
+
+.hb-dial.is-muted .hb-dial-needle polygon {
+    fill: rgba(180, 198, 226, 0.4);
+    filter: none;
+}
+
+.hb-dial.is-muted .hb-dial-needle line {
+    stroke: rgba(180, 198, 226, 0.28);
+}
+
+.hb-dial.is-muted .hb-dial-dot {
+    background: transparent;
+    border: 1px solid rgba(185, 204, 232, 0.48);
+    box-shadow: none;
+}
+
+.hb-dial.is-muted .hb-dial-readout {
+    color: rgba(185, 202, 228, 0.52);
+}
+
+.hb-dial.is-muted .hb-dial-bpm {
+    color: rgba(170, 188, 216, 0.36);
+}
+
+.hb-dial.is-muted .hb-dial-cardinal.is-active {
+    opacity: 0.48;
+    filter: none;
+}
+
+/* Transient gesture whisper right below 6 o'clock bezel */
+.hb-dial-state-whisper {
+    position: absolute;
+    bottom: -14px;
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    padding: 3px 10px;
+    background: rgba(3, 5, 10, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.22em;
+    color: var(--hb-dial-accent);
+    white-space: nowrap;
+    opacity: 0;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.8);
+    transition: opacity 0.22s cubic-bezier(0.23, 1, 0.32, 1),
+                transform 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hb-dial-state-whisper.is-visible {
+    opacity: 0.86;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* Yield cleanly during Hold-to-Disintegrate & 3D Chronicle */
+.hb-void.hb-holding .hb-dial {
+    opacity: 0.22 !important;
+    transform: translate(-50%, -50%) scale(1.06) !important;
+}
+
+.hb-void.hb-chronicle-open .hb-dial {
+    opacity: 0 !important;
+    transform: translate(-50%, -50%) scale(1.14) !important;
+}
+
+@media (max-width: 600px) {
+    .hb-dial {
+        width: min(76vw, 360px);
+        height: min(76vw, 360px);
+    }
+    .hb-dial-readout {
+        top: -26px;
+        font-size: 9px;
+        letter-spacing: 0.2em;
+        gap: 6px;
+    }
+    .hb-dial-bpm {
+        font-size: 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hb-dial,
+    .hb-dial-readout,
+    .hb-dial-state-whisper {
+        transition: opacity 0.2s ease !important;
+    }
+}
