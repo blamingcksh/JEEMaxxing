@@ -2145,30 +2145,44 @@ float hash12(vec2 p) {
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
-// Faint asynchronous localized electrostatic crackle & micro-static filaments scattered across the interior
-float staticCrackPatch(vec2 p, float scale, float t) {
+float segDist(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+// Sharp, energetic, faint jagged static arcs matching the Home Screen laser filaments (sparse & restrained)
+float sharpStaticArc(vec2 p, float scale, float t) {
     vec2 g = p * scale;
     vec2 cell = floor(g);
     vec2 local = fract(g) - 0.5;
     float h0 = hash12(cell * 17.3 + 3.1);
-    float rate = 1.5 + h0 * 2.3;
-    float slot = floor(t * rate + h0 * 37.0);
-    float f = fract(t * rate + h0 * 37.0);
-    float fire = step(0.88, hash12(cell * 31.7 + slot * 19.3));
+    float rate = 2.6 + h0 * 3.8;
+    float slot = floor(t * rate + h0 * 41.0);
+    float f = fract(t * rate + h0 * 41.0);
+    float fire = step(0.935, hash12(cell * 31.7 + slot * 19.3));
     if (fire < 0.5) return 0.0;
-    float env = pow(sin(f * 3.14159265), 2.5);
+    float env = smoothstep(0.0, 0.07, f) * pow(1.0 - f, 1.75) * (0.68 + 0.32 * sin(f * 42.0));
     float h1 = hash12(cell * 43.1 + slot * 7.9);
     float h2 = hash12(cell * 59.7 + slot * 13.1);
-    vec2 q = local - (vec2(h1, h2) - 0.5) * 0.42;
-    float a = h1 * 6.283185;
+    float h3 = hash12(cell * 71.3 + slot * 23.7);
+    float h4 = hash12(cell * 89.1 + slot * 29.3);
+    vec2 q = local - (vec2(h1, h2) - 0.5) * 0.34;
+    float a = h3 * 6.283185;
     float ca = cos(a), sa = sin(a);
     q = vec2(ca * q.x - sa * q.y, sa * q.x + ca * q.y);
-    float jag = sin(q.x * 46.0 + slot * 11.0) * 0.015 + sin(q.x * 112.0 - t * 38.0) * 0.006;
-    float segLen = smoothstep(0.24, 0.02, abs(q.x));
-    float arcLine = exp(-abs(q.y - jag) * 140.0) * segLen;
-    float grainMask = exp(-dot(q, q) * 24.0);
-    float fineStatic = step(0.82, hash12(floor(gl_FragCoord.xy * 0.5) + slot * 13.7 + fract(t * 29.0) * 97.0)) * grainMask * 0.48;
-    return (arcLine * 0.88 + fineStatic) * env;
+    float len = 0.14 + h4 * 0.14;
+    vec2 p0 = vec2(-len, 0.0);
+    vec2 p1 = vec2(-len * 0.34, (h1 - 0.5) * 0.105);
+    vec2 p2 = vec2( len * 0.28, (h2 - 0.5) * 0.105);
+    vec2 p3 = vec2( len, (h3 - 0.5) * 0.04);
+    float d = min(segDist(q, p0, p1), min(segDist(q, p1, p2), segDist(q, p2, p3)));
+    if (h4 > 0.52) {
+        vec2 forkEnd = p1 + vec2(len * 0.38, (h3 - 0.5) * 0.13);
+        d = min(d, segDist(q, p1, forkEnd) * 1.15);
+    }
+    float core = exp(-d * 340.0);
+    float halo = exp(-d * 78.0) * 0.26;
+    return (core + halo) * env;
 }
 void main() {
     vec2 centered = vUv - 0.5;
@@ -2202,21 +2216,19 @@ void main() {
         hdr += mix(uColorAccent, vec3(0.45, 0.94, 0.80), 0.55) * pactRing;
     }
 
-    // Calm full-viewport interior backdrop (unsynced from heartbeat) + faint scattered electrostatic crackles
+    // Pitch-black interior backdrop (aside from particle glow) + sparse sharp faint Home-Screen-style static arcs
     if (uAperture > 0.01) {
-        float nebulaWave = 0.74 + 0.26 * sin(ac.x * 2.1 + uTime * 0.18) * cos(ac.y * 2.4 - uTime * 0.15);
-        float interiorAmbient = (0.013 + 0.005 * uLuminescence) * nebulaWave * uAperture;
-        float crackA = staticCrackPatch(ac, 4.4, uTime);
-        float crackB = staticCrackPatch(ac + vec2(1.73, -2.19), 7.6, uTime * 1.13 + 9.4);
-        vec3 staticCol = mix(auraCol, vec3(0.84, 0.93, 1.0), 0.36);
-        hdr += auraCol * interiorAmbient + staticCol * (crackA * 0.17 + crackB * 0.12) * uAperture;
+        float arcA = sharpStaticArc(ac, 3.6, uTime);
+        float arcB = sharpStaticArc(ac + vec2(1.41, -1.87), 5.6, uTime * 1.17 + 7.3);
+        vec3 arcCol = mix(auraCol, vec3(0.88, 0.95, 1.0), 0.32);
+        hdr += arcCol * (arcA * 0.24 + arcB * 0.17) * uAperture;
     }
 
-    float vig = 1.0 - smoothstep(0.32, 1.15, r2 * mix(1.45, 0.85, uAperture));
-    hdr *= mix(mix(0.65, 0.86, uAperture), 1.0, vig);
-    hdr += vec3(0.0022, 0.0026, 0.0042) * vig;
+    float vig = 1.0 - smoothstep(0.32, 1.15, r2 * mix(1.45, 0.95, uAperture));
+    hdr *= mix(mix(0.65, 0.88, uAperture), 1.0, vig);
+    hdr += vec3(0.0022, 0.0026, 0.0042) * vig * (1.0 - uAperture);
     vec3 srgb = pow(acesToneMap(hdr), vec3(1.0 / 2.2));
-    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 193.0) - 0.5) * 0.010;
+    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 193.0) - 0.5) * 0.010 * (1.0 - uAperture * 0.85);
     fragColor = vec4(clamp(srgb + grain, 0.0, 1.0), 1.0);
 }`;
 

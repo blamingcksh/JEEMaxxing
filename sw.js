@@ -346,7 +346,10 @@
 // v153 - CALM UNSYNCED INTERIOR BACKDROP WITH FAINT ELECTROSTATIC CRACKLES:
 //        Decouple the inside-Chronicle sparkle cosmos from the heartbeat pulse
 //        and add faint asynchronous localized static micro-arcs here and there.
-const VERSION = 'jeemax-v153';
+// v154 - PITCH-BLACK INTERIOR VOID & SHARP FAINT FORKED STATIC ARCS:
+//        Drop interior nebula lift to true pitch black (leaving only particle
+//        glow) and replace grainy static with sparse sharp energetic micro-arcs.
+const VERSION = 'jeemax-v154';
 
 const SHELL = [
   './',
