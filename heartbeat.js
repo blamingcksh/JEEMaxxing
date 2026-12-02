@@ -1235,8 +1235,8 @@ export function getState() {
     return JSON.parse(JSON.stringify(_hb));
 }
 
-// ── KLSR Aizawa Flux Mathematical Manifold (from klsr animation/patterns.js) ──
-const POINT_COUNT = 2400;
+// ── KLSR Aizawa Flux Mathematical Manifold (dense vine-curled neural filigree) ──
+const POINT_COUNT = 3400;
 const TIGHT_K = 16;
 const ARC_K = 12;
 
@@ -1280,16 +1280,50 @@ function genAizawaFlux(count, rng) {
         ];
     }
 
-    const streams = 18;
-    const perStream = Math.ceil(count / streams);
+    // Lush, dense, asymmetric neural-vine architecture (48 interwoven Aizawa streams across 4800 pts):
+    //   Layer A: 6 primary asymmetric vine trunks (4 dense braided sub-strands each = 24 streams)
+    //   Layer B: 12 expressive branching tendrils (6 outer sweeping spiral curls + 6 inner framing curls)
+    //   Layer C: 12 fine high-twist capillary rootlets weaving closely along the trunks
+    const TRUNKS = [
+        { uStart: -0.34, uSpan: 1.68, twistTurns: 2.6, swell: 0.195, bandId: 0 }, // NE lush climbing cluster
+        { uStart:  1.66, uSpan: 1.46, twistTurns: 2.3, swell: 0.180, bandId: 1 }, // NW tangled mass
+        { uStart:  3.18, uSpan: 1.64, twistTurns: 2.5, swell: 0.205, bandId: 2 }, // SW heavy sweeping cluster
+        { uStart:  4.86, uSpan: 1.24, twistTurns: 2.0, swell: 0.165, bandId: 0 }, // SE climbing vine
+        { uStart: -0.78, uSpan: 1.88, twistTurns: 3.1, swell: 0.112, bandId: 1 }, // E-side bridging creeper
+        { uStart:  2.38, uSpan: 1.96, twistTurns: 3.2, swell: 0.115, bandId: 2 }, // W-side bridging creeper
+    ];
+    const TENDRILS = [
+        // Outer sweeping botanical/neural spiral curls (expanding sculptural presence off the rim)
+        { uStart:  0.12, uSpan: 0.62, side:  1, reach: 0.28, curlDir:  1, bandId: 0 },
+        { uStart:  0.86, uSpan: 0.56, side:  1, reach: 0.25, curlDir: -1, bandId: 2 },
+        { uStart:  2.14, uSpan: 0.60, side:  1, reach: 0.27, curlDir:  1, bandId: 1 },
+        { uStart:  3.48, uSpan: 0.56, side:  1, reach: 0.28, curlDir: -1, bandId: 2 },
+        { uStart:  3.96, uSpan: 0.48, side:  1, reach: 0.24, curlDir:  1, bandId: 0 },
+        { uStart:  5.36, uSpan: 0.52, side:  1, reach: 0.23, curlDir: -1, bandId: 1 },
+        // Inner delicate curling tendrils framing the obsidian eye without cluttering the center
+        { uStart:  0.48, uSpan: 0.54, side: -1, reach: 0.21, curlDir: -1, bandId: 0 },
+        { uStart:  1.12, uSpan: 0.48, side: -1, reach: 0.18, curlDir:  1, bandId: 1 },
+        { uStart:  2.54, uSpan: 0.52, side: -1, reach: 0.20, curlDir: -1, bandId: 1 },
+        { uStart:  3.82, uSpan: 0.56, side: -1, reach: 0.22, curlDir:  1, bandId: 2 },
+        { uStart:  4.62, uSpan: 0.48, side: -1, reach: 0.19, curlDir: -1, bandId: 0 },
+        { uStart:  5.66, uSpan: 0.46, side: -1, reach: 0.18, curlDir:  1, bandId: 2 },
+    ];
+    const totalStreams = TRUNKS.length * 4 + TENDRILS.length + TRUNKS.length * 2; // 24 + 12 + 12 = 48 streams
+    const perStream = Math.floor(count / totalStreams);
+    const streamStarts = new Int32Array(totalStreams);
+    const streamLens = new Int32Array(totalStreams);
     let idx = 0;
 
-    for (let s = 0; s < streams && idx < count; s++) {
-        let x = 0.1 + (rng() - 0.5) * 0.32;
-        let y = (rng() - 0.5) * 0.32;
-        let z = (rng() - 0.5) * 0.32;
+    for (let s = 0; s < totalStreams && idx < count; s++) {
+        streamStarts[s] = idx;
+        const nPts = (s === totalStreams - 1) ? (count - idx) : Math.min(perStream, count - idx);
+        streamLens[s] = nPts;
 
-        for (let w = 0; w < 420; w++) {
+        let x = 0.1 + (rng() - 0.5) * 0.36;
+        let y = (rng() - 0.5) * 0.36;
+        let z = (rng() - 0.5) * 0.36;
+
+        for (let w = 0; w < 360; w++) {
             const [k1x, k1y, k1z] = deriv(x, y, z);
             const [k2x, k2y, k2z] = deriv(x + 0.5 * dt * k1x, y + 0.5 * dt * k1y, z + 0.5 * dt * k1z);
             const [k3x, k3y, k3z] = deriv(x + 0.5 * dt * k2x, y + 0.5 * dt * k2y, z + 0.5 * dt * k2z);
@@ -1302,18 +1336,18 @@ function genAizawaFlux(count, rng) {
             }
         }
 
-        const streamPhaseU = (s / streams) * Math.PI * 2;
-        const isInnerTendril = (s % 3) === 2;
-        const twistRate = isInnerTendril ? (2.5 + (s % 2) * 1.0) : (3.5 + (s % 4) * 0.75);
-        const majorR = isInnerTendril ? 0.945 : 1.00;
-        const tubeGain = isInnerTendril ? 0.078 : 0.106;
+        const isTrunk = s < 24;
+        const isTendril = s >= 24 && s < 36;
+        const trunkObj = isTrunk ? TRUNKS[Math.floor(s / 4)] : (!isTendril ? TRUNKS[Math.floor((s - 36) / 2)] : null);
+        const tendrilObj = isTendril ? TENDRILS[s - 24] : null;
+        const subK = isTrunk ? (s % 4) : (!isTendril ? ((s - 36) % 2) : 0);
         const phiBias = s * 1.6180339 * Math.PI;
+        const bandId = isTendril ? tendrilObj.bandId : (trunkObj.bandId + (subK % 2)) % 3;
 
         let prevStreamIdx = -1;
         let prevPx = 0, prevPy = 0, prevPz = 0;
-        const bandId = s % 3;
 
-        for (let p = 0; p < perStream && idx < count; p++) {
+        for (let p = 0; p < nPts && idx < count; p++) {
             let didReset = false;
             for (let sub = 0; sub < 3; sub++) {
                 const [k1x, k1y, k1z] = deriv(x, y, z);
@@ -1329,22 +1363,53 @@ function genAizawaFlux(count, rng) {
                 }
             }
 
-            // Map chaotic Aizawa cross-section toroidally onto the R = 1.0 compass frame
             const aizRho = Math.hypot(x, y);
             const aizCrossX = clamp((aizRho - 0.76) * 0.85, -1.15, 1.15);
             const aizCrossY = clamp((z - 0.65) * 0.72, -1.15, 1.15);
             const aizAng = Math.atan2(aizCrossY, aizCrossX);
-            const aizMag = clamp(Math.hypot(aizCrossX, aizCrossY), 0.28, 1.28);
+            const aizMag = clamp(Math.hypot(aizCrossX, aizCrossY), 0.30, 1.28);
 
-            const tFrac = p / Math.max(1, perStream - 1);
-            const u = streamPhaseU + tFrac * Math.PI * 2 * 1.04 + aizCrossX * 0.075;
-            const phi = u * twistRate + phiBias + aizAng * 0.62;
-            const rTube = tubeGain * (0.46 + 0.56 * aizMag);
-            const radOff = Math.cos(phi) * rTube;
-            const zOff = Math.sin(phi) * rTube * 1.32;
+            const tFrac = p / Math.max(1, nPts - 1);
+            const env = Math.pow(Math.sin(clamp(tFrac, 0.001, 0.999) * Math.PI), 0.55);
+
+            let u, radOff, zOff;
+            if (isTrunk) {
+                const radScale = subK === 0 ? 0.52 : subK === 1 ? 0.72 : subK === 2 ? 0.94 : 1.08;
+                const twistMult = subK === 0 ? 1.0 : subK === 1 ? 1.18 : subK === 2 ? 1.42 : 0.82;
+                u = trunkObj.uStart + tFrac * trunkObj.uSpan + aizCrossX * 0.032 * env;
+                const phi = tFrac * trunkObj.twistTurns * twistMult * Math.PI * 2 + phiBias + aizAng * 0.52;
+                const rTube = 0.015 + trunkObj.swell * radScale * env * (0.46 + 0.58 * aizMag);
+                radOff = Math.cos(phi) * rTube;
+                zOff = Math.sin(phi) * rTube * 1.38;
+            } else if (isTendril) {
+                // Hug the compass hoop for first 30%, then peel off into an expressive swirling spiral tendril
+                u = tendrilObj.uStart + tFrac * tendrilObj.uSpan;
+                const baseWiggle = Math.sin(tFrac * Math.PI * 3.0 + phiBias) * 0.025 + aizCrossY * 0.018;
+                if (tFrac <= 0.30) {
+                    const lt = tFrac / 0.30;
+                    radOff = baseWiggle * lt;
+                    zOff = Math.cos(lt * Math.PI * 1.5 + phiBias) * 0.045;
+                } else {
+                    const ct = (tFrac - 0.30) / 0.70;
+                    const spiralAng = ct * ct * 5.0 * tendrilObj.curlDir;
+                    const lift = Math.pow(ct, 0.82) * tendrilObj.reach * (0.82 + 0.28 * aizMag);
+                    const curlR = tendrilObj.reach * 0.36 * Math.sin(ct * Math.PI * 0.92);
+                    radOff = tendrilObj.side * lift + Math.sin(spiralAng) * curlR + baseWiggle;
+                    u += (Math.cos(spiralAng) - 1.0) * curlR * 0.65;
+                    zOff = Math.sin(spiralAng * 0.75 + phiBias) * (0.04 + curlR * 0.95);
+                }
+            } else {
+                // Fine high-frequency capillary rootlets tightly coiling around each primary trunk
+                const twistMult = subK === 0 ? 1.85 : 2.25;
+                u = trunkObj.uStart + (0.06 + tFrac * 0.88) * trunkObj.uSpan + aizCrossX * 0.022 * env;
+                const phi = tFrac * trunkObj.twistTurns * twistMult * Math.PI * 2 + phiBias + aizAng * 0.62;
+                const rTube = 0.022 + trunkObj.swell * (subK === 0 ? 0.64 : 0.86) * env * (0.50 + 0.54 * aizMag);
+                radOff = Math.cos(phi) * rTube;
+                zOff = Math.sin(phi) * rTube * 1.25;
+            }
 
             const cosU = Math.cos(u), sinU = Math.sin(u);
-            const ringRad = majorR + radOff;
+            const ringRad = 1.0 + radOff;
             const px = ringRad * cosU;
             const py = ringRad * sinU;
             const pz = zOff;
@@ -1357,12 +1422,12 @@ function genAizawaFlux(count, rng) {
             if (prevStreamIdx >= 0 && !didReset) {
                 [fx, fy, fz] = normalizeVec3(px - prevPx, py - prevPy, pz - prevPz);
             } else {
-                [fx, fy, fz] = normalizeVec3(-sinU, cosU, Math.cos(phi) * rTube * 0.6);
+                [fx, fy, fz] = normalizeVec3(-sinU, cosU, 0.15);
             }
             flows[idx * 3] = fx;
             flows[idx * 3 + 1] = fy;
             flows[idx * 3 + 2] = fz;
-            phases[idx] = (s / streams + tFrac) % 1;
+            phases[idx] = (s / totalStreams + tFrac) % 1;
             bands[idx] = bandId;
 
             if (prevStreamIdx >= 0 && !didReset) {
@@ -1374,6 +1439,36 @@ function genAizawaFlux(count, rng) {
             idx++;
         }
     }
+
+    // Add fine organic cross-vein filigree ribs weaving between sister strands within each vine trunk
+    for (let t = 0; t < TRUNKS.length; t++) {
+        const s0 = t * 4;
+        const len = Math.min(streamLens[s0], streamLens[s0 + 1], streamLens[s0 + 2], streamLens[s0 + 3]);
+        for (let p = 6; p < len - 6; p += 5) {
+            const aIdx = streamStarts[s0 + (p % 4)] + p;
+            const bIdx = streamStarts[s0 + ((p + 1) % 4)] + Math.min(len - 1, p + 2);
+            const d = Math.hypot(
+                positions[aIdx * 3] - positions[bIdx * 3],
+                positions[aIdx * 3 + 1] - positions[bIdx * 3 + 1],
+                positions[aIdx * 3 + 2] - positions[bIdx * 3 + 2]
+            );
+            if (d > 0.015 && d < 0.11) skeletonPairs.push(aIdx, bIdx);
+        }
+        // Tie capillary rootlets cleanly into their parent trunk
+        const capS = 36 + t * 2;
+        const capLen = Math.min(streamLens[capS], len);
+        for (let p = 8; p < capLen - 8; p += 7) {
+            const aIdx = streamStarts[capS] + p;
+            const bIdx = streamStarts[s0 + (p % 3)] + p;
+            const d = Math.hypot(
+                positions[aIdx * 3] - positions[bIdx * 3],
+                positions[aIdx * 3 + 1] - positions[bIdx * 3 + 1],
+                positions[aIdx * 3 + 2] - positions[bIdx * 3 + 2]
+            );
+            if (d > 0.015 && d < 0.105) skeletonPairs.push(aIdx, bIdx);
+        }
+    }
+
     return { positions, flows, phases, bands, skeletonIndices: new Uint16Array(skeletonPairs) };
 }
 
@@ -1413,7 +1508,7 @@ function buildNeighborGraph(positions, flows, count, rng) {
     const CELLS = GRID * GRID * GRID;
     const cellHead = new Int32Array(CELLS).fill(-1);
     const cellNext = new Int32Array(count);
-    const cellOf = (v) => clamp(Math.floor(((v + 1.25) / 2.5) * GRID), 0, GRID - 1);
+    const cellOf = (v) => clamp(Math.floor(((v + 1.48) / 2.96) * GRID), 0, GRID - 1);
 
     for (let i = 0; i < count; i++) {
         const c = (cellOf(positions[i * 3 + 2]) * GRID + cellOf(positions[i * 3 + 1])) * GRID + cellOf(positions[i * 3]);
@@ -1446,9 +1541,9 @@ function buildNeighborGraph(positions, flows, count, rng) {
                             const qx = positions[j * 3], qy = positions[j * 3 + 1], qz = positions[j * 3 + 2];
                             const ddx = qx - px, ddy = qy - py, ddz = qz - pz;
                             const d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-                            if (d2 >= 0.0025 && d2 <= 0.085) {
+                            if (d2 >= 0.0014 && d2 <= 0.048) {
                                 const mx = (px + qx) * 0.5, my = (py + qy) * 0.5, mz = (pz + qz) * 0.5;
-                                if (mx * mx + my * my + mz * mz > 0.05) {
+                                if (mx * mx + my * my + mz * mz > 0.45) {
                                     const dot = (ddx * fx + ddy * fy + ddz * fz) / Math.sqrt(d2);
                                     if (dot > -0.15) {
                                         candIds[candCount] = j; candDots[candCount] = dot; candCount++;
@@ -1506,10 +1601,10 @@ function buildNeighborGraph(positions, flows, count, rng) {
                 const d2 = (qx - px) ** 2 + (qy - py) ** 2 + (qz - pz) ** 2;
                 const mx = (px + qx) * 0.5, my = (py + qy) * 0.5, mz = (pz + qz) * 0.5;
                 const midR2 = mx * mx + my * my + mz * mz;
-                // Keep every synaptic arc tightly hugged along the compass ring (never cutting across the calm eye)
-                if (d2 >= 0.05 && d2 <= 0.30 && midR2 > 0.72) { chosen = j; break; }
-                const score = midR2 * 1.6 - Math.abs(d2 - 0.16);
-                if (midR2 > 0.65 && score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
+                // Keep synaptic arcs strictly inside the vine braids & tendrils (never cutting across the center eye)
+                if (d2 >= 0.025 && d2 <= 0.14 && midR2 > 0.50) { chosen = j; break; }
+                const score = midR2 * 1.4 - Math.abs(d2 - 0.08);
+                if (midR2 > 0.48 && d2 < 0.18 && score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
             }
             arcNeighbors[arcOffset + k] = chosen >= 0 ? chosen : fallbackBest;
         }
@@ -1694,8 +1789,8 @@ void main() {
     }
     vec2 norm = vec2(-dir.y, dir.x);
     float coc = clamp(abs(clip.w - uCamDist) / 1.5, 0.0, 1.0);
-    float lumScale = 0.72 + 0.38 * uLuminescence;
-    float halfPx = (1.35 + aWidth * (1.15 + aEnergy * 1.85) * lumScale + coc * 1.8) * uDpr;
+    float lumScale = 0.64 + 0.30 * uLuminescence;
+    float halfPx = (0.78 + aWidth * (0.72 + aEnergy * 0.98) * lumScale + coc * 0.85) * uDpr;
     vec2 posPx = px + norm * (aQuad.y * halfPx);
     gl_Position = vec4(posPx / halfRes, 0.0, 1.0);
     vAcross = aQuad.y;
@@ -1738,7 +1833,9 @@ void main() {
     float depthAtten = clamp(3.3 / max(vDepth, 0.9), 0.38, 1.35);
     vec3 tintCol = mix(uColorEdge, uColorAccent, clamp(vTint, 0.0, 1.0));
     tintCol = mix(tintCol, vec3(0.32, 0.92, 0.82), uFreezeMix * 0.50);
-    vec3 col = (uColorCore * core * 2.85 + tintCol * halo * 0.26) * energyPow * uLuminescence * depthAtten;
+    // Preserve true clinical spectrum saturation instead of blowing out to white glare
+    vec3 coreCol = mix(tintCol, uColorCore, 0.28);
+    vec3 col = (coreCol * core * 1.16 + tintCol * halo * 0.82) * energyPow * (0.60 + 0.40 * uLuminescence) * depthAtten;
     fragColor = vec4(col, 1.0);
 }`;
 
@@ -1853,9 +1950,10 @@ void main() {
     float spikeHalo = exp(-r * mix(5.2, 3.0, vCoc));
     float crossGlint = (exp(-abs(uv.x) * 28.0) + exp(-abs(uv.y) * 28.0)) * exp(-r * 4.4) * 0.42 * (1.0 - vCoc * 0.7);
     float activeFlash = vFlash + vRipple * 1.25 + vShed * 0.22;
-    float flashStrength = pow(max(activeFlash, 0.0), 1.35) * (1.8 + uLuminescence * 2.1);
+    float flashStrength = pow(max(activeFlash, 0.0), 1.35) * (1.35 + uLuminescence * 1.45);
+    vec3 coreSpark = mix(baseCol, uColorCore, 0.46);
     vec3 col = baseCol * dormant +
-        (uColorCore * (spikeCore * 2.4 + crossGlint) + baseCol * spikeHalo * 0.85) * flashStrength;
+        (coreSpark * (spikeCore * 1.55 + crossGlint * 0.65) + baseCol * spikeHalo * 0.95) * flashStrength;
     col *= (1.0 - uAperture * 0.68);
     fragColor = vec4(col * depthAtten, 1.0);
 }`;
@@ -1982,39 +2080,13 @@ void main() {
     float b = texture(uTrailTex, vUv - disp).b;
     vec3 hdr = vec3(r, g, b) + texture(uBloomTex, vUv).rgb * uBloomStrength;
 
-    // Refined horizontal Xenon lens streak
-    float stepX = uStreakTexelX * 2.4;
-    vec3 streak = texture(uStreakTex, vUv).rgb * 0.28;
-    streak += (texture(uStreakTex, vUv + vec2(stepX, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX, 0.0)).rgb) * 0.20;
-    streak += (texture(uStreakTex, vUv + vec2(stepX * 2.0, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX * 2.0, 0.0)).rgb) * 0.11;
-    streak += (texture(uStreakTex, vUv + vec2(stepX * 3.0, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX * 3.0, 0.0)).rgb) * 0.05;
-    vec3 streakTint = mix(mix(uColorEdge, uColorAccent, 0.5), vec3(0.36, 0.92, 0.84), uFreezeMix * 0.65);
-    hdr += streak * streakTint * (0.14 + uLuminescence * 0.09 + uBeatPulse * 0.06);
-
-    // Whisper-quiet central heart-eye aura + ring-hugging braided neural bezel luminescence
+    // Crisp trails + tight selective sparkle bloom (zero hazy horizontal streak or compass blur)
     vec2 ac = vec2(centered.x * uAspect, centered.y);
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
-    float caustic = 0.82 + 0.18 * sin(ang * 4.0 + uTime * 0.55) * cos(rad * 14.0 - uTime * 0.9);
-    float centerGlow = exp(-rad * 11.5) * (0.022 + 0.024 * uBeatPulse + 0.065 * uDisintegrate) * uIgnition * (1.0 - uAperture * 0.85);
-    vec3 baseAura = mix(mix(uColorEdge, uColorAccent, 0.45), uVibeColor, 0.42 * (1.0 - uMuteMix));
-    vec3 auraCol = mix(baseAura, vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
+    float centerGlow = exp(-rad * 14.0) * (0.014 + 0.016 * uBeatPulse + 0.055 * uDisintegrate) * uIgnition * (1.0 - uAperture * 0.85);
+    vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.45), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
     hdr += auraCol * centerGlow;
-
-    // Unified Curled Compass-Brain Rim Luminescence (sub-pixel locked to r=196 bezel & r=166 inner lip)
-    float compassVis = uIgnition * (1.0 - uAperture) * (1.0 - uDisintegrate * 0.65);
-    if (uCompassOuterR > 0.05 && compassVis > 0.01) {
-        float innerLipR = uCompassOuterR * (166.0 / 196.0);
-        float dBezel = abs(rad - uCompassOuterR);
-        float dInner = abs(rad - innerLipR);
-        float bezelBloom = exp(-dBezel * dBezel * 2600.0) * (0.065 + 0.052 * uLuminescence + 0.048 * uBeatPulse) * caustic * (1.0 - uMuteMix * 0.68);
-        float bezelCore = exp(-dBezel * dBezel * 16500.0) * (0.055 + 0.042 * uBeatPulse) * (1.0 - uMuteMix * 0.72);
-        float innerHalo = exp(-dInner * dInner * 13000.0) * (0.036 + 0.024 * uBeatPulse) * (1.0 - uMuteMix * 0.68);
-        float cardinalWave = pow(max(0.0, cos(ang * 2.0)), 6.0);
-        float cardinalHalo = exp(-dBezel * dBezel * 3600.0) * cardinalWave * 0.052 * (1.0 - uMuteMix * 0.75);
-        vec3 rimCol = mix(uColorAccent, uVibeColor, 0.58);
-        hdr += rimCol * (bezelBloom + bezelCore + innerHalo + cardinalHalo) * compassVis;
-    }
 
     // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
     if (uDisintegrate > 0.01 && uAperture < 0.95) {
@@ -2435,8 +2507,8 @@ class KLSRWebGL2Renderer {
         gl.useProgram(this.threshProg);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dstTrail.tex); gl.uniform1i(this.threshU.uTex, 0);
         gl.uniform2f(this.threshU.uTexelSize, 1.0 / this.width, 1.0 / this.height);
-        gl.uniform1f(this.threshU.uThreshold, Math.max(0.18, 0.72 - luminescence * 0.16));
-        gl.uniform1f(this.threshU.uKnee, 0.45);
+        gl.uniform1f(this.threshU.uThreshold, Math.max(0.48, 1.02 - luminescence * 0.16));
+        gl.uniform1f(this.threshU.uKnee, 0.32);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
         gl.useProgram(this.downProg);
@@ -2472,7 +2544,7 @@ class KLSRWebGL2Renderer {
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, streakMip.tex); gl.uniform1i(this.compU.uStreakTex, 2);
         gl.uniform1f(this.compU.uStreakTexelX, 1.0 / Math.max(1, streakMip.width));
         gl.uniform1f(this.compU.uAspect, this.width / Math.max(1, this.height));
-        gl.uniform1f(this.compU.uBloomStrength, 0.17 + luminescence * 0.16);
+        gl.uniform1f(this.compU.uBloomStrength, 0.06 + luminescence * 0.07);
         gl.uniform1f(this.compU.uLuminescence, luminescence);
         gl.uniform1f(this.compU.uTime, time);
         gl.uniform1f(this.compU.uBeatPulse, beatPulse);
@@ -2606,8 +2678,8 @@ function mat4Mul(a, b) {
 }
 
 function _createVoidEngine(canvas) {
-    const MAX_SEGMENTS = 512;
-    const MAX_RUNNERS = 10;
+    const MAX_SEGMENTS = 560;
+    const MAX_RUNNERS = 14;
     const CHAIN_CAP = 20;
     const MAX_RICOCHETS = 72;
 
@@ -2929,9 +3001,9 @@ function _createVoidEngine(canvas) {
         if (Math.abs(spread - lastSpread) < 0.0008) return;
         lastSpread = spread;
         const base = manifold.basePositions;
-        // Keep the braided Aizawa neural manifold permanently anchored onto R = 1.0 (compass frame);
-        // clinical spread modulates the richness of the helical curls hugging the bezel.
-        const curlGain = 0.68 + spread * 0.72;
+        // Keep vine roots permanently anchored onto R = 1.0 (r = 196 compass hoop);
+        // clinical spread modulates lushness & tendril reach (0.58 withered -> 1.08 lush)
+        const curlGain = 0.58 + spread * 1.00;
         for (let i = 0; i < POINT_COUNT; i++) {
             const o = i * 3;
             const bx = base[o], by = base[o + 1], bz = base[o + 2];
@@ -3100,8 +3172,8 @@ function _createVoidEngine(canvas) {
                     const cyPx = rect.top + rect.height * 0.5;
                     const distFromCenter = Math.hypot(e.clientX - cxPx, e.clientY - cyPx);
                     const dialSizePx = rect.width <= 600
-                        ? Math.min(rect.width * 0.76, 344)
-                        : Math.min(Math.min(rect.width, rect.height) * 0.54, 436);
+                        ? Math.min(rect.width * 0.78, 356)
+                        : Math.min(Math.min(rect.width, rect.height) * 0.56, 464);
                     const dialRadiusPx = dialSizePx * 0.54;
 
                     if (distFromCenter <= dialRadiusPx && !_chronicleOpen && !_flatlineActive && !_vitalsOpen) {
@@ -3277,13 +3349,13 @@ function _createVoidEngine(canvas) {
 
         updatePositions(vp.spread);
 
-        // Compute exact pixel-locked camera distance so world radius R = 1.0 hugs the r = 194 SVG compass frame
+        // Compute exact pixel-locked camera distance so world radius R = 1.0 wraps directly onto the r = 196 SVG compass hoop
         const viewW = (typeof window !== 'undefined' && window.innerWidth) || 800;
         const viewH = Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600);
         const dialSizePx = viewW <= 600
-            ? Math.min(viewW * 0.76, 344)
-            : Math.min(Math.min(viewW, viewH) * 0.54, 436);
-        const dialRingPx = dialSizePx * (194 / 480);
+            ? Math.min(viewW * 0.78, 356)
+            : Math.min(Math.min(viewW, viewH) * 0.56, 464);
+        const dialRingPx = dialSizePx * (196 / 480);
         const tanHalfFov = Math.tan((46 * Math.PI) / 360);
         cam.dist = viewH / Math.max(1, 2.0 * tanHalfFov * dialRingPx);
 
@@ -3320,7 +3392,7 @@ function _createVoidEngine(canvas) {
         const beatWave = lub + dub;
         const cardiacPulse = 0.68 + 0.55 * beatWave;
 
-        const activeCount = clamp(Math.round(2 + vp.speed * 7.6), 2, MAX_RUNNERS);
+        const activeCount = clamp(Math.round(4 + vp.speed * 9.6), 4, MAX_RUNNERS);
         const baseHopsPerSec = (14.0 + vp.speed * 86.0) * cardiacPulse * lerp(1.0, 0.34, freezeMix);
 
         const inst = renderer.instanceData;
@@ -3399,9 +3471,9 @@ function _createVoidEngine(canvas) {
             if (s.energy > 0.015) pushInstance(s.a, s.b, s.energy, s.width, s.tint, s.curve);
         }
 
-        const dormantAlpha = 0.018 + Math.min(0.025, vp.spread * 0.02);
-        const effectiveFboPersistence = 0.18 + Math.pow(vp.klsrPersistence, 2.2) * 0.56;
-        const skeletonAlpha = clamp((0.10 + vp.klsrLuminescence * 0.075) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.18), 0.06, 0.24);
+        const dormantAlpha = 0.016 + Math.min(0.022, vp.spread * 0.02);
+        const effectiveFboPersistence = 0.16 + Math.pow(vp.klsrPersistence, 2.2) * 0.50;
+        const skeletonAlpha = clamp((0.24 + vp.klsrLuminescence * 0.15) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.14), 0.18, 0.46);
         const skeletonScale = 1.0;
         const renderLum = vp.klsrLuminescence * (1 - muteMix * 0.18);
         const renderSpec = freezeMix > 0.005 ? {

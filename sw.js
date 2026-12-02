@@ -327,7 +327,15 @@
 //        Compact the compass frame to a balanced footprint and curl the chaotic
 //        Aizawa neural filaments toroidally onto the compass bezel itself with
 //        a strictly static head-on camera and 1:1 in-plane Vibe dial rotation.
-const VERSION = 'jeemax-v148';
+// v149 - VINE-WRAPPED COMPASS-BRAIN & CRISP CLINICAL SPECTRUM:
+//        Replace uniform donut ring with 4 asymmetric climbing Aizawa neural
+//        vines & curling tendril offshoots around the bare compass hoop, strip
+//        blurry bezel fog/streaks, and preserve true clinical spectrum colours.
+// v150 - LUSH 48-STRAND NEURAL VINE FILIGREE AROUND COMPASS:
+//        Boost line density (3400 pts / 48 interwoven Aizawa streams with 6
+//        asymmetric trunks, 12 sweeping outer & inner curling tendrils, 12
+//        capillary rootlets, cross-vein filigree ribs, and 14 crisp runners).
+const VERSION = 'jeemax-v150';
 
 const SHELL = [
   './',
