@@ -339,7 +339,11 @@
 //        Extend the rim-hugging Aizawa vines inward into 10 counter-sweeping
 //        neural arches, a 3-fold + 5-fold interwoven cortical rose, and 6
 //        brain-sulci spirals converging around the central optical reticle.
-const VERSION = 'jeemax-v151';
+// v152 - INSIDE-THE-HEARTBEAT FULL-BACKDROP CHRONICLE IMMERSION:
+//        On long-press into the 3D Progress Chronicle, dive forward through the
+//        portal shell so all 3,600 living Heartbeat sparkles and subtle ambient
+//        synapses spread evenly across the entire 3D background with zero ring edge.
+const VERSION = 'jeemax-v152';
 
 const SHELL = [
   './',

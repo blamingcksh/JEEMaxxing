@@ -1707,9 +1707,11 @@ void main() {
     p = p * breath + aFlow * (sin(uTime * 1.2 + aPhase * 18.8495) * 0.004 * ig);
     float shed = smoothstep(0.0, 0.72, uDisintegrate - fract(aPhase * 3.71) * 0.28);
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
-    p += aScatter * (shed * 0.16 + uAperture * 0.44);
+    float dive = uAperture * uAperture * (3.0 - 2.0 * uAperture);
+    // As we dive inside the Heartbeat, the compass-vine portal shell rushes past the viewer's periphery
+    p += aScatter * (shed * 0.16 + dive * 1.45);
     p += aFlow * (shed * 0.035 * sin(uTime * 5.2 + aPhase * 22.0));
-    p += radDir * (uDisintegrate * 0.055 + uAperture * 1.18);
+    p += radDir * (uDisintegrate * 0.055) + p * (dive * 3.6) + vec3(0.0, 0.0, dive * 4.2);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
     p += radDir * (ring * 0.055);
@@ -1755,7 +1757,7 @@ void main() {
     float fracture = 0.48 + 0.52 * sin(vPhase * 42.0 - uTime * 9.5);
     float balGain = mix(0.35, 1.15, bandBal);
     float depthAtten = clamp(3.1 / max(vDepth, 0.9), 0.30, 1.25);
-    float disAtten = mix(1.0, 0.44 * fracture, vShed) * (1.0 - uAperture * 0.86);
+    float disAtten = mix(1.0, 0.44 * fracture, vShed) * (1.0 - smoothstep(0.08, 0.56, uAperture));
     float alpha = (uSkeletonAlpha * shimmer * balGain * depthAtten * (0.65 + 0.45 * uLuminescence) + vRipple * 0.32) * disAtten;
     fragColor = vec4((col + uColorCore * (vRipple * 0.85 + vShed * 0.25)) * alpha, 1.0);
 }`;
@@ -1790,29 +1792,34 @@ out float vTint;
 out float vDepth;
 out float vAlong;
 out float vCoc;
-vec3 evalBeamPos(float t, vec3 p0, vec3 p1, float curve) {
+vec3 evalBeamPos(float t, vec3 p0, vec3 p1, float curve, float tintId) {
     float ig = 0.04 + 0.96 * uIgnition;
     float breath = 1.0 + uBeatPulse * 0.010;
     vec3 p = mix(p0, p1, t) * ig * breath;
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
     float arc = sin(t * 3.14159265) * curve * 0.52 * ig;
     float vib = (step(0.10, curve) + uDisintegrate * 0.65) * sin(t * 18.8495 + uTime * 22.0) * sin(t * 3.14159265) * (0.008 + uDisintegrate * 0.015);
-    p += radDir * (arc + vib + uDisintegrate * 0.075 + uAperture * 1.12);
+    p += radDir * (arc + vib + uDisintegrate * 0.075);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
     p += radDir * (ring * 0.055);
+    // As the viewer dives inside the Heartbeat, the rim beams rush smoothly past the periphery & dissolve cleanly
+    if (uAperture > 0.001) {
+        float dive = uAperture * uAperture * (3.0 - 2.0 * uAperture);
+        p += p * (dive * 3.4) + vec3(0.0, 0.0, dive * 4.0);
+    }
     return p;
 }
 void main() {
     float t = aQuad.x;
-    vec4 clip = uViewProj * vec4(evalBeamPos(t, aP0, aP1, aCurve), 1.0);
+    vec4 clip = uViewProj * vec4(evalBeamPos(t, aP0, aP1, aCurve, aTint), 1.0);
     if (clip.w <= 0.08) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vEnergy = 0.0;
         return;
     }
-    vec4 cPrev = uViewProj * vec4(evalBeamPos(max(0.0, t - 0.035), aP0, aP1, aCurve), 1.0);
-    vec4 cNext = uViewProj * vec4(evalBeamPos(min(1.0, t + 0.035), aP0, aP1, aCurve), 1.0);
+    vec4 cPrev = uViewProj * vec4(evalBeamPos(max(0.0, t - 0.035), aP0, aP1, aCurve, aTint), 1.0);
+    vec4 cNext = uViewProj * vec4(evalBeamPos(min(1.0, t + 0.035), aP0, aP1, aCurve, aTint), 1.0);
     vec2 halfRes = uResolution * 0.5;
     vec2 px = (clip.xy / clip.w) * halfRes;
     vec2 dir = vec2(1.0, 0.0);
@@ -1829,7 +1836,7 @@ void main() {
     gl_Position = vec4(posPx / halfRes, 0.0, 1.0);
     vAcross = aQuad.y;
     vHalfPx = halfPx;
-    vEnergy = aEnergy * (1.0 + uDisintegrate * 0.22) * (1.0 - uAperture * 0.88);
+    vEnergy = aEnergy * (1.0 + uDisintegrate * 0.22) * (1.0 - smoothstep(0.08, 0.58, uAperture));
     vWidth = aWidth;
     vTint = aTint;
     vDepth = clip.w;
@@ -1914,14 +1921,37 @@ void main() {
         cos(uTime * 17.0 + aPhase * 31.0),
         sin(uTime * 21.0 + aPhase * 59.0)
     ) * (0.0055 * shed);
-    p += aScatter * (shed * 0.175 + uAperture * 0.52) + tremor;
+    p += aScatter * (shed * 0.175) + tremor;
     p += aFlow * (shed * 0.042 * sin(uTime * 4.8 + aPhase * 20.0));
-    p += radDir * (uDisintegrate * 0.06 + uAperture * 1.24);
+    p += radDir * (uDisintegrate * 0.06);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
     p += radDir * (ring * 0.055);
+
+    // Inside-the-Heartbeat volumetric immersion: smoothly unfurl all 3,600 sparkles across
+    // the entire edge-to-edge 3D backdrop surrounding the camera (zero fixed circle boundary!)
+    float dive = uAperture * uAperture * (3.0 - 2.0 * uAperture);
+    if (dive > 0.0005) {
+        vec3 h = fract(sin(vec3(
+            aPhase * 127.1 + aBand * 31.7 + aScatter.z * 19.3,
+            aPhase * 269.5 + aScatter.x * 43.3 + aBand * 17.1,
+            aPhase * 419.2 + aScatter.y * 71.9 + aPhase * 13.7
+        )) * 43758.5453) * 2.0 - 1.0;
+        float iz = mix(-5.6, 2.1, h.z * 0.5 + 0.5);
+        float zFromCam = max(1.2, 3.6 - iz);
+        vec3 insidePos = vec3(
+            h.x * zFromCam * 0.86 + sin(uTime * 0.19 + aPhase * 19.0) * 0.18,
+            h.y * zFromCam * 0.50 + cos(uTime * 0.16 + aPhase * 23.0) * 0.14,
+            iz + sin(uTime * 0.22 + aPhase * 13.0) * 0.20
+        );
+        insidePos *= (1.0 + uBeatPulse * 0.022);
+        // Brief outward rush past the viewer during early dive before settling into the cosmic interior
+        vec3 rush = radDir * sin(dive * 3.14159265) * 0.65;
+        p = mix(p, insidePos, dive) + rush;
+    }
+
     vec4 clip = uViewProj * vec4(p, 1.0);
-    if (clip.w <= 0.08) {
+    if (clip.w <= 0.12) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         gl_PointSize = 0.0;
         vFlash = 0.0;
@@ -1929,11 +1959,12 @@ void main() {
         return;
     }
     gl_Position = clip;
-    float coc = clamp(abs(clip.w - uCamDist) / 1.45, 0.0, 1.0);
-    float distScale = clamp(2.8 / clip.w, 0.45, 2.1);
-    float baseSize = 1.8 + uDormantAlpha * 10.0 + shed * 2.2;
-    float flashSize = aFlash * (9.5 + uLuminescence * 4.5) * (1.0 - uAperture * 0.65);
-    gl_PointSize = (baseSize + flashSize + coc * 3.0 + ring * 5.5) * distScale * uDpr;
+    float coc = clamp(abs(clip.w - uCamDist) / mix(1.45, 3.4, dive), 0.0, 1.0);
+    float distScale = clamp(mix(2.8, 3.6, dive) / clip.w, 0.35, 2.6);
+    float insideSize = (1.4 + pow(fract(aPhase * 17.31), 2.0) * 4.6) * (1.0 + uBeatPulse * 0.24);
+    float baseSize = mix(1.8 + uDormantAlpha * 10.0 + shed * 2.2, insideSize, dive);
+    float flashSize = aFlash * (9.5 + uLuminescence * 4.5) * (1.0 - dive * 0.72);
+    gl_PointSize = (baseSize + flashSize + coc * mix(3.0, 2.6, dive) + ring * 5.5) * distScale * uDpr;
     vFlash = aFlash;
     vPhase = aPhase;
     vDepth = clip.w;
@@ -1954,6 +1985,8 @@ in float vRipple;
 in float vShed;
 uniform float uLuminescence;
 uniform float uDormantAlpha;
+uniform float uTime;
+uniform float uBeatPulse;
 uniform float uFreezeMix;
 uniform float uDisintegrate;
 uniform float uAperture;
@@ -1967,7 +2000,7 @@ void main() {
     float r2 = dot(uv, uv);
     if (r2 > 1.0) discard;
     float r = sqrt(r2);
-    float depthAtten = clamp(3.2 / max(vDepth, 0.9), 0.35, 1.3);
+    float depthAtten = clamp(mix(3.2, 4.4, uAperture) / max(vDepth, 0.9), 0.28, 1.35);
     float w0 = step(vBand, 0.5);
     float w1 = step(0.5, vBand) * step(vBand, 1.5);
     float w2 = step(1.5, vBand);
@@ -1986,9 +2019,18 @@ void main() {
     float activeFlash = vFlash + vRipple * 1.25 + vShed * 0.22;
     float flashStrength = pow(max(activeFlash, 0.0), 1.35) * (1.35 + uLuminescence * 1.45);
     vec3 coreSpark = mix(baseCol, uColorCore, 0.46);
-    vec3 col = baseCol * dormant +
+    vec3 outsideCol = baseCol * dormant +
         (coreSpark * (spikeCore * 1.55 + crossGlint * 0.65) + baseCol * spikeHalo * 0.95) * flashStrength;
-    col *= (1.0 - uAperture * 0.68);
+
+    // Inside-the-Heartbeat ambient cosmic sparkles filling the entire backdrop evenly in 3D depth
+    float twinkleFreq = 0.85 + fract(vPhase * 9.13) * 1.85;
+    float twinkle = 0.26 + 0.74 * pow(0.5 + 0.5 * sin(uTime * twinkleFreq + vPhase * 53.0), 2.1);
+    float starTier = step(0.82, fract(vPhase * 19.7));
+    float heartBreath = 0.78 + 0.42 * uBeatPulse;
+    float insideEnergy = twinkle * heartBreath * (0.34 + 0.26 * uLuminescence + starTier * 0.48 + vFlash * 0.55) * balGain;
+    vec3 insideCol = (coreSpark * (spikeCore * 0.95 + crossGlint * (0.32 + starTier * 0.55)) + baseCol * spikeHalo * 0.42) * insideEnergy;
+
+    vec3 col = mix(outsideCol, insideCol, uAperture);
     fragColor = vec4(col * depthAtten, 1.0);
 }`;
 
@@ -2137,14 +2179,15 @@ void main() {
         hdr += mix(uColorAccent, vec3(0.45, 0.94, 0.80), 0.55) * pactRing;
     }
 
-    // Quiet radial theater scrim when the 3D Progress Chronicle opens inside the parted manifold
+    // Seamless full-viewport volumetric Heartbeat interior glow (no circular boundary cutout)
     if (uAperture > 0.01) {
-        float centerClear = smoothstep(0.55, 0.05, rad) * uAperture;
-        hdr *= (1.0 - centerClear * 0.58);
+        float nebulaWave = 0.72 + 0.28 * sin(ac.x * 2.1 + uTime * 0.24) * cos(ac.y * 2.4 - uTime * 0.19);
+        float interiorPulse = (0.013 + 0.011 * uBeatPulse + 0.006 * uLuminescence) * nebulaWave * uAperture;
+        hdr += auraCol * interiorPulse;
     }
 
-    float vig = 1.0 - smoothstep(0.32, 1.15, r2 * 1.45);
-    hdr *= mix(0.65, 1.0, vig);
+    float vig = 1.0 - smoothstep(0.32, 1.15, r2 * mix(1.45, 0.85, uAperture));
+    hdr *= mix(mix(0.65, 0.86, uAperture), 1.0, vig);
     hdr += vec3(0.0022, 0.0026, 0.0042) * vig;
     vec3 srgb = pow(acesToneMap(hdr), vec3(1.0 / 2.2));
     float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 193.0) - 0.5) * 0.010;
@@ -2642,14 +2685,23 @@ class KLSR2DFallbackRenderer {
         };
 
         const ec = spec.edge.map(c => Math.round(clamp(c, 0, 1) * 255));
-        const nodeAlpha = clamp(0.12 * luminescence * (1 - aperture * 0.62) + disintegrate * 0.08, 0.03, 0.42);
+        const nodeAlpha = clamp(0.12 * luminescence + disintegrate * 0.08 + aperture * 0.16, 0.03, 0.42);
         ctx.fillStyle = `rgba(${ec[0]}, ${ec[1]}, ${ec[2]}, ${nodeAlpha})`;
         const scat = this.scatterDirs;
-        const spreadBoost = 1 + disintegrate * 0.08 + aperture * 0.95;
+        const spreadBoost = 1 + disintegrate * 0.08;
         for (let i = 0; i < this.nodeCount; i += 4) {
-            const sx = scat ? scat[i * 3] * (disintegrate * 0.16 + aperture * 0.45) : 0;
-            const sy = scat ? scat[i * 3 + 1] * (disintegrate * 0.16 + aperture * 0.45) : 0;
-            const sz = scat ? scat[i * 3 + 2] * (disintegrate * 0.16 + aperture * 0.45) : 0;
+            if (aperture > 0.02) {
+                const hx = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+                const hy = Math.abs(Math.sin(i * 78.233) * 43758.5453) % 1;
+                const p0 = project(this.nodePositions[i * 3] * spreadBoost, this.nodePositions[i * 3 + 1] * spreadBoost, this.nodePositions[i * 3 + 2] * spreadBoost);
+                const px = p0 ? lerp(p0[0], hx * w, aperture) : hx * w;
+                const py = p0 ? lerp(p0[1], hy * h, aperture) : hy * h;
+                ctx.fillRect(px, py, 1.4, 1.4);
+                continue;
+            }
+            const sx = scat ? scat[i * 3] * (disintegrate * 0.16) : 0;
+            const sy = scat ? scat[i * 3 + 1] * (disintegrate * 0.16) : 0;
+            const sz = scat ? scat[i * 3 + 2] * (disintegrate * 0.16) : 0;
             const p = project(
                 this.nodePositions[i * 3] * spreadBoost + sx,
                 this.nodePositions[i * 3 + 1] * spreadBoost + sy,
@@ -3393,7 +3445,8 @@ function _createVoidEngine(canvas) {
 
         updatePositions(vp.spread);
 
-        // Compute exact pixel-locked camera distance so world radius R = 1.0 wraps directly onto the r = 196 SVG compass hoop
+        // Compute exact pixel-locked camera distance when on the Compass-Brain Void (aperture = 0);
+        // smoothly dive forward INSIDE the living 3D Heartbeat interior when opening Chronicle (aperture -> 1).
         const viewW = (typeof window !== 'undefined' && window.innerWidth) || 800;
         const viewH = Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600);
         const dialSizePx = viewW <= 600
@@ -3401,7 +3454,9 @@ function _createVoidEngine(canvas) {
             : Math.min(Math.min(viewW, viewH) * 0.56, 464);
         const dialRingPx = dialSizePx * (196 / 480);
         const tanHalfFov = Math.tan((46 * Math.PI) / 360);
-        cam.dist = viewH / Math.max(1, 2.0 * tanHalfFov * dialRingPx);
+        const lockedCamDist = viewH / Math.max(1, 2.0 * tanHalfFov * dialRingPx);
+        const diveMix = apertureMix * apertureMix * (3 - 2 * apertureMix);
+        cam.dist = lerp(lockedCamDist, 3.6, diveMix);
 
         const activeVibeKey = (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function' ? HeartbeatAudio.getVibe() : 'aperture') || 'aperture';
         const targetVibeRgb = VIBE_RGB[activeVibeKey] || VIBE_RGB.aperture;
@@ -3410,12 +3465,18 @@ function _createVoidEngine(canvas) {
         vibeColorCur[1] = lerp(vibeColorCur[1], targetVibeRgb[1], vibeBlend);
         vibeColorCur[2] = lerp(vibeColorCur[2], targetVibeRgb[2], vibeBlend);
 
-        // Strictly static head-on camera locked to the compass plane; rotates 1:1 in-plane ONLY with dial.angle
-        const rollRad = (dial.angle * Math.PI) / 180;
-        const eye = [0, 0, cam.dist];
+        // Strictly static head-on camera locked to the compass plane on Home Void;
+        // gentle volumetric interior parallax drift once inside the Heartbeat.
+        const rollRad = ((dial.angle * Math.PI) / 180) * (1 - diveMix);
+        const eye = [
+            Math.sin(timeSec * 0.16) * 0.24 * diveMix,
+            Math.cos(timeSec * 0.13) * 0.16 * diveMix,
+            cam.dist,
+        ];
+        const lookTarget = [0, 0, -1.2 * diveMix];
         const upVec = [-Math.sin(rollRad), Math.cos(rollRad), 0];
         const aspect = Math.max(0.1, viewW / viewH);
-        const viewProj = mat4Mul(mat4Perspective((46 * Math.PI) / 180, aspect, 0.08, 40.0), mat4LookAt(eye, [0, 0, 0], upVec));
+        const viewProj = mat4Mul(mat4Perspective((46 * Math.PI) / 180, aspect, 0.08, 40.0), mat4LookAt(eye, lookTarget, upVec));
 
         const segDecaySnap = Math.exp(-dt * (18.0 - vp.klsrPersistence * 13.5));
         const segDecayHold = Math.exp(-dt * (28.0 - vp.klsrPersistence * 16.0));
