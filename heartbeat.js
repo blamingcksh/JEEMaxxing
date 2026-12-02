@@ -1280,16 +1280,16 @@ function genAizawaFlux(count, rng) {
         ];
     }
 
-    const streams = 10;
+    const streams = 18;
     const perStream = Math.ceil(count / streams);
     let idx = 0;
 
     for (let s = 0; s < streams && idx < count; s++) {
-        let x = 0.1 + (rng() - 0.5) * 0.3;
-        let y = (rng() - 0.5) * 0.3;
-        let z = (rng() - 0.5) * 0.3;
+        let x = 0.1 + (rng() - 0.5) * 0.32;
+        let y = (rng() - 0.5) * 0.32;
+        let z = (rng() - 0.5) * 0.32;
 
-        for (let w = 0; w < 450; w++) {
+        for (let w = 0; w < 420; w++) {
             const [k1x, k1y, k1z] = deriv(x, y, z);
             const [k2x, k2y, k2z] = deriv(x + 0.5 * dt * k1x, y + 0.5 * dt * k1y, z + 0.5 * dt * k1z);
             const [k3x, k3y, k3z] = deriv(x + 0.5 * dt * k2x, y + 0.5 * dt * k2y, z + 0.5 * dt * k2z);
@@ -1302,14 +1302,20 @@ function genAizawaFlux(count, rng) {
             }
         }
 
+        const streamPhaseU = (s / streams) * Math.PI * 2;
+        const isInnerTendril = (s % 3) === 2;
+        const twistRate = isInnerTendril ? (2.5 + (s % 2) * 1.0) : (3.5 + (s % 4) * 0.75);
+        const majorR = isInnerTendril ? 0.945 : 1.00;
+        const tubeGain = isInnerTendril ? 0.078 : 0.106;
+        const phiBias = s * 1.6180339 * Math.PI;
+
         let prevStreamIdx = -1;
         let prevPx = 0, prevPy = 0, prevPz = 0;
         const bandId = s % 3;
 
         for (let p = 0; p < perStream && idx < count; p++) {
-            let vx = 0, vy = 0, vz = 0;
             let didReset = false;
-            for (let sub = 0; sub < 4; sub++) {
+            for (let sub = 0; sub < 3; sub++) {
                 const [k1x, k1y, k1z] = deriv(x, y, z);
                 const [k2x, k2y, k2z] = deriv(x + 0.5 * dt * k1x, y + 0.5 * dt * k1y, z + 0.5 * dt * k1z);
                 const [k3x, k3y, k3z] = deriv(x + 0.5 * dt * k2x, y + 0.5 * dt * k2y, z + 0.5 * dt * k2z);
@@ -1321,22 +1327,47 @@ function genAizawaFlux(count, rng) {
                     x = 0.1; y = 0.05; z = 0.0;
                     didReset = true;
                 }
-                vx = k1x; vy = k1y; vz = k1z;
             }
-            const px = x, py = z - 0.65, pz = y;
+
+            // Map chaotic Aizawa cross-section toroidally onto the R = 1.0 compass frame
+            const aizRho = Math.hypot(x, y);
+            const aizCrossX = clamp((aizRho - 0.76) * 0.85, -1.15, 1.15);
+            const aizCrossY = clamp((z - 0.65) * 0.72, -1.15, 1.15);
+            const aizAng = Math.atan2(aizCrossY, aizCrossX);
+            const aizMag = clamp(Math.hypot(aizCrossX, aizCrossY), 0.28, 1.28);
+
+            const tFrac = p / Math.max(1, perStream - 1);
+            const u = streamPhaseU + tFrac * Math.PI * 2 * 1.04 + aizCrossX * 0.075;
+            const phi = u * twistRate + phiBias + aizAng * 0.62;
+            const rTube = tubeGain * (0.46 + 0.56 * aizMag);
+            const radOff = Math.cos(phi) * rTube;
+            const zOff = Math.sin(phi) * rTube * 1.32;
+
+            const cosU = Math.cos(u), sinU = Math.sin(u);
+            const ringRad = majorR + radOff;
+            const px = ringRad * cosU;
+            const py = ringRad * sinU;
+            const pz = zOff;
+
             positions[idx * 3] = px;
             positions[idx * 3 + 1] = py;
             positions[idx * 3 + 2] = pz;
-            const [fx, fy, fz] = normalizeVec3(vx, vz, vy);
+
+            let fx, fy, fz;
+            if (prevStreamIdx >= 0 && !didReset) {
+                [fx, fy, fz] = normalizeVec3(px - prevPx, py - prevPy, pz - prevPz);
+            } else {
+                [fx, fy, fz] = normalizeVec3(-sinU, cosU, Math.cos(phi) * rTube * 0.6);
+            }
             flows[idx * 3] = fx;
             flows[idx * 3 + 1] = fy;
             flows[idx * 3 + 2] = fz;
-            phases[idx] = (s / streams + p / perStream) % 1;
+            phases[idx] = (s / streams + tFrac) % 1;
             bands[idx] = bandId;
 
             if (prevStreamIdx >= 0 && !didReset) {
                 const d = Math.hypot(px - prevPx, py - prevPy, pz - prevPz);
-                if (d < 0.25) skeletonPairs.push(prevStreamIdx, idx);
+                if (d < 0.22) skeletonPairs.push(prevStreamIdx, idx);
             }
             prevStreamIdx = idx;
             prevPx = px; prevPy = py; prevPz = pz;
@@ -1347,36 +1378,15 @@ function genAizawaFlux(count, rng) {
 }
 
 function normalizeAndBuildScatter(positions, flows, count, rng) {
-    let mx = 0, my = 0, mz = 0;
-    for (let i = 0; i < count; i++) {
-        mx += positions[i * 3]; my += positions[i * 3 + 1]; mz += positions[i * 3 + 2];
-    }
-    mx /= count; my /= count; mz /= count;
-
-    const radii = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-        const x = positions[i * 3] - mx;
-        const y = positions[i * 3 + 1] - my;
-        const z = positions[i * 3 + 2] - mz;
-        positions[i * 3] = x; positions[i * 3 + 1] = y; positions[i * 3 + 2] = z;
-        radii[i] = Math.hypot(x, y, z);
-    }
-
-    const sorted = Float32Array.from(radii).sort();
-    const refRadius = sorted[Math.floor(count * 0.94)] || 1.0;
-    const invScale = 1.02 / refRadius;
-
+    // Preserve exact R = 1.0 compass-ring alignment; only build outward scatter vectors
+    // used during Press-and-Hold micro-disintegration into the 3D Progress Chronicle.
     const scatter = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-        let x = positions[i * 3] * invScale;
-        let y = positions[i * 3 + 1] * invScale;
-        let z = positions[i * 3 + 2] * invScale;
-        const r = Math.hypot(x, y, z);
-        if (r < 0.28) {
-            const push = (0.28 + r * 0.45) / Math.max(r, 1e-4);
-            x *= push; y *= push; z *= push;
-        }
-        positions[i * 3] = x; positions[i * 3 + 1] = y; positions[i * 3 + 2] = z;
+        const x = positions[i * 3];
+        const y = positions[i * 3 + 1];
+        const z = positions[i * 3 + 2];
+        const rxy = Math.hypot(x, y) || 1.0;
+        const radX = x / rxy, radY = y / rxy;
 
         const th = rng() * Math.PI * 2;
         const ph = Math.acos(2 * rng() - 1);
@@ -1385,11 +1395,12 @@ function normalizeAndBuildScatter(positions, flows, count, rng) {
         const rz = Math.cos(ph);
 
         const fx = flows[i * 3], fy = flows[i * 3 + 1], fz = flows[i * 3 + 2];
-        const bx = fy * z - fz * y;
-        const by = fz * x - fx * z;
-        const bz = fx * y - fy * x;
-        const [sx, sy, sz] = normalizeVec3(rx * 0.72 + bx * 0.55, ry * 0.72 + by * 0.55, rz * 0.72 + bz * 0.55);
-        const mag = 0.25 + Math.pow(rng(), 1.6) * 1.15;
+        const [sx, sy, sz] = normalizeVec3(
+            radX * 0.65 + rx * 0.55 + fx * 0.25,
+            radY * 0.65 + ry * 0.55 + fy * 0.25,
+            z * 0.45 + rz * 0.55 + fz * 0.25
+        );
+        const mag = 0.28 + Math.pow(rng(), 1.5) * 1.12;
         scatter[i * 3] = sx * mag;
         scatter[i * 3 + 1] = sy * mag;
         scatter[i * 3 + 2] = sz * mag;
@@ -1488,16 +1499,17 @@ function buildNeighborGraph(positions, flows, count, rng) {
 
         const arcOffset = i * ARC_K;
         for (let k = 0; k < ARC_K; k++) {
-            let chosen = -1, fallbackBest = (i + 13 + k * 7) % count, fallbackScore = -1e9;
-            for (let probe = 0; probe < 10; probe++) {
+            let chosen = -1, fallbackBest = tightNeighbors[tightOffset], fallbackScore = -1e9;
+            for (let probe = 0; probe < 18; probe++) {
                 const j = Math.floor(rng() * count); if (j === i) continue;
                 const qx = positions[j * 3], qy = positions[j * 3 + 1], qz = positions[j * 3 + 2];
                 const d2 = (qx - px) ** 2 + (qy - py) ** 2 + (qz - pz) ** 2;
                 const mx = (px + qx) * 0.5, my = (py + qy) * 0.5, mz = (pz + qz) * 0.5;
                 const midR2 = mx * mx + my * my + mz * mz;
-                if (d2 >= 0.09 && d2 <= 0.45 && midR2 > 0.14) { chosen = j; break; }
-                const score = midR2 - Math.abs(d2 - 0.22);
-                if (score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
+                // Keep every synaptic arc tightly hugged along the compass ring (never cutting across the calm eye)
+                if (d2 >= 0.05 && d2 <= 0.30 && midR2 > 0.72) { chosen = j; break; }
+                const score = midR2 * 1.6 - Math.abs(d2 - 0.16);
+                if (midR2 > 0.65 && score > fallbackScore) { fallbackScore = score; fallbackBest = j; }
             }
             arcNeighbors[arcOffset + k] = chosen >= 0 ? chosen : fallbackBest;
         }
@@ -1561,8 +1573,9 @@ out float vShed;
 void main() {
     float ig = 0.04 + 0.96 * uIgnition;
     vec3 p = aPos * uScale * ig;
-    float breath = 1.0 + uBeatPulse * 0.038 + sin(uTime * 0.9 + aPhase * 6.283185) * 0.012;
-    p = p * breath + aFlow * (sin(uTime * 1.35 + aPhase * 18.8495) * 0.014 * ig);
+    // Poised static lock onto the compass frame: whisper-tight cardiac breath (~1%) without detaching
+    float breath = 1.0 + uBeatPulse * 0.010 + sin(uTime * 0.85 + aPhase * 6.283185) * 0.003;
+    p = p * breath + aFlow * (sin(uTime * 1.2 + aPhase * 18.8495) * 0.004 * ig);
     float shed = smoothstep(0.0, 0.72, uDisintegrate - fract(aPhase * 3.71) * 0.28);
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
     p += aScatter * (shed * 0.16 + uAperture * 0.44);
@@ -1570,7 +1583,7 @@ void main() {
     p += radDir * (uDisintegrate * 0.055 + uAperture * 1.18);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
-    p += radDir * (ring * 0.12);
+    p += radDir * (ring * 0.055);
     vec4 clip = uViewProj * vec4(p, 1.0);
     gl_Position = clip;
     vPhase = aPhase;
@@ -1650,15 +1663,15 @@ out float vAlong;
 out float vCoc;
 vec3 evalBeamPos(float t, vec3 p0, vec3 p1, float curve) {
     float ig = 0.04 + 0.96 * uIgnition;
-    float breath = 1.0 + uBeatPulse * 0.038;
+    float breath = 1.0 + uBeatPulse * 0.010;
     vec3 p = mix(p0, p1, t) * ig * breath;
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
-    float arc = sin(t * 3.14159265) * curve * ig;
-    float vib = (step(0.10, curve) + uDisintegrate * 0.65) * sin(t * 18.8495 + uTime * 22.0) * sin(t * 3.14159265) * (0.012 + uDisintegrate * 0.016);
+    float arc = sin(t * 3.14159265) * curve * 0.52 * ig;
+    float vib = (step(0.10, curve) + uDisintegrate * 0.65) * sin(t * 18.8495 + uTime * 22.0) * sin(t * 3.14159265) * (0.008 + uDisintegrate * 0.015);
     p += radDir * (arc + vib + uDisintegrate * 0.075 + uAperture * 1.12);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
-    p += radDir * (ring * 0.12);
+    p += radDir * (ring * 0.055);
     return p;
 }
 void main() {
@@ -1760,8 +1773,8 @@ out float vShed;
 void main() {
     float ig = 0.04 + 0.96 * uIgnition;
     vec3 p = aPos * ig;
-    float breath = 1.0 + uBeatPulse * 0.038 + sin(uTime * 0.9 + aPhase * 6.283185) * 0.012;
-    p = p * breath + aFlow * (sin(uTime * 1.35 + aPhase * 18.8495) * 0.014 * ig);
+    float breath = 1.0 + uBeatPulse * 0.010 + sin(uTime * 0.85 + aPhase * 6.283185) * 0.003;
+    p = p * breath + aFlow * (sin(uTime * 1.2 + aPhase * 18.8495) * 0.004 * ig);
     // Surgical micro-disintegration while holding: outer-phase grains shed slightly first
     float shed = smoothstep(0.0, 0.70, uDisintegrate - fract(aPhase * 3.71) * 0.30);
     vec3 radDir = normalize(p + vec3(1e-4, 2e-4, -1e-4));
@@ -1775,7 +1788,7 @@ void main() {
     p += radDir * (uDisintegrate * 0.06 + uAperture * 1.24);
     float rDist = length(p - uRippleOrigin);
     float ring = exp(-pow((rDist - uRippleRadius) / 0.24, 2.0)) * uRippleStrength;
-    p += radDir * (ring * 0.12);
+    p += radDir * (ring * 0.055);
     vec4 clip = uViewProj * vec4(p, 1.0);
     if (clip.w <= 0.08) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -1969,38 +1982,38 @@ void main() {
     float b = texture(uTrailTex, vUv - disp).b;
     vec3 hdr = vec3(r, g, b) + texture(uBloomTex, vUv).rgb * uBloomStrength;
 
-    // Anamorphic horizontal Xenon lens streak
-    float stepX = uStreakTexelX * 2.6;
+    // Refined horizontal Xenon lens streak
+    float stepX = uStreakTexelX * 2.4;
     vec3 streak = texture(uStreakTex, vUv).rgb * 0.28;
     streak += (texture(uStreakTex, vUv + vec2(stepX, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX, 0.0)).rgb) * 0.20;
     streak += (texture(uStreakTex, vUv + vec2(stepX * 2.0, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX * 2.0, 0.0)).rgb) * 0.11;
     streak += (texture(uStreakTex, vUv + vec2(stepX * 3.0, 0.0)).rgb + texture(uStreakTex, vUv - vec2(stepX * 3.0, 0.0)).rgb) * 0.05;
     vec3 streakTint = mix(mix(uColorEdge, uColorAccent, 0.5), vec3(0.36, 0.92, 0.84), uFreezeMix * 0.65);
-    hdr += streak * streakTint * (0.22 + uLuminescence * 0.15 + uBeatPulse * 0.10);
+    hdr += streak * streakTint * (0.14 + uLuminescence * 0.09 + uBeatPulse * 0.06);
 
-    // Subtle volumetric core aura & caustic mist inside torus cavity
+    // Whisper-quiet central heart-eye aura + ring-hugging braided neural bezel luminescence
     vec2 ac = vec2(centered.x * uAspect, centered.y);
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
-    float caustic = 0.78 + 0.22 * sin(ang * 3.0 + uTime * 0.7) * cos(rad * 12.0 - uTime * 1.1);
-    float auraStrength = exp(-rad * 4.8) * (0.052 + 0.058 * uLuminescence + 0.042 * uBeatPulse + 0.095 * uDisintegrate) * uIgnition * caustic * (1.0 - uAperture * 0.72);
-    vec3 baseAura = mix(mix(uColorEdge, uColorAccent, 0.45), uVibeColor, 0.28 * (1.0 - uMuteMix));
+    float caustic = 0.82 + 0.18 * sin(ang * 4.0 + uTime * 0.55) * cos(rad * 14.0 - uTime * 0.9);
+    float centerGlow = exp(-rad * 11.5) * (0.022 + 0.024 * uBeatPulse + 0.065 * uDisintegrate) * uIgnition * (1.0 - uAperture * 0.85);
+    vec3 baseAura = mix(mix(uColorEdge, uColorAccent, 0.45), uVibeColor, 0.42 * (1.0 - uMuteMix));
     vec3 auraCol = mix(baseAura, vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
-    hdr += auraCol * auraStrength;
+    hdr += auraCol * centerGlow;
 
-    // Unified Celestial Compass Optical Rim & Heart-Chamber Glow (sub-pixel locked to SVG bezel)
+    // Unified Curled Compass-Brain Rim Luminescence (sub-pixel locked to r=196 bezel & r=166 inner lip)
     float compassVis = uIgnition * (1.0 - uAperture) * (1.0 - uDisintegrate * 0.65);
     if (uCompassOuterR > 0.05 && compassVis > 0.01) {
-        float chamberR = uCompassOuterR * (146.0 / 204.0);
-        float dChamber = abs(rad - chamberR);
-        float dOuter = abs(rad - uCompassOuterR);
-        float chamberHalo = exp(-dChamber * dChamber * 11500.0) * (0.075 + 0.055 * uBeatPulse) * (1.0 - uMuteMix * 0.65);
-        float outerGlow = exp(-dOuter * dOuter * 5200.0) * (0.045 + 0.025 * uBeatPulse) * (1.0 - uMuteMix * 0.72);
-        // Subtle 4-fold cardinal lens bloom kissing the N/E/S/W compass axes
+        float innerLipR = uCompassOuterR * (166.0 / 196.0);
+        float dBezel = abs(rad - uCompassOuterR);
+        float dInner = abs(rad - innerLipR);
+        float bezelBloom = exp(-dBezel * dBezel * 2600.0) * (0.065 + 0.052 * uLuminescence + 0.048 * uBeatPulse) * caustic * (1.0 - uMuteMix * 0.68);
+        float bezelCore = exp(-dBezel * dBezel * 16500.0) * (0.055 + 0.042 * uBeatPulse) * (1.0 - uMuteMix * 0.72);
+        float innerHalo = exp(-dInner * dInner * 13000.0) * (0.036 + 0.024 * uBeatPulse) * (1.0 - uMuteMix * 0.68);
         float cardinalWave = pow(max(0.0, cos(ang * 2.0)), 6.0);
-        float cardinalHalo = exp(-dOuter * dOuter * 3200.0) * cardinalWave * 0.055 * (1.0 - uMuteMix * 0.75);
-        vec3 rimCol = mix(uColorAccent, uVibeColor, 0.62);
-        hdr += rimCol * (chamberHalo + outerGlow + cardinalHalo) * compassVis;
+        float cardinalHalo = exp(-dBezel * dBezel * 3600.0) * cardinalWave * 0.052 * (1.0 - uMuteMix * 0.75);
+        vec3 rimCol = mix(uColorAccent, uVibeColor, 0.58);
+        hdr += rimCol * (bezelBloom + bezelCore + innerHalo + cardinalHalo) * compassVis;
     }
 
     // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
@@ -2218,7 +2231,7 @@ class KLSRWebGL2Renderer {
         gl.bindVertexArray(this.skeletonVao);
         this.skeletonPosVbo = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, this.skeletonPosVbo);
-        gl.bufferData(gl.ARRAY_BUFFER, this.nodeCount * 3 * 4, gl.STATIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, this.nodeCount * 3 * 4, gl.DYNAMIC_DRAW);
         gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.nodeFlowVbo);
         gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
@@ -2459,7 +2472,7 @@ class KLSRWebGL2Renderer {
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, streakMip.tex); gl.uniform1i(this.compU.uStreakTex, 2);
         gl.uniform1f(this.compU.uStreakTexelX, 1.0 / Math.max(1, streakMip.width));
         gl.uniform1f(this.compU.uAspect, this.width / Math.max(1, this.height));
-        gl.uniform1f(this.compU.uBloomStrength, 0.22 + luminescence * 0.22);
+        gl.uniform1f(this.compU.uBloomStrength, 0.17 + luminescence * 0.16);
         gl.uniform1f(this.compU.uLuminescence, luminescence);
         gl.uniform1f(this.compU.uTime, time);
         gl.uniform1f(this.compU.uBeatPulse, beatPulse);
@@ -2674,15 +2687,15 @@ function _createVoidEngine(canvas) {
         const frag = document.createDocumentFragment();
         const cx = 240, cy = 240;
 
-        // 144 fine 2.5-degree horological graduations around the outer chapter ring (r = 204)
+        // 144 fine 2.5-degree horological graduations straddling the main bezel ring (r = 196)
         for (let i = 0; i < 144; i++) {
             const deg = i * 2.5;
             if (Math.abs(deg % 90) < 0.01) continue; // cardinal spearheads occupy 0/90/180/270
             const isMajor = Math.abs(deg % 30) < 0.01;
             const isMid = !isMajor && Math.abs(deg % 10) < 0.01;
             const rad = ((deg - 90) * Math.PI) / 180;
-            const rOut = 203.5;
-            const rIn = isMajor ? 190.5 : isMid ? 195.5 : 199.5;
+            const rOut = 205.5;
+            const rIn = isMajor ? 191.5 : isMid ? 196.0 : 200.5;
             const line = document.createElementNS(svgNS, 'line');
             line.setAttribute('x1', (cx + Math.cos(rad) * rIn).toFixed(2));
             line.setAttribute('y1', (cy + Math.sin(rad) * rIn).toFixed(2));
@@ -2692,12 +2705,12 @@ function _createVoidEngine(canvas) {
             frag.appendChild(line);
         }
 
-        // Subtle tangential azimuth degree markings (030, 060, 120, 150, 210, 240, 300, 330)
+        // Crisp tangential azimuth degree markings tucked cleanly inside the calm inner eye (r = 151)
         for (let deg = 30; deg < 360; deg += 30) {
             if (deg % 90 === 0) continue;
             const rad = ((deg - 90) * Math.PI) / 180;
-            const tx = cx + Math.cos(rad) * 181;
-            const ty = cy + Math.sin(rad) * 181;
+            const tx = cx + Math.cos(rad) * 151;
+            const ty = cy + Math.sin(rad) * 151;
             const txt = document.createElementNS(svgNS, 'text');
             txt.setAttribute('x', tx.toFixed(2));
             txt.setAttribute('y', ty.toFixed(2));
@@ -2707,12 +2720,12 @@ function _createVoidEngine(canvas) {
             frag.appendChild(txt);
         }
 
-        // 4 subtle intercardinal compass darts (45° / 135° / 225° / 315°) pointing gently inward
+        // 4 subtle intercardinal compass darts (45° / 135° / 225° / 315°) tucked at the inner track
         for (let deg = 45; deg < 360; deg += 90) {
             const g = document.createElementNS(svgNS, 'g');
             g.setAttribute('transform', `rotate(${deg} ${cx} ${cy})`);
             const dart = document.createElementNS(svgNS, 'polygon');
-            dart.setAttribute('points', `${cx},68 ${cx - 2.6},78 ${cx},86 ${cx + 2.6},78`);
+            dart.setAttribute('points', `${cx},76 ${cx - 2.4},85 ${cx},92 ${cx + 2.4},85`);
             dart.setAttribute('class', 'hb-dial-intercard');
             g.appendChild(dart);
             frag.appendChild(g);
@@ -2727,30 +2740,30 @@ function _createVoidEngine(canvas) {
             g.setAttribute('data-vibe', vId);
             g.setAttribute('transform', `rotate(${deg} ${cx} ${cy})`);
 
-            // Left lit half + right shaded half of a classic Swiss compass diamond spearhead (r = 197 -> r = 152)
+            // Left lit half + right shaded half of a classic Swiss compass diamond spearhead (r = 191 -> r = 148)
             const leftHalf = document.createElementNS(svgNS, 'polygon');
-            leftHalf.setAttribute('points', `${cx},43 ${cx - 5.2},63 ${cx},88`);
+            leftHalf.setAttribute('points', `${cx},49 ${cx - 5.0},67 ${cx},92`);
             leftHalf.setAttribute('class', 'hb-dial-spear-lit');
             g.appendChild(leftHalf);
 
             const rightHalf = document.createElementNS(svgNS, 'polygon');
-            rightHalf.setAttribute('points', `${cx},43 ${cx + 5.2},63 ${cx},88`);
+            rightHalf.setAttribute('points', `${cx},49 ${cx + 5.0},67 ${cx},92`);
             rightHalf.setAttribute('class', 'hb-dial-spear-shade');
             g.appendChild(rightHalf);
 
-            // Precision jewel detent pip sitting right on the outer bezel (r = 204 -> y = 36)
+            // Precision jewel detent pip sitting right on the main bezel ring (r = 196 -> y = 44)
             const dot = document.createElementNS(svgNS, 'circle');
             dot.setAttribute('cx', String(cx));
-            dot.setAttribute('cy', '36');
+            dot.setAttribute('cy', '44');
             dot.setAttribute('r', '2.5');
             dot.setAttribute('data-vibe', vId);
             dot.setAttribute('class', 'hb-dial-cardinal');
             g.appendChild(dot);
 
-            // Engraved cardinal letter (N / W / S / E) subtly inside the chapter track
+            // Engraved cardinal letter (N / W / S / E) cleanly inside the calm eye (r = 138 -> y = 102)
             const lbl = document.createElementNS(svgNS, 'text');
             lbl.setAttribute('x', String(cx));
-            lbl.setAttribute('y', '97.5');
+            lbl.setAttribute('y', '102.5');
             lbl.setAttribute('class', 'hb-dial-card-lbl');
             lbl.textContent = VIBE_CARDINAL[k] || '';
             g.appendChild(lbl);
@@ -2915,13 +2928,23 @@ function _createVoidEngine(canvas) {
     function updatePositions(spread) {
         if (Math.abs(spread - lastSpread) < 0.0008) return;
         lastSpread = spread;
-        const base = manifold.basePositions, scatter = manifold.scatterDirs;
-        const scale = 0.86 + spread * 0.42;
-        const disp = spread * 0.30;
-        for (let i = 0; i < POINT_COUNT * 3; i++) {
-            activePositions[i] = base[i] * scale + scatter[i] * disp;
+        const base = manifold.basePositions;
+        // Keep the braided Aizawa neural manifold permanently anchored onto R = 1.0 (compass frame);
+        // clinical spread modulates the richness of the helical curls hugging the bezel.
+        const curlGain = 0.68 + spread * 0.72;
+        for (let i = 0; i < POINT_COUNT; i++) {
+            const o = i * 3;
+            const bx = base[o], by = base[o + 1], bz = base[o + 2];
+            const ringR = Math.hypot(bx, by) || 1.0;
+            const cx = bx / ringR, cy = by / ringR;
+            activePositions[o] = cx + (bx - cx) * curlGain;
+            activePositions[o + 1] = cy + (by - cy) * curlGain;
+            activePositions[o + 2] = bz * curlGain;
         }
         renderer.uploadNodePositions(activePositions);
+        if (typeof renderer.uploadSkeletonPositions === 'function') {
+            renderer.uploadSkeletonPositions(activePositions);
+        }
     }
 
     function pickNextNode(currIdx, prevIdx, spread) {
@@ -2961,22 +2984,16 @@ function _createVoidEngine(canvas) {
     renderer.uploadSkeleton(manifold.skeletonIndices);
     renderer.uploadSkeletonPositions(manifold.basePositions);
 
-    // Orbit, zoom, inertia, tap-shockwave & press-and-hold micro-disintegration controls
+    // Static locked Compass-Brain interaction: Tap = Audio ON/OFF · Drag = 1:1 In-Plane Dial Rotation · Hold = 3D Chronicle
     if (typeof canvas.addEventListener === 'function') {
         const activePointers = new Map();
-        let lastPinch = 0;
         let lastMoveTime = 0;
         let downPointer = null;
-        const pinchDist = () => {
-            const pts = Array.from(activePointers.values());
-            return pts.length < 2 ? 0 : Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        };
         canvas.addEventListener('pointerdown', (e) => {
             if (e.pointerType === 'mouse' && e.button !== 0) return;
             activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             cam.dragging = activePointers.size === 1;
             cam.lastX = e.clientX; cam.lastY = e.clientY;
-            cam.velYaw = 0; cam.velPitch = 0;
             lastMoveTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (activePointers.size === 1) {
                 downPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, t: lastMoveTime };
@@ -2994,51 +3011,42 @@ function _createVoidEngine(canvas) {
                 downPointer = null;
                 _cancelHold();
             }
-            if (activePointers.size === 2) lastPinch = pinchDist();
             try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         });
         canvas.addEventListener('pointermove', (e) => {
-            if (e.pointerType === 'mouse') {
-                cam.mouseX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-                cam.mouseY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-            }
             if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            if (activePointers.size === 2) {
-                const dist = pinchDist();
-                if (lastPinch > 0) cam.targetDist = clamp(cam.targetDist + (lastPinch - dist) * 0.0085, 2.4, 7.6);
-                lastPinch = dist;
+            if (activePointers.size >= 2) {
                 downPointer = null;
                 _cancelHold();
-            } else if (cam.dragging && activePointers.size === 1) {
+                return;
+            }
+            if (cam.dragging && activePointers.size === 1) {
                 if (hold.active && hold.pointerId === e.pointerId) {
                     const moveFromOrigin = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
                     if (moveFromOrigin > HOLD_MOVE_CANCEL_PX) {
                         _cancelHold();
                     } else if (hold.progress > 0.01) {
-                        // Lock camera gently steady while deliberately holding & micro-disintegrating
                         cam.lastX = e.clientX; cam.lastY = e.clientY;
                         return;
                     }
                 }
-                const nowT = typeof performance !== 'undefined' ? performance.now() : Date.now();
-                const dtDrag = clamp((nowT - lastMoveTime) * 0.001, 0.004, 0.05);
-                lastMoveTime = nowT;
                 const dx = e.clientX - cam.lastX, dy = e.clientY - cam.lastY;
                 cam.lastX = e.clientX; cam.lastY = e.clientY;
-                const dYaw = -dx * 0.0055;
-                const dPitch = dy * 0.0055;
-                cam.targetYaw += dYaw;
-                cam.targetPitch = clamp(cam.targetPitch + dPitch, -1.35, 1.35);
-                cam.velYaw = lerp(cam.velYaw, clamp(dYaw / dtDrag, -6.0, 6.0), 0.55);
-                cam.velPitch = lerp(cam.velPitch, clamp(dPitch / dtDrag, -4.0, 4.0), 0.55);
 
-                // Rotary Optical Dial coupling: 1:1 rotation, micro-detent ticks & magnetic 90° Vibe snap
-                if (downPointer && Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y) > 8 && Math.abs(dx) > 0.01) {
+                // Locked in-plane rotary coupling: compass bezel & curled neural brain rotate 1:1 together
+                const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth || 800, height: window.innerHeight || 600 };
+                const relX = e.clientX - (rect.left + rect.width * 0.5);
+                let turnDeltaPx = dx;
+                if (Math.abs(dy) > Math.abs(dx) && Math.abs(relX) > 65) {
+                    turnDeltaPx = relX > 0 ? dy : -dy;
+                }
+
+                if (downPointer && Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y) > 8 && Math.abs(turnDeltaPx) > 0.01) {
                     if (!dial.turning) {
                         dial.turning = true;
                         _syncDialUI();
                     }
-                    dial.angle += dx * DIAL_DEG_PER_PX;
+                    dial.angle += turnDeltaPx * DIAL_DEG_PER_PX;
                     dial.targetAngle = dial.angle;
                     const tickBucket = Math.floor(dial.angle / DIAL_TICK_STEP_DEG);
                     if (tickBucket !== dial.lastTickBucket) {
@@ -3088,25 +3096,13 @@ function _createVoidEngine(canvas) {
                 const moveDist = Math.hypot(e.clientX - downPointer.x, e.clientY - downPointer.y);
                 if (moveDist < 12 && heldDuration < 340) {
                     const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth || 800, height: window.innerHeight || 600 };
-                    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-                    const ny = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-                    const aspect = Math.max(0.1, rect.width / Math.max(1, rect.height));
-                    const halfH = Math.tan((46 * Math.PI) / 360) * cam.dist;
-                    const vx = nx * halfH * aspect;
-                    const vy = ny * halfH;
-                    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-                    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
-                    const wx = cy * vx + sy * sp * vy;
-                    const wy = cp * vy;
-                    const wz = -sy * vx + cy * sp * vy;
-                    const wLen = Math.hypot(wx, wy, wz);
-                    const clampS = wLen > 0.85 ? (0.85 / wLen) : 1.0;
-
-                    // Tap inside the central optical dial radius toggles Audio ON <-> OFF
                     const cxPx = rect.left + rect.width * 0.5;
                     const cyPx = rect.top + rect.height * 0.5;
                     const distFromCenter = Math.hypot(e.clientX - cxPx, e.clientY - cyPx);
-                    const dialRadiusPx = Math.min(Math.min(rect.width, rect.height) * 0.37, 330) * 1.08;
+                    const dialSizePx = rect.width <= 600
+                        ? Math.min(rect.width * 0.76, 344)
+                        : Math.min(Math.min(rect.width, rect.height) * 0.54, 436);
+                    const dialRadiusPx = dialSizePx * 0.54;
 
                     if (distFromCenter <= dialRadiusPx && !_chronicleOpen && !_flatlineActive && !_vitalsOpen) {
                         const nowOn = Boolean(HeartbeatAudio && typeof HeartbeatAudio.toggle === 'function' ? HeartbeatAudio.toggle() : true);
@@ -3114,7 +3110,7 @@ function _createVoidEngine(canvas) {
                         if (nowOn) {
                             try { HeartbeatAudio.playAudioToggleCue(true); } catch (_) {}
                             try { if (window.FX?.haptic) window.FX.haptic([10]); } catch (_) {}
-                            triggerShockwave([wx * clampS, wy * clampS, wz * clampS], 1.12);
+                            triggerShockwave([0, 0, 0], 1.12);
                             _pulseBoost = Math.max(_pulseBoost, 0.58);
                             _showDialWhisper(`${vMeta.label} · AUDIO ON`);
                         } else {
@@ -3124,15 +3120,14 @@ function _createVoidEngine(canvas) {
                         }
                         _syncDialUI();
                     } else {
-                        triggerShockwave([wx * clampS, wy * clampS, wz * clampS], 1.0);
-                        _pulseBoost = Math.max(_pulseBoost, 0.35);
+                        triggerShockwave([0, 0, 0], 0.85);
+                        _pulseBoost = Math.max(_pulseBoost, 0.30);
                     }
                 }
             }
             downPointer = null;
             hold.committed = false;
             activePointers.delete(e.pointerId);
-            if (activePointers.size < 2) lastPinch = 0;
             if (activePointers.size === 1) {
                 const rem = Array.from(activePointers.values())[0];
                 cam.lastX = rem.x; cam.lastY = rem.y; cam.dragging = true;
@@ -3140,10 +3135,6 @@ function _createVoidEngine(canvas) {
         };
         canvas.addEventListener('pointerup', endDrag);
         canvas.addEventListener('pointercancel', endDrag);
-        canvas.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.0018, 2.4, 7.6);
-        }, { passive: false });
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('resize', () => renderer.resize());
@@ -3286,20 +3277,15 @@ function _createVoidEngine(canvas) {
 
         updatePositions(vp.spread);
 
-        const orbitMult = lerp(1.0, 0.32, freezeMix);
-        if (!cam.dragging) {
-            // Serene, statuesque drift so the compass-heart feels composed even while static
-            cam.targetYaw += (cam.velYaw + (0.032 + vp.speed * 0.016) * orbitMult) * dt;
-            cam.targetPitch = clamp(cam.targetPitch + cam.velPitch * dt, -1.35, 1.35);
-            const damp = Math.exp(-dt * 3.2);
-            cam.velYaw *= damp;
-            cam.velPitch *= damp;
-            if (Math.abs(cam.velYaw) < 0.001) cam.velYaw = 0;
-            if (Math.abs(cam.velPitch) < 0.001) cam.velPitch = 0;
-        }
-        cam.yaw += (cam.targetYaw + cam.mouseX * 0.038 - cam.yaw) * Math.min(1, dt * 6.5);
-        cam.pitch += (cam.targetPitch - cam.mouseY * 0.032 - cam.pitch) * Math.min(1, dt * 6.5);
-        cam.dist += (cam.targetDist - cam.dist) * Math.min(1, dt * 7.5);
+        // Compute exact pixel-locked camera distance so world radius R = 1.0 hugs the r = 194 SVG compass frame
+        const viewW = (typeof window !== 'undefined' && window.innerWidth) || 800;
+        const viewH = Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600);
+        const dialSizePx = viewW <= 600
+            ? Math.min(viewW * 0.76, 344)
+            : Math.min(Math.min(viewW, viewH) * 0.54, 436);
+        const dialRingPx = dialSizePx * (194 / 480);
+        const tanHalfFov = Math.tan((46 * Math.PI) / 360);
+        cam.dist = viewH / Math.max(1, 2.0 * tanHalfFov * dialRingPx);
 
         const activeVibeKey = (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function' ? HeartbeatAudio.getVibe() : 'aperture') || 'aperture';
         const targetVibeRgb = VIBE_RGB[activeVibeKey] || VIBE_RGB.aperture;
@@ -3308,10 +3294,12 @@ function _createVoidEngine(canvas) {
         vibeColorCur[1] = lerp(vibeColorCur[1], targetVibeRgb[1], vibeBlend);
         vibeColorCur[2] = lerp(vibeColorCur[2], targetVibeRgb[2], vibeBlend);
 
-        const cp = Math.cos(cam.pitch);
-        const eye = [cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch), cam.dist * cp * Math.cos(cam.yaw)];
-        const aspect = Math.max(0.1, ((typeof window !== 'undefined' && window.innerWidth) || 800) / Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600));
-        const viewProj = mat4Mul(mat4Perspective((46 * Math.PI) / 180, aspect, 0.08, 40.0), mat4LookAt(eye, [0, 0, 0], [0, 1, 0]));
+        // Strictly static head-on camera locked to the compass plane; rotates 1:1 in-plane ONLY with dial.angle
+        const rollRad = (dial.angle * Math.PI) / 180;
+        const eye = [0, 0, cam.dist];
+        const upVec = [-Math.sin(rollRad), Math.cos(rollRad), 0];
+        const aspect = Math.max(0.1, viewW / viewH);
+        const viewProj = mat4Mul(mat4Perspective((46 * Math.PI) / 180, aspect, 0.08, 40.0), mat4LookAt(eye, [0, 0, 0], upVec));
 
         const segDecaySnap = Math.exp(-dt * (18.0 - vp.klsrPersistence * 13.5));
         const segDecayHold = Math.exp(-dt * (28.0 - vp.klsrPersistence * 16.0));
@@ -3413,8 +3401,8 @@ function _createVoidEngine(canvas) {
 
         const dormantAlpha = 0.018 + Math.min(0.025, vp.spread * 0.02);
         const effectiveFboPersistence = 0.18 + Math.pow(vp.klsrPersistence, 2.2) * 0.56;
-        const skeletonAlpha = clamp((0.08 + vp.klsrLuminescence * 0.065) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.16), 0.05, 0.20);
-        const skeletonScale = 0.86 + vp.spread * 0.42;
+        const skeletonAlpha = clamp((0.10 + vp.klsrLuminescence * 0.075) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.18), 0.06, 0.24);
+        const skeletonScale = 1.0;
         const renderLum = vp.klsrLuminescence * (1 - muteMix * 0.18);
         const renderSpec = freezeMix > 0.005 ? {
             core: lerpVec3(vp.spec.core, [0.94, 1.0, 0.99], freezeMix * 0.7),
@@ -3422,12 +3410,7 @@ function _createVoidEngine(canvas) {
             accent: lerpVec3(vp.spec.accent, [0.48, 0.84, 1.0], freezeMix * 0.75),
         } : vp.spec;
 
-        const viewW = (typeof window !== 'undefined' && window.innerWidth) || 800;
-        const viewH = Math.max(1, (typeof window !== 'undefined' && window.innerHeight) || 600);
-        const dialSizePx = viewW <= 600
-            ? Math.min(viewW * 0.84, 390)
-            : Math.min(Math.min(viewW, viewH) * 0.72, 616);
-        const compassOuterR = (dialSizePx * (204 / 480)) / viewH;
+        const compassOuterR = (dialSizePx * (196 / 480)) / viewH;
 
         renderer.render({
             viewProj,

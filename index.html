@@ -426,24 +426,31 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         </div>
                         <svg class="hb-dial-svg" viewBox="0 0 480 480" focusable="false">
                             <defs>
-                                <radialGradient id="hb-dial-vignette" cx="50%" cy="50%" r="50%">
-                                    <stop offset="56%" stop-color="#010103" stop-opacity="0"/>
-                                    <stop offset="80%" stop-color="#02050c" stop-opacity="0.34"/>
-                                    <stop offset="100%" stop-color="#010103" stop-opacity="0"/>
+                                <radialGradient id="hb-dial-lens" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#010205" stop-opacity="0.18"/>
+                                    <stop offset="76%" stop-color="#02050c" stop-opacity="0.34"/>
+                                    <stop offset="100%" stop-color="#010205" stop-opacity="0"/>
                                 </radialGradient>
                             </defs>
-                            <circle cx="240" cy="240" r="222" fill="url(#hb-dial-vignette)"></circle>
+                            <!-- Quiet dark obsidian optical glass inside the inner eye -->
+                            <circle cx="240" cy="240" r="164" fill="url(#hb-dial-lens)"></circle>
                             <!-- Static Horological Frame & Sighting Verniers -->
                             <g class="hb-dial-frame">
                                 <circle class="hb-dial-outer-halo" cx="240" cy="240" r="218"></circle>
-                                <circle class="hb-dial-outer" cx="240" cy="240" r="204"></circle>
-                                <circle class="hb-dial-track" cx="240" cy="240" r="172"></circle>
-                                <circle class="hb-dial-chamber" cx="240" cy="240" r="146"></circle>
-                                <!-- Peripheral N/E/S/W axis hairlines (stop cleanly outside the heart chamber) -->
-                                <line class="hb-dial-axis" x1="240" y1="14" x2="240" y2="34"></line>
-                                <line class="hb-dial-axis" x1="240" y1="446" x2="240" y2="466"></line>
-                                <line class="hb-dial-axis" x1="14" y1="240" x2="34" y2="240"></line>
-                                <line class="hb-dial-axis" x1="446" y1="240" x2="466" y2="240"></line>
+                                <circle class="hb-dial-outer" cx="240" cy="240" r="196"></circle>
+                                <circle class="hb-dial-track" cx="240" cy="240" r="166"></circle>
+                                <!-- Quiet central optical reticle inside the calm eye -->
+                                <circle class="hb-dial-eye-ring" cx="240" cy="240" r="15"></circle>
+                                <circle class="hb-dial-eye-dot" cx="240" cy="240" r="1.7"></circle>
+                                <line class="hb-dial-eye-cross" x1="240" y1="215" x2="240" y2="222"></line>
+                                <line class="hb-dial-eye-cross" x1="240" y1="258" x2="240" y2="265"></line>
+                                <line class="hb-dial-eye-cross" x1="215" y1="240" x2="222" y2="240"></line>
+                                <line class="hb-dial-eye-cross" x1="258" y1="240" x2="265" y2="240"></line>
+                                <!-- Peripheral N/E/S/W axis hairlines -->
+                                <line class="hb-dial-axis" x1="240" y1="14" x2="240" y2="30"></line>
+                                <line class="hb-dial-axis" x1="240" y1="450" x2="240" y2="466"></line>
+                                <line class="hb-dial-axis" x1="14" y1="240" x2="30" y2="240"></line>
+                                <line class="hb-dial-axis" x1="450" y1="240" x2="466" y2="240"></line>
                                 <!-- 4 Subtle Intercardinal Outer Sighting Arcs -->
                                 <path class="hb-dial-sight" d="M 388 86 A 218 218 0 0 1 398 96"></path>
                                 <path class="hb-dial-sight" d="M 398 384 A 218 218 0 0 1 388 394"></path>
@@ -455,8 +462,8 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                             <!-- Fixed 12 o'clock Precision Fiducial Crown -->
                             <g class="hb-dial-needle" id="hb-dial-needle">
                                 <path class="hb-dial-crown-bracket" d="M 225 22 L 231 22 M 249 22 L 255 22"></path>
-                                <polygon class="hb-dial-crown-tip" points="240,34 234.5,20 245.5,20"></polygon>
-                                <line class="hb-dial-crown-pin" x1="240" y1="34" x2="240" y2="44"></line>
+                                <polygon class="hb-dial-crown-tip" points="240,38 234.5,24 245.5,24"></polygon>
+                                <line class="hb-dial-crown-pin" x1="240" y1="38" x2="240" y2="48"></line>
                             </g>
                         </svg>
                         <div class="hb-dial-foot">

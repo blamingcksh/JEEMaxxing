@@ -323,7 +323,11 @@
 //        direction compass rose (dual-faceted N/W/S/E Vibe spearheads, engraved
 //        azimuth graduations, WebGL2 sub-pixel optical rim glow, poised static
 //        framing, and live 000-deg compass heading).
-const VERSION = 'jeemax-v147';
+// v148 - STATIC CURLED COMPASS-BRAIN CHRONOMETER:
+//        Compact the compass frame to a balanced footprint and curl the chaotic
+//        Aizawa neural filaments toroidally onto the compass bezel itself with
+//        a strictly static head-on camera and 1:1 in-plane Vibe dial rotation.
+const VERSION = 'jeemax-v148';
 
 const SHELL = [
   './',
