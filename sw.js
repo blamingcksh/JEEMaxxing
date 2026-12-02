@@ -343,7 +343,10 @@
 //        On long-press into the 3D Progress Chronicle, dive forward through the
 //        portal shell so all 3,600 living Heartbeat sparkles and subtle ambient
 //        synapses spread evenly across the entire 3D background with zero ring edge.
-const VERSION = 'jeemax-v152';
+// v153 - CALM UNSYNCED INTERIOR BACKDROP WITH FAINT ELECTROSTATIC CRACKLES:
+//        Decouple the inside-Chronicle sparkle cosmos from the heartbeat pulse
+//        and add faint asynchronous localized static micro-arcs here and there.
+const VERSION = 'jeemax-v153';
 
 const SHELL = [
   './',

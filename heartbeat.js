@@ -1944,8 +1944,7 @@ void main() {
             h.y * zFromCam * 0.50 + cos(uTime * 0.16 + aPhase * 23.0) * 0.14,
             iz + sin(uTime * 0.22 + aPhase * 13.0) * 0.20
         );
-        insidePos *= (1.0 + uBeatPulse * 0.022);
-        // Brief outward rush past the viewer during early dive before settling into the cosmic interior
+        // Brief outward rush past the viewer during early dive before settling into the calm cosmic interior
         vec3 rush = radDir * sin(dive * 3.14159265) * 0.65;
         p = mix(p, insidePos, dive) + rush;
     }
@@ -1961,9 +1960,9 @@ void main() {
     gl_Position = clip;
     float coc = clamp(abs(clip.w - uCamDist) / mix(1.45, 3.4, dive), 0.0, 1.0);
     float distScale = clamp(mix(2.8, 3.6, dive) / clip.w, 0.35, 2.6);
-    float insideSize = (1.4 + pow(fract(aPhase * 17.31), 2.0) * 4.6) * (1.0 + uBeatPulse * 0.24);
+    float insideSize = 1.4 + pow(fract(aPhase * 17.31), 2.0) * 4.4;
     float baseSize = mix(1.8 + uDormantAlpha * 10.0 + shed * 2.2, insideSize, dive);
-    float flashSize = aFlash * (9.5 + uLuminescence * 4.5) * (1.0 - dive * 0.72);
+    float flashSize = aFlash * (9.5 + uLuminescence * 4.5) * (1.0 - dive);
     gl_PointSize = (baseSize + flashSize + coc * mix(3.0, 2.6, dive) + ring * 5.5) * distScale * uDpr;
     vFlash = aFlash;
     vPhase = aPhase;
@@ -2022,13 +2021,12 @@ void main() {
     vec3 outsideCol = baseCol * dormant +
         (coreSpark * (spikeCore * 1.55 + crossGlint * 0.65) + baseCol * spikeHalo * 0.95) * flashStrength;
 
-    // Inside-the-Heartbeat ambient cosmic sparkles filling the entire backdrop evenly in 3D depth
-    float twinkleFreq = 0.85 + fract(vPhase * 9.13) * 1.85;
-    float twinkle = 0.26 + 0.74 * pow(0.5 + 0.5 * sin(uTime * twinkleFreq + vPhase * 53.0), 2.1);
+    // Calm independent cosmic sparkles inside (decoupled from heartbeat pulse)
+    float twinkleFreq = 0.65 + fract(vPhase * 9.13) * 1.45;
+    float twinkle = 0.30 + 0.70 * pow(0.5 + 0.5 * sin(uTime * twinkleFreq + vPhase * 53.0), 2.2);
     float starTier = step(0.82, fract(vPhase * 19.7));
-    float heartBreath = 0.78 + 0.42 * uBeatPulse;
-    float insideEnergy = twinkle * heartBreath * (0.34 + 0.26 * uLuminescence + starTier * 0.48 + vFlash * 0.55) * balGain;
-    vec3 insideCol = (coreSpark * (spikeCore * 0.95 + crossGlint * (0.32 + starTier * 0.55)) + baseCol * spikeHalo * 0.42) * insideEnergy;
+    float insideEnergy = twinkle * (0.34 + 0.22 * uLuminescence + starTier * 0.46) * balGain;
+    vec3 insideCol = (coreSpark * (spikeCore * 0.92 + crossGlint * (0.30 + starTier * 0.52)) + baseCol * spikeHalo * 0.40) * insideEnergy;
 
     vec3 col = mix(outsideCol, insideCol, uAperture);
     fragColor = vec4(col * depthAtten, 1.0);
@@ -2147,6 +2145,31 @@ float hash12(vec2 p) {
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
 }
+// Faint asynchronous localized electrostatic crackle & micro-static filaments scattered across the interior
+float staticCrackPatch(vec2 p, float scale, float t) {
+    vec2 g = p * scale;
+    vec2 cell = floor(g);
+    vec2 local = fract(g) - 0.5;
+    float h0 = hash12(cell * 17.3 + 3.1);
+    float rate = 1.5 + h0 * 2.3;
+    float slot = floor(t * rate + h0 * 37.0);
+    float f = fract(t * rate + h0 * 37.0);
+    float fire = step(0.88, hash12(cell * 31.7 + slot * 19.3));
+    if (fire < 0.5) return 0.0;
+    float env = pow(sin(f * 3.14159265), 2.5);
+    float h1 = hash12(cell * 43.1 + slot * 7.9);
+    float h2 = hash12(cell * 59.7 + slot * 13.1);
+    vec2 q = local - (vec2(h1, h2) - 0.5) * 0.42;
+    float a = h1 * 6.283185;
+    float ca = cos(a), sa = sin(a);
+    q = vec2(ca * q.x - sa * q.y, sa * q.x + ca * q.y);
+    float jag = sin(q.x * 46.0 + slot * 11.0) * 0.015 + sin(q.x * 112.0 - t * 38.0) * 0.006;
+    float segLen = smoothstep(0.24, 0.02, abs(q.x));
+    float arcLine = exp(-abs(q.y - jag) * 140.0) * segLen;
+    float grainMask = exp(-dot(q, q) * 24.0);
+    float fineStatic = step(0.82, hash12(floor(gl_FragCoord.xy * 0.5) + slot * 13.7 + fract(t * 29.0) * 97.0)) * grainMask * 0.48;
+    return (arcLine * 0.88 + fineStatic) * env;
+}
 void main() {
     vec2 centered = vUv - 0.5;
     float r2 = dot(centered, centered);
@@ -2160,7 +2183,7 @@ void main() {
     vec2 ac = vec2(centered.x * uAspect, centered.y);
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
-    float centerGlow = exp(-rad * 14.0) * (0.014 + 0.016 * uBeatPulse + 0.055 * uDisintegrate) * uIgnition * (1.0 - uAperture * 0.85);
+    float centerGlow = exp(-rad * 14.0) * (0.014 + 0.016 * uBeatPulse + 0.055 * uDisintegrate) * uIgnition * (1.0 - uAperture);
     vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.45), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
     hdr += auraCol * centerGlow;
 
@@ -2179,11 +2202,14 @@ void main() {
         hdr += mix(uColorAccent, vec3(0.45, 0.94, 0.80), 0.55) * pactRing;
     }
 
-    // Seamless full-viewport volumetric Heartbeat interior glow (no circular boundary cutout)
+    // Calm full-viewport interior backdrop (unsynced from heartbeat) + faint scattered electrostatic crackles
     if (uAperture > 0.01) {
-        float nebulaWave = 0.72 + 0.28 * sin(ac.x * 2.1 + uTime * 0.24) * cos(ac.y * 2.4 - uTime * 0.19);
-        float interiorPulse = (0.013 + 0.011 * uBeatPulse + 0.006 * uLuminescence) * nebulaWave * uAperture;
-        hdr += auraCol * interiorPulse;
+        float nebulaWave = 0.74 + 0.26 * sin(ac.x * 2.1 + uTime * 0.18) * cos(ac.y * 2.4 - uTime * 0.15);
+        float interiorAmbient = (0.013 + 0.005 * uLuminescence) * nebulaWave * uAperture;
+        float crackA = staticCrackPatch(ac, 4.4, uTime);
+        float crackB = staticCrackPatch(ac + vec2(1.73, -2.19), 7.6, uTime * 1.13 + 9.4);
+        vec3 staticCol = mix(auraCol, vec3(0.84, 0.93, 1.0), 0.36);
+        hdr += auraCol * interiorAmbient + staticCol * (crackA * 0.17 + crackB * 0.12) * uAperture;
     }
 
     float vig = 1.0 - smoothstep(0.32, 1.15, r2 * mix(1.45, 0.85, uAperture));
