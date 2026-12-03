@@ -359,7 +359,12 @@
 //        Constellations, Orrery, and Ledger into the Home Void aesthetic with
 //        crisp luminous star-nodes, ultra-fine hairline orbits, slim floating
 //        top bar + inline subject switcher, and obstacle-aware unit headers.
-const VERSION = 'jeemax-v156';
+// v157 - PURE-BLACK NIGHT-SKY CHAPTER VIEW & BRIGHT ASTRONOMICAL STARS:
+//        Reserve WebGL 3D particles & forked static sparks exclusively for
+//        long-press 3D Chronicle; switch Chapter Selection to a pure #010103
+//        sky with sparse faint static star pinpoints, very occasional faint
+//        falling stars, and brighter sculptural multi-layered chapter stars.
+const VERSION = 'jeemax-v157';
 
 const SHELL = [
   './',

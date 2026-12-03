@@ -1258,8 +1258,19 @@ body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
                 opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+.hb-void #heartbeat-canvas {
+    transform: scale(1);
+    opacity: 1;
+    transition: transform 0.40s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 .hb-void.hb-portal-chapters #heartbeat-canvas {
+    transform: scale(2.85);
+    opacity: 0 !important;
     pointer-events: none !important;
+    transition: transform 0.44s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1) 0.05s;
 }
 
 .hb-void.hb-portal-chapters .hb-dial {
@@ -1301,6 +1312,7 @@ body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
     transform: translateX(-50%) translateY(6px) !important;
 }
 
+.hb-void.hb-portal-instant #heartbeat-canvas,
 .hb-void.hb-portal-instant .hb-dial,
 .hb-void.hb-portal-instant .hb-controls,
 .hb-void.hb-portal-instant .hb-dial-readout,
@@ -1308,12 +1320,21 @@ body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
     transition: none !important;
 }
 
-html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial {
-    transform: translate(-50%, -50%) scale(1) !important;
+html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial,
+html.fx-effects-off .hb-void.hb-portal-chapters #heartbeat-canvas {
+    transform: none !important;
     transition: opacity 0.18s ease !important;
 }
 
+html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial {
+    transform: translate(-50%, -50%) scale(1) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .hb-void.hb-portal-chapters #heartbeat-canvas {
+        transform: none !important;
+        transition: opacity 0.18s ease !important;
+    }
     .hb-void.hb-portal-chapters .hb-dial {
         transform: translate(-50%, -50%) scale(1) !important;
         transition: opacity 0.18s ease !important;

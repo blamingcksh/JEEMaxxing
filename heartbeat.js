@@ -254,6 +254,8 @@ let _vitalsOpen = false;
 let _navMenuOpen = false;
 let _chronicleOpen = false;
 let _chaptersPortalOpen = false;
+let _chaptersPortalSettled = false;
+let _chaptersPauseTimer = null;
 let _lastActivityAt = Date.now();
 let _freezeStartedAt = null;
 let _hbStorageDegraded = false;
@@ -3685,7 +3687,7 @@ function _createVoidEngine(canvas) {
     return {
         resize: () => renderer.resize(),
         setChronicleOpen: (open) => {
-            targetAperture = open ? 1.0 : (_chaptersPortalOpen ? 1.0 : 0.0);
+            targetAperture = open ? 1.0 : 0.0;
             if (!open) _cancelHold();
             else {
                 triggerShockwave([0, 0, 0], 1.25);
@@ -3693,17 +3695,18 @@ function _createVoidEngine(canvas) {
             }
         },
         setChaptersOpen: (open, { instant = false } = {}) => {
-            targetAperture = open ? 1.0 : (_chronicleOpen ? 1.0 : 0.0);
-            targetChaptersDim = open ? 1.0 : 0.0;
-            if (instant) {
-                apertureMix = targetAperture;
-                chaptersDimMix = targetChaptersDim;
+            // Reserve uAperture interior particles & forked static sparks strictly for long-press 3D Chronicle.
+            targetAperture = _chronicleOpen ? 1.0 : 0.0;
+            targetChaptersDim = 0.0;
+            if (instant && !_chronicleOpen) {
+                apertureMix = 0.0;
+                chaptersDimMix = 0.0;
             }
             if (open) {
                 _cancelHold();
                 if (!instant) {
-                    triggerShockwave([0, 0, 0], 0.95);
-                    _pulseBoost = Math.max(_pulseBoost, 0.48);
+                    triggerShockwave([0, 0, 0], 0.9);
+                    _pulseBoost = Math.max(_pulseBoost, 0.42);
                 }
             }
         },
@@ -4257,7 +4260,9 @@ export function enterChaptersPortal({ instant = false } = {}) {
     closeVitals();
     closeNavMenu();
     if (_chronicleOpen) closeChronicle({ silent: true });
+    if (_chaptersPauseTimer) { clearTimeout(_chaptersPauseTimer); _chaptersPauseTimer = null; }
     _chaptersPortalOpen = true;
+    _chaptersPortalSettled = Boolean(instant);
     if (typeof document !== 'undefined') {
         const voidEl = document.getElementById('heartbeat-void');
         if (voidEl && voidEl.classList) {
@@ -4278,10 +4283,21 @@ export function enterChaptersPortal({ instant = false } = {}) {
         _voidEngine.setChaptersOpen(true, { instant });
     }
     syncVoidState();
+    if (!instant && typeof setTimeout === 'function') {
+        _chaptersPauseTimer = setTimeout(() => {
+            _chaptersPauseTimer = null;
+            if (_chaptersPortalOpen) {
+                _chaptersPortalSettled = true;
+                syncVoidState();
+            }
+        }, 460);
+    }
 }
 
 export function exitChaptersPortal({ instant = false } = {}) {
+    if (_chaptersPauseTimer) { clearTimeout(_chaptersPauseTimer); _chaptersPauseTimer = null; }
     _chaptersPortalOpen = false;
+    _chaptersPortalSettled = false;
     if (typeof document !== 'undefined') {
         const voidEl = document.getElementById('heartbeat-void');
         if (voidEl && voidEl.classList) {
@@ -4316,7 +4332,9 @@ export function syncVoidState() {
     );
 
     if (!isChaptersVoid && _chaptersPortalOpen) {
+        if (_chaptersPauseTimer) { clearTimeout(_chaptersPauseTimer); _chaptersPauseTimer = null; }
         _chaptersPortalOpen = false;
+        _chaptersPortalSettled = false;
         const voidEl = document.getElementById('heartbeat-void');
         if (voidEl && voidEl.classList) voidEl.classList.remove('hb-portal-chapters');
         if (_voidEngine && typeof _voidEngine.setChaptersOpen === 'function') {
@@ -4326,11 +4344,14 @@ export function syncVoidState() {
 
     document.body.classList.toggle('hb-void-active', isVoidActive);
     document.body.classList.toggle('hb-chapters-void', isChaptersVoid);
-    _renderingPaused = !(isVoidActive || isChaptersVoid);
+    // Keep WebGL live on Home Void and briefly during the 440ms compass zoom-in,
+    // then pause completely once settled inside pure-black Chapters Void (0 GPU cost).
+    const activeChaptersZoom = isChaptersVoid && _chaptersPortalOpen && !_chaptersPortalSettled;
+    _renderingPaused = !(isVoidActive || activeChaptersZoom);
     if (!isVoidActive && _chronicleOpen) {
         closeChronicle({ silent: true });
     }
-    if (isVoidActive || isChaptersVoid) {
+    if (isVoidActive || activeChaptersZoom) {
         closeNavMenu();
         if (_voidEngine) _voidEngine.resize();
     }

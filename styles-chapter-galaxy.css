@@ -310,7 +310,7 @@
   font-size: 11.5px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(232, 242, 255, 0.84);
+  color: rgba(240, 247, 255, 0.90);
   text-shadow: 0 1px 6px rgba(1, 1, 3, 0.98), 0 0 12px rgba(1, 1, 3, 0.92);
   transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
@@ -881,7 +881,7 @@
 
 /* ── Unified Void Ledger Mode (cg-mode-ledger) ── */
 #practice-chapters-view.cg-mode-ledger {
-  background: radial-gradient(ellipse at 50% 35%, rgba(4, 6, 12, 0.56) 0%, rgba(1, 1, 3, 0.84) 100%) !important;
+  background: #010103 !important;
 }
 
 #practice-chapters-view.cg-mode-ledger #chapters-list-container {

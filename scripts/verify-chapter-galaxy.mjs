@@ -278,6 +278,7 @@ try {
         const r = st.getBoundingClientRect();
         const cs = getComputedStyle(st);
         const voidEl = document.getElementById('heartbeat-void');
+        const hbCanvas = document.getElementById('heartbeat-canvas');
         const tele = window.Heartbeat ? window.Heartbeat.getHoldTelemetry() : { aperture: 0 };
         return {
             w: Math.round(r.width),
@@ -285,13 +286,14 @@ try {
             borderW: cs.borderTopWidth,
             chaptersVoid: document.body.classList.contains('hb-chapters-void'),
             portalClass: voidEl ? voidEl.classList.contains('hb-portal-chapters') : false,
+            hbCanvasOpacity: hbCanvas ? getComputedStyle(hbCanvas).opacity : '1',
             aperture: tele.aperture,
         };
     });
     check(portalAndStage.w === 1440 && portalAndStage.h === 900 && portalAndStage.borderW === '0px',
         `Full-viewport borderless Void stage (${portalAndStage.w}x${portalAndStage.h}, border=${portalAndStage.borderW})`);
-    check(portalAndStage.chaptersVoid && portalAndStage.portalClass && portalAndStage.aperture > 0.5,
-        `Compass center-circle portal active with live WebGL interior (aperture=${portalAndStage.aperture.toFixed(2)})`);
+    check(portalAndStage.chaptersVoid && portalAndStage.portalClass && portalAndStage.aperture === 0 && portalAndStage.hbCanvasOpacity === '0',
+        `Compass center-circle portal active with pure black sky & zero Chronicle particles/sparks (aperture=${portalAndStage.aperture}, hbCanvasOpacity=${portalAndStage.hbCanvasOpacity})`);
 
     const desktopConst = await measureVisibleLabelOverlaps(20);
     check(desktopConst.total === 28, `Desktop renders all 28 chapter stars (${desktopConst.total})`);
