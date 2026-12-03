@@ -788,8 +788,8 @@ const BG_STARS = (() => {
         out.push({
             nx: rnd(),
             ny: rnd(),
-            r: rnd() < 0.14 ? 1.1 : (rnd() < 0.48 ? 0.8 : 0.55),
-            alpha: 0.08 + rnd() * 0.20,
+            r: rnd() < 0.14 ? 1.0 : (rnd() < 0.48 ? 0.75 : 0.5),
+            alpha: 0.06 + rnd() * 0.14,
             tint: tintRoll < 0.10 ? 'ice' : (tintRoll < 0.16 ? 'gold' : 'white'),
         });
     }
@@ -966,56 +966,56 @@ class AstrolabeGalaxyController {
         const subj = this._subjectRgb();
         this._colors = {
             subj,
-            dialOuter: 'rgba(212, 232, 255, 0.13)',
-            dialInner: 'rgba(208, 228, 255, 0.055)',
-            dialSight: _rgba(pal.ink, 0.38),
-            dialAxis:  'rgba(220, 238, 255, 0.18)',
-            tickMajor: 'rgba(222, 238, 255, 0.18)',
-            tickMinor: 'rgba(206, 226, 255, 0.07)',
-            edgeIdle:  _rgba(subj, 0.24),
-            edgeChord: _rgba(subj, 0.11),
-            edgeHl:    _rgba(pal.ink, 0.62),
-            edgeDim:   _rgba(subj, 0.04),
-            beadIdle:  _rgba(pal.bone, 0.50),
-            beadHl:    _rgba(pal.bone, 0.96),
-            secIdle:   'rgba(218, 234, 255, 0.58)',
-            secHl:     _rgba(pal.ink, 0.96),
-            secRule:   _rgba(pal.ink, 0.42),
-            ringPrio:  _rgba(pal.crit, 0.38),
-            ringOther: 'rgba(212, 232, 255, 0.17)',
-            ringLbl:   'rgba(216, 234, 255, 0.56)',
-            coreLbl:   'rgba(240, 248, 255, 0.88)',
-            coreRing:  _rgba(pal.ink, 0.72),
-            coreCross: 'rgba(224, 240, 255, 0.42)',
-            flowSpline: _rgba(pal.flow, 0.86),
-            flowRing:   _rgba(pal.flow, 0.98),
-            flowMoon:   _rgba(pal.flow, 0.92),
-            critMoon:   _rgba(pal.crit, 1.0),
-            critMoonHalo: _rgba(pal.crit, 0.32),
-            critRing:   _rgba(pal.crit, 0.84),
-            beam:       _rgba(pal.ink, 0.48),
-            planetRingIdle:      _rgba(subj, 0.32),
-            planetRingSub:       'rgba(226, 240, 255, 0.16)',
-            planetRingUntouched: 'rgba(208, 228, 255, 0.14)',
-            planetRingFlow:      _rgba(pal.flow, 0.48),
-            masterOuterRing:     _rgba(pal.ok, 0.44),
-            covArc:     _rgba(pal.ink, 0.94),
-            covArcFlow: _rgba(pal.flow, 0.96),
-            covArcOk:   _rgba(pal.ok, 0.94),
-            covTip:     'rgba(255, 255, 255, 0.98)',
-            untouchedStroke: 'rgba(220, 236, 255, 0.54)',
-            untouchedInner:  'rgba(208, 228, 255, 0.24)',
-            untouchedDot:    _rgba(subj, 0.92),
-            glint:      'rgba(255, 255, 255, 0.94)',
-            mockFill:       _rgba(subj, 0.96),
-            mockCritFill:   _rgba(pal.crit, 0.96),
-            mockMasterFill: _rgba(pal.bone, 1.0),
-            mockFlowFill:   _rgba(pal.flow, 0.98),
-            mockStroke:     'rgba(244, 250, 255, 0.88)',
-            mockOuterFrame: _rgba(subj, 0.42),
-            reticleLock:  _rgba(pal.ink, 0.98),
-            reticleHover: _rgba(pal.ink, 0.86),
-            reticleFlow:  _rgba(pal.flow, 0.98),
+            dialOuter: 'rgba(208, 228, 255, 0.105)',
+            dialInner: 'rgba(204, 224, 255, 0.045)',
+            dialSight: _rgba(pal.ink, 0.30),
+            dialAxis:  'rgba(214, 232, 255, 0.14)',
+            tickMajor: 'rgba(216, 234, 255, 0.14)',
+            tickMinor: 'rgba(204, 224, 255, 0.055)',
+            edgeIdle:  _rgba(subj, 0.19),
+            edgeChord: _rgba(subj, 0.085),
+            edgeHl:    _rgba(pal.ink, 0.50),
+            edgeDim:   _rgba(subj, 0.035),
+            beadIdle:  _rgba(pal.bone, 0.36),
+            beadHl:    _rgba(pal.bone, 0.82),
+            secIdle:   'rgba(210, 228, 255, 0.48)',
+            secHl:     _rgba(pal.ink, 0.92),
+            secRule:   _rgba(pal.ink, 0.32),
+            ringPrio:  _rgba(pal.crit, 0.30),
+            ringOther: 'rgba(208, 228, 255, 0.13)',
+            ringLbl:   'rgba(210, 228, 255, 0.48)',
+            coreLbl:   'rgba(234, 244, 255, 0.82)',
+            coreRing:  _rgba(pal.ink, 0.56),
+            coreCross: 'rgba(216, 234, 255, 0.32)',
+            flowSpline: _rgba(pal.flow, 0.80),
+            flowRing:   _rgba(pal.flow, 0.94),
+            flowMoon:   _rgba(pal.flow, 0.84),
+            critMoon:   _rgba(pal.crit, 0.95),
+            critMoonHalo: _rgba(pal.crit, 0.20),
+            critRing:   _rgba(pal.crit, 0.62),
+            beam:       _rgba(pal.ink, 0.42),
+            planetRingIdle:      _rgba(subj, 0.22),
+            planetRingSub:       'rgba(220, 236, 255, 0.10)',
+            planetRingUntouched: 'rgba(204, 224, 255, 0.11)',
+            planetRingFlow:      _rgba(pal.flow, 0.38),
+            masterOuterRing:     _rgba(pal.ok, 0.28),
+            covArc:     _rgba(pal.ink, 0.86),
+            covArcFlow: _rgba(pal.flow, 0.88),
+            covArcOk:   _rgba(pal.ok, 0.84),
+            covTip:     'rgba(255, 255, 255, 0.92)',
+            untouchedStroke: 'rgba(212, 230, 255, 0.44)',
+            untouchedInner:  'rgba(204, 224, 255, 0.18)',
+            untouchedDot:    _rgba(subj, 0.80),
+            glint:      'rgba(255, 255, 255, 0.84)',
+            mockFill:       _rgba(subj, 0.92),
+            mockCritFill:   _rgba(pal.crit, 0.92),
+            mockMasterFill: _rgba(pal.bone, 0.96),
+            mockFlowFill:   _rgba(pal.flow, 0.94),
+            mockStroke:     'rgba(240, 248, 255, 0.78)',
+            mockOuterFrame: _rgba(subj, 0.30),
+            reticleLock:  _rgba(pal.ink, 0.95),
+            reticleHover: _rgba(pal.ink, 0.80),
+            reticleFlow:  _rgba(pal.flow, 0.95),
         };
     }
 
@@ -1058,61 +1058,61 @@ class AstrolabeGalaxyController {
             const g = c.getContext('2d');
             if (!g) return c;
 
-            // 1. Radiant crisp optical corona (vivid near core, rapid exponential falloff -> zero mud)
+            // 1. Restrained crisp optical corona (clean falloff, zero glare)
             const auraR = sr * auraScale;
-            const aura = g.createRadialGradient(mid, mid, sr * 0.12, mid, mid, auraR);
+            const aura = g.createRadialGradient(mid, mid, sr * 0.14, mid, mid, auraR);
             aura.addColorStop(0, _rgba(coreRgb, auraAlpha));
-            aura.addColorStop(0.32, _rgba(coreRgb, auraAlpha * 0.46));
-            aura.addColorStop(0.62, _rgba(coreRgb, auraAlpha * 0.12));
+            aura.addColorStop(0.32, _rgba(coreRgb, auraAlpha * 0.38));
+            aura.addColorStop(0.64, _rgba(coreRgb, auraAlpha * 0.08));
             aura.addColorStop(1, _rgba(coreRgb, 0));
             g.fillStyle = aura;
             g.beginPath();
             g.arc(mid, mid, auraR, 0, Math.PI * 2);
             g.fill();
 
-            // 2. Sculpted optical starburst diffraction spikes (4-point on active/crit/flow, 8-point on mastered/core)
-            const primaryLen = sr * (opts.isMastered ? 2.85 : (opts.isCoreOnly ? 2.4 : 2.35));
-            const primaryW = opts.isMastered ? 2.3 : 1.9;
-            const spikeAlpha = opts.isMastered ? 0.94 : (opts.isCrit ? 0.88 : 0.82);
+            // 2. Delicate optical starburst diffraction needles (subtle 4-point; fine 8-point on mastered/core)
+            const primaryLen = sr * (opts.isMastered ? 2.15 : (opts.isCoreOnly ? 1.85 : 1.72));
+            const primaryW = opts.isMastered ? 1.45 : 1.15;
+            const spikeAlpha = opts.isMastered ? 0.72 : (opts.isCrit ? 0.62 : 0.56);
             drawTaperedSpike(g, primaryLen, primaryW, 0, coreRgb, spikeAlpha);
             drawTaperedSpike(g, primaryLen, primaryW, Math.PI * 0.5, coreRgb, spikeAlpha);
 
             if (opts.isMastered || opts.isCoreOnly) {
-                const diagLen = sr * (opts.isMastered ? 1.85 : 1.45);
-                const diagAlpha = opts.isMastered ? 0.62 : 0.48;
-                drawTaperedSpike(g, diagLen, 1.35, Math.PI * 0.25, coreRgb, diagAlpha);
-                drawTaperedSpike(g, diagLen, 1.35, -Math.PI * 0.25, coreRgb, diagAlpha);
+                const diagLen = sr * (opts.isMastered ? 1.32 : 1.12);
+                const diagAlpha = opts.isMastered ? 0.36 : 0.30;
+                drawTaperedSpike(g, diagLen, 0.9, Math.PI * 0.25, coreRgb, diagAlpha);
+                drawTaperedSpike(g, diagLen, 0.9, -Math.PI * 0.25, coreRgb, diagAlpha);
             }
 
             if (opts.isCoreOnly) {
-                const pin = g.createRadialGradient(mid, mid, 0.5, mid, mid, sr * 0.68);
-                pin.addColorStop(0, 'rgba(255,255,255,1)');
-                pin.addColorStop(0.45, _rgba(coreRgb, 0.85));
+                const pin = g.createRadialGradient(mid, mid, 0.5, mid, mid, sr * 0.58);
+                pin.addColorStop(0, 'rgba(255,255,255,0.98)');
+                pin.addColorStop(0.45, _rgba(coreRgb, 0.72));
                 pin.addColorStop(1, _rgba(coreRgb, 0));
                 g.fillStyle = pin;
                 g.beginPath();
-                g.arc(mid, mid, sr * 0.68, 0, Math.PI * 2);
+                g.arc(mid, mid, sr * 0.58, 0, Math.PI * 2);
                 g.fill();
                 return c;
             }
 
-            // 3. Incandescent white-hot star heart -> vivid saturated inner rim
-            const bodyR = sr * (opts.isCrit ? 0.70 : (opts.isMastered ? 0.78 : 0.74));
+            // 3. Incandescent white-hot star heart -> clean tinted rim
+            const bodyR = sr * (opts.isCrit ? 0.66 : (opts.isMastered ? 0.72 : 0.68));
             const body = g.createRadialGradient(mid, mid, 0.5, mid, mid, bodyR);
             body.addColorStop(0, 'rgba(255,255,255,1)');
-            body.addColorStop(0.46, 'rgba(250,253,255,0.98)');
-            body.addColorStop(0.76, _rgba(coreRgb, 0.96));
-            body.addColorStop(1, _rgba(coreRgb, 0.12));
+            body.addColorStop(0.44, 'rgba(248,252,255,0.95)');
+            body.addColorStop(0.76, _rgba(coreRgb, 0.92));
+            body.addColorStop(1, _rgba(coreRgb, 0.08));
             g.fillStyle = body;
             g.beginPath();
             g.arc(mid, mid, bodyR, 0, Math.PI * 2);
             g.fill();
 
-            // 4. Razor-sharp specular star rim
+            // 4. Crisp hairline specular rim
             g.strokeStyle = opts.isCrit
-                ? _rgba(coreRgb, 0.92)
-                : (opts.isMastered ? _rgba(pal.ok, 0.82) : 'rgba(255,255,255,0.68)');
-            g.lineWidth = 1.15;
+                ? _rgba(coreRgb, 0.80)
+                : (opts.isMastered ? _rgba(pal.ok, 0.64) : 'rgba(248,252,255,0.52)');
+            g.lineWidth = 0.95;
             g.beginPath();
             g.arc(mid, mid, bodyR * 0.96, 0, Math.PI * 2);
             g.stroke();
@@ -1121,11 +1121,11 @@ class AstrolabeGalaxyController {
         };
 
         this._starSprites = {
-            subj:     make(subj, 2.25, 0.52),
-            crit:     make(pal.crit, 2.35, 0.58, { isCrit: true }),
-            mastered: make(pal.ok, 2.45, 0.50, { isMastered: true }),
-            flow:     make(pal.flow, 2.30, 0.56),
-            core:     make(subj, 2.20, 0.52, { isCoreOnly: true }),
+            subj:     make(subj, 1.85, 0.34),
+            crit:     make(pal.crit, 1.92, 0.40, { isCrit: true }),
+            mastered: make(pal.ok, 1.98, 0.34, { isMastered: true }),
+            flow:     make(pal.flow, 1.90, 0.38),
+            core:     make(subj, 1.85, 0.34, { isCoreOnly: true }),
         };
     }
 
@@ -1774,7 +1774,7 @@ class AstrolabeGalaxyController {
             } catch (_) {}
             const unit = classifyChapterUnit(subj, raw.name, !!raw.isMock, raw.weightMaps);
             const qCount = raw.qCount || 0;
-            const starR = 5.6 + _clamp(weight, 0.2, 1.2) * 4.4 + Math.min(2.2, Math.log2(qCount + 1) * 0.42);
+            const starR = 5.0 + _clamp(weight, 0.2, 1.2) * 3.9 + Math.min(2.0, Math.log2(qCount + 1) * 0.38);
             const h = _hashStr(`${subj}::${key}`);
 
             const node = {
@@ -2700,8 +2700,8 @@ class AstrolabeGalaxyController {
                     sy,
                     dx: Math.cos(ang) * dist,
                     dy: Math.sin(ang) * dist,
-                    tailLen: 44 + Math.random() * 28,
-                    peakAlpha: 0.28 + Math.random() * 0.14,
+                    tailLen: 38 + Math.random() * 24,
+                    peakAlpha: 0.20 + Math.random() * 0.10,
                 };
             }
             if (this._fallingStar) {
@@ -3075,66 +3075,58 @@ class AstrolabeGalaxyController {
 
             ctx.globalAlpha = dimFactor;
 
-            // Sculptural dual inclined planetary hairline rings (gently precessing)
+            // Single clean inclined planetary hairline ring (gently precessing)
             const tilt = nd.ringTilt + (reduced ? 0 : Math.sin(t * 0.3 + nd.phase) * 0.08);
             ctx.beginPath();
-            ctx.ellipse(p.x, p.y, starR * 1.92, starR * 0.50, tilt, 0, Math.PI * 2);
+            ctx.ellipse(p.x, p.y, starR * 1.85, starR * 0.48, tilt, 0, Math.PI * 2);
             ctx.strokeStyle = isFlowSelected ? cols.planetRingFlow : (untouched ? cols.planetRingUntouched : cols.planetRingIdle);
-            ctx.lineWidth = 0.8;
+            ctx.lineWidth = 0.68;
             ctx.stroke();
 
-            if (!untouched && !nd.isMock) {
-                ctx.beginPath();
-                ctx.ellipse(p.x, p.y, starR * 1.48, starR * 0.36, -tilt + 0.65, 0, Math.PI * 2);
-                ctx.strokeStyle = cols.planetRingSub;
-                ctx.lineWidth = 0.6;
-                ctx.stroke();
-            }
-
-            // Mastered outer precision double-halo ring + 4 cardinal jewel ticks
+            // Mastered delicate outer halo ring + subtle 4 cardinal ticks
             if (mastered && !nd.isMock) {
-                const mr = starR + 5.6;
+                const mr = starR + 5.0;
                 ctx.beginPath();
                 ctx.arc(p.x, p.y, mr, 0, Math.PI * 2);
                 ctx.strokeStyle = cols.masterOuterRing;
-                ctx.lineWidth = 0.75;
+                ctx.lineWidth = 0.65;
                 ctx.stroke();
 
                 ctx.beginPath();
-                ctx.moveTo(p.x, p.y - mr - 2.6); ctx.lineTo(p.x, p.y - mr + 0.8);
-                ctx.moveTo(p.x, p.y + mr - 0.8); ctx.lineTo(p.x, p.y + mr + 2.6);
-                ctx.moveTo(p.x - mr - 2.6, p.y); ctx.lineTo(p.x - mr + 0.8, p.y);
-                ctx.moveTo(p.x + mr - 0.8, p.y); ctx.lineTo(p.x + mr + 2.6, p.y);
+                ctx.moveTo(p.x, p.y - mr - 1.8); ctx.lineTo(p.x, p.y - mr + 0.6);
+                ctx.moveTo(p.x, p.y + mr - 0.6); ctx.lineTo(p.x, p.y + mr + 1.8);
+                ctx.moveTo(p.x - mr - 1.8, p.y); ctx.lineTo(p.x - mr + 0.6, p.y);
+                ctx.moveTo(p.x + mr - 0.6, p.y); ctx.lineTo(p.x + mr + 1.8, p.y);
                 ctx.strokeStyle = cols.covArcOk;
-                ctx.lineWidth = 0.9;
+                ctx.lineWidth = 0.75;
                 ctx.stroke();
             }
 
-            // Critical pulsing dashed warning reticle ring
+            // Critical subtle dashed warning reticle ring
             if (critical && !nd.isMock) {
-                const cr = starR + 5.2 + (reduced ? 0 : Math.sin(t * 2.6 + nd.phase) * 0.7);
+                const cr = starR + 4.8 + (reduced ? 0 : Math.sin(t * 2.4 + nd.phase) * 0.5);
                 ctx.beginPath();
                 ctx.arc(p.x, p.y, cr, 0, Math.PI * 2);
-                ctx.setLineDash([3, 4]);
+                ctx.setLineDash([2.5, 4]);
                 ctx.strokeStyle = cols.critRing;
-                ctx.lineWidth = 0.95;
+                ctx.lineWidth = 0.75;
                 ctx.stroke();
                 ctx.setLineDash([]);
             }
 
-            // Luminous coverage resolution arc + glowing pinpoint endpoint bead
+            // Luminous coverage resolution arc + subtle endpoint pip
             if (nd.doneFrac > 0.01) {
-                const covR = starR + 3.4;
+                const covR = starR + 3.1;
                 const endAng = -Math.PI * 0.5 + Math.PI * 2 * nd.doneFrac;
                 ctx.beginPath();
                 ctx.arc(p.x, p.y, covR, -Math.PI * 0.5, endAng);
                 ctx.strokeStyle = isFlowSelected ? cols.covArcFlow : (mastered ? cols.covArcOk : cols.covArc);
-                ctx.lineWidth = 1.45;
+                ctx.lineWidth = 1.25;
                 ctx.stroke();
 
                 if (nd.doneFrac < 0.99) {
                     ctx.beginPath();
-                    ctx.arc(p.x + Math.cos(endAng) * covR, p.y + Math.sin(endAng) * covR, 1.55, 0, Math.PI * 2);
+                    ctx.arc(p.x + Math.cos(endAng) * covR, p.y + Math.sin(endAng) * covR, 1.25, 0, Math.PI * 2);
                     ctx.fillStyle = cols.covTip;
                     ctx.fill();
                 }
@@ -3269,15 +3261,15 @@ class AstrolabeGalaxyController {
             ctx.fillStyle = cols.critMoonHalo;
             ctx.beginPath();
             for (let i = 0; i < critMoonPts.length; i += 2) {
-                ctx.moveTo(critMoonPts[i] + 4.4, critMoonPts[i + 1]);
-                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 4.4, 0, Math.PI * 2);
+                ctx.moveTo(critMoonPts[i] + 3.2, critMoonPts[i + 1]);
+                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 3.2, 0, Math.PI * 2);
             }
             ctx.fill();
             ctx.fillStyle = cols.critMoon;
             ctx.beginPath();
             for (let i = 0; i < critMoonPts.length; i += 2) {
-                ctx.moveTo(critMoonPts[i] + 2.1, critMoonPts[i + 1]);
-                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 2.1, 0, Math.PI * 2);
+                ctx.moveTo(critMoonPts[i] + 1.8, critMoonPts[i + 1]);
+                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 1.8, 0, Math.PI * 2);
             }
             ctx.fill();
         }

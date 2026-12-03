@@ -369,7 +369,11 @@
 //        radial core + systolic pulse halo locked to the compass radius so
 //        each lub-dub heartbeat illuminates the center vividly without hazing
 //        the outer bezel or interior Chronicle backdrop.
-const VERSION = 'jeemax-v158';
+// v159 - REFINED RESTRAINED STAR LUMINANCE & FINER DIFFRACTION NEEDLES:
+//        Dial back chapter star halo radius/alpha, thin starburst needles,
+//        simplify orbital loops to a single crisp hairline ring, and soften
+//        filaments/static pinpoints for calmer horological restraint.
+const VERSION = 'jeemax-v159';
 
 const SHELL = [
   './',
