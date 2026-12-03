@@ -2022,6 +2022,9 @@ export function shiftMonth(dir) {
 
 let _lastOpenedChapterName = null;
 let _lastAddedChapterName = null;
+let _lastRenamedChapter = null;
+let _pendingRenameChapter = null;
+let _renameInputWired = false;
 
 // ==================== PRACTICE: SUBJECTS & CHAPTERS ====================
 export function selectSubject(s) {
@@ -2266,12 +2269,30 @@ export function renderChaptersList() {
         const hitPct = _stat.attempted > 0 ? Math.round((_stat.correct / _stat.attempted) * 100) : 0;
         const doneFrac = qCount > 0 ? _stat.solved / qCount : 0;
         const countPill = `<span class="chapter-stat-pill">${qCount} Q</span>`;
+        const renameBtnHtml = _isMock ? '' :
+            `<button type="button" class="rename-chapter" aria-label="Rename chapter ${escapeAttribute(ch)}" title="Rename chapter">` +
+            `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="M14.5 5.5l4 4"/></svg>` +
+            `</button>`;
         div.innerHTML =
             `<span class="chapter-item-title">${_mockBadge}${escapeHtml(ch)} ${countPill}</span>` +
             `<span class="chapter-reticle" aria-hidden="true">${_reticleSvg(hitPct, doneFrac, true)}</span>` +
             `<span class="chapter-item-rate">${hitPct}% HIT</span>` +
             `<span class="chapter-coverage">${_stat.solved}/${qCount} RESOLVED</span>` +
-            `<span class="chapter-item-right"><span class="delete-chapter" role="button" aria-label="Purge chapter ${escapeAttribute(ch)}" onclick="event.stopPropagation(); deleteChapter('${escapeAttribute(ch)}')">&times;</span></span>`;
+            `<span class="chapter-item-right">${renameBtnHtml}<span class="delete-chapter" role="button" aria-label="Purge chapter ${escapeAttribute(ch)}" title="Purge chapter">&times;</span></span>`;
+        const renameEl = div.querySelector('.rename-chapter');
+        if (renameEl) {
+            renameEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openRenameChapterModal(ch);
+            });
+        }
+        const deleteEl = div.querySelector('.delete-chapter');
+        if (deleteEl) {
+            deleteEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteChapter(ch);
+            });
+        }
         div.onclick = () => openChapterDetail(ch);
         cont.appendChild(div);
 
@@ -2307,6 +2328,8 @@ export function renderChaptersList() {
 
     const justAdded = _lastAddedChapterName;
     _lastAddedChapterName = null;
+    const renamedChapter = _lastRenamedChapter;
+    _lastRenamedChapter = null;
     try {
         ChapterGalaxy.sync({
             subject: AppState.currentSubject,
@@ -2314,14 +2337,243 @@ export function renderChaptersList() {
             ghostCount: _ghostCount,
             totalFlowCount: _totalFlowCount,
             justAddedChapter: justAdded,
+            renamedChapter,
             callbacks: {
                 onOpenChapter: (ch) => openChapterDetail(ch, { fromWarp: true }),
+                onRenameChapter: (ch) => openRenameChapterModal(ch),
                 onDeleteChapter: (ch) => deleteChapter(ch),
                 onLaunchFlow: (chs) => _launchMultiChapterFlowDirect(chs, 'flow'),
                 onOpenMultiModal: () => openMultiChapterMode('flow'),
             },
         });
     } catch (_) {}
+}
+
+function _cwNormKey(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function renameChapter(oldName, newName, subject = AppState.currentSubject) {
+    const subj = _normalizeSubjectKey(subject || AppState.currentSubject || 'physics');
+    const list = (AppState.chapters && AppState.chapters[subj]) || (AppState.chapters[subj] = []);
+    const idx = list.findIndex(c => _chaptersMatch(c, oldName));
+    if (idx === -1) return { ok: false, error: 'Chapter not found.' };
+
+    const exactOld = list[idx];
+    if (isMockChapterName(exactOld)) {
+        return { ok: false, error: 'Mock test chapters are managed in Mock Studio.' };
+    }
+
+    const next = String(newName == null ? '' : newName).replace(/\s+/g, ' ').trim().slice(0, 64);
+    if (!next) return { ok: false, error: 'Enter a chapter name.' };
+    if (isMockChapterName(next)) {
+        return { ok: false, error: 'Chapter name cannot start with "Mock:".' };
+    }
+    if (next === exactOld) {
+        return { ok: true, from: exactOld, to: next, movedQuestions: 0, unchanged: true };
+    }
+
+    const sameNormalized = _chaptersMatch(exactOld, next);
+    if (!sameNormalized && list.some(c => _chaptersMatch(c, next))) {
+        return { ok: false, error: `A chapter named "${next}" already exists.` };
+    }
+
+    // 1. Update chapter list in-place (preserving position, dropping any case-variant twin).
+    const nextList = [];
+    let placed = false;
+    for (let i = 0; i < list.length; i++) {
+        if (_chaptersMatch(list[i], exactOld)) {
+            if (!placed) {
+                nextList.push(next);
+                placed = true;
+            }
+        } else {
+            nextList.push(list[i]);
+        }
+    }
+    AppState.chapters[subj] = nextList;
+
+    // 2. Re-tag every question belonging to this subject + chapter.
+    let movedQuestions = 0;
+    for (const q of (AppState.questionBank || [])) {
+        if (q && _normalizeSubjectKey(q.subject) === subj && _chaptersMatch(q.chapter, exactOld)) {
+            q.chapter = next;
+            movedQuestions++;
+        }
+    }
+
+    // 3. Migrate chapter ability (θ_c) key.
+    const oldLower = String(exactOld).trim().toLowerCase();
+    const newLower = next.toLowerCase();
+    if (oldLower !== newLower && AppState.chapterTheta && typeof AppState.chapterTheta === 'object') {
+        const oldThetaKey = `${subj}::${oldLower}`;
+        const newThetaKey = `${subj}::${newLower}`;
+        if (Object.prototype.hasOwnProperty.call(AppState.chapterTheta, oldThetaKey)) {
+            if (!Object.prototype.hasOwnProperty.call(AppState.chapterTheta, newThetaKey)) {
+                AppState.chapterTheta[newThetaKey] = AppState.chapterTheta[oldThetaKey];
+            }
+            delete AppState.chapterTheta[oldThetaKey];
+        }
+    }
+
+    // 4. Migrate custom/AI chapter weight keys (only delete old key if no other subject uses it).
+    const oldCw = _cwNormKey(exactOld);
+    const newCw = _cwNormKey(next);
+    if (oldCw && newCw && oldCw !== newCw) {
+        const otherUsesCw = Object.entries(AppState.chapters || {}).some(([s, arr]) =>
+            _normalizeSubjectKey(s) !== subj && Array.isArray(arr) && arr.some(c => _cwNormKey(c) === oldCw)
+        );
+        for (const map of [AppState.userChapterWeights, AppState.chapterWeights]) {
+            if (map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, oldCw)) {
+                if (!Object.prototype.hasOwnProperty.call(map, newCw)) {
+                    map[newCw] = map[oldCw];
+                }
+                if (!otherUsesCw) delete map[oldCw];
+            }
+        }
+    }
+
+    // 5. Migrate mockFocus loss-mass keys (`chapter::pattern`).
+    if (oldLower !== newLower && AppState.mockFocus && typeof AppState.mockFocus === 'object') {
+        const otherUsesLower = Object.entries(AppState.chapters || {}).some(([s, arr]) =>
+            _normalizeSubjectKey(s) !== subj && Array.isArray(arr) && arr.some(c => String(c || '').trim().toLowerCase() === oldLower)
+        );
+        const prefix = `${oldLower}::`;
+        for (const k of Object.keys(AppState.mockFocus)) {
+            if (k.startsWith(prefix)) {
+                const targetKey = `${newLower}::${k.slice(prefix.length)}`;
+                AppState.mockFocus[targetKey] = (Number(AppState.mockFocus[targetKey]) || 0) + (Number(AppState.mockFocus[k]) || 0);
+                if (!otherUsesLower) delete AppState.mockFocus[k];
+            }
+        }
+    }
+
+    // 6. Keep live navigation / selection state consistent.
+    if (_normalizeSubjectKey(AppState.currentSubject) === subj) {
+        if (_chaptersMatch(AppState.currentChapter, exactOld)) {
+            AppState.currentChapter = next;
+        }
+        if (Array.isArray(AppState.currentChapterSelection)) {
+            let selChanged = false;
+            AppState.currentChapterSelection = AppState.currentChapterSelection.map(c => {
+                if (_chaptersMatch(c, exactOld)) {
+                    selChanged = true;
+                    return next;
+                }
+                return c;
+            });
+            if (selChanged && AppState.currentChapterSelection.length > 1 && AppState.currentChapter !== '🧪 Tests') {
+                AppState.currentChapter = AppState.currentChapterSelection.join(' • ');
+            }
+        }
+        if (_lastOpenedChapterName && _chaptersMatch(_lastOpenedChapterName, exactOld)) {
+            _lastOpenedChapterName = next;
+        }
+        _lastRenamedChapter = { from: exactOld, to: next };
+    }
+
+    _invalidateMatrixCtx();
+    saveAllAsync().catch(console.error);
+    try { renderChaptersList(); } catch (_) {}
+    const qListView = document.getElementById('practice-question-list-view');
+    if (qListView && qListView.classList.contains('active') && _normalizeSubjectKey(AppState.currentSubject) === subj) {
+        try { _renderModeButtonsIntoChapterDetail(); } catch (_) {}
+        try { showQuestionList(); } catch (_) {}
+    }
+    try { updateUI(); } catch (_) {}
+    try { renderErrorMatrixFromBank(); } catch (_) {}
+
+    return { ok: true, from: exactOld, to: next, movedQuestions };
+}
+
+export function openRenameChapterModal(ch) {
+    const subj = AppState.currentSubject;
+    const target = ch || AppState.currentChapter;
+    if (!target) return;
+    if (isMockChapterName(target)) {
+        (window.__jmaxAppToast || alert)('Mock test chapters are managed in Mock Studio.');
+        return;
+    }
+
+    const list = (AppState.chapters && AppState.chapters[subj]) || [];
+    const exact = list.find(c => _chaptersMatch(c, target)) || target;
+    const qCount = (AppState.questionBank || []).filter(q =>
+        q && _normalizeSubjectKey(q.subject) === _normalizeSubjectKey(subj) && _chaptersMatch(q.chapter, exact)
+    ).length;
+
+    _pendingRenameChapter = { subject: subj, name: exact };
+
+    const input = document.getElementById('rename-chapter-input');
+    const meta = document.getElementById('rename-chapter-meta');
+    const err = document.getElementById('rename-chapter-error');
+
+    if (meta) {
+        meta.textContent = qCount > 0
+            ? `Updates "${exact}" and its ${qCount} question${qCount === 1 ? '' : 's'}.`
+            : `Renaming "${exact}".`;
+    }
+    if (err) {
+        err.textContent = '';
+        err.hidden = true;
+    }
+    if (input) {
+        input.value = exact;
+        if (!_renameInputWired) {
+            _renameInputWired = true;
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmRenameChapter();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    _pendingRenameChapter = null;
+                    closeModalStr('rename-chapter-modal');
+                }
+            });
+            input.addEventListener('input', () => {
+                const errEl = document.getElementById('rename-chapter-error');
+                if (errEl && !errEl.hidden) {
+                    errEl.textContent = '';
+                    errEl.hidden = true;
+                }
+            });
+        }
+    }
+
+    openModal('rename-chapter-modal');
+    if (input) {
+        requestAnimationFrame(() => {
+            try { input.focus(); input.select(); } catch (_) {}
+        });
+    }
+}
+
+export function confirmRenameChapter() {
+    if (!_pendingRenameChapter) {
+        closeModalStr('rename-chapter-modal');
+        return;
+    }
+    const input = document.getElementById('rename-chapter-input');
+    const err = document.getElementById('rename-chapter-error');
+    const res = renameChapter(_pendingRenameChapter.name, input ? input.value : '', _pendingRenameChapter.subject);
+    if (!res.ok) {
+        if (err) {
+            err.textContent = res.error;
+            err.hidden = false;
+        }
+        if (input) {
+            try { input.focus(); } catch (_) {}
+        }
+        return;
+    }
+    _pendingRenameChapter = null;
+    closeModalStr('rename-chapter-modal');
+    if (!res.unchanged) {
+        const toast = window.__jmaxAppToast;
+        if (typeof toast === 'function') {
+            toast(`Renamed "${res.from}" → "${res.to}"`);
+        }
+    }
 }
 
 export function deleteChapter(ch) {
@@ -6084,6 +6336,16 @@ export function showQuestionList() {
 
     const selectedChapters = Array.isArray(AppState.currentChapterSelection) && AppState.currentChapterSelection.length
         ? AppState.currentChapterSelection : [AppState.currentChapter];
+    const renameInlineBtn = document.getElementById('question-list-rename-btn');
+    if (renameInlineBtn) {
+        const canRenameCurrent = !(Array.isArray(AppState.currentChapterSelection) && AppState.currentChapterSelection.length)
+            && !!AppState.currentChapter
+            && !isMockChapterName(AppState.currentChapter);
+        renameInlineBtn.hidden = !canRenameCurrent;
+        if (canRenameCurrent) {
+            renameInlineBtn.setAttribute('aria-label', `Rename chapter ${AppState.currentChapter}`);
+        }
+    }
     let chapterQuestions = AppState.questionBank.filter(q => q.subject === AppState.currentSubject && selectedChapters.some(ch => _chaptersMatch(q.chapter, ch)));
     if (!chapterQuestions.length) {
         // ── Empty chapter: MUST wipe the previous chapter's content ──
@@ -14928,6 +15190,9 @@ window.goToSubjects = goToSubjects;
 window.goToChapters = goToChapters;
 window.goToChapterDetail = goToChapterDetail;
 window.openChapterDetail = openChapterDetail;
+window.renameChapter = renameChapter;
+window.openRenameChapterModal = openRenameChapterModal;
+window.confirmRenameChapter = confirmRenameChapter;
 window.deleteChapter = deleteChapter;
 window.addChapter = addChapter;
 window.startManualCrop = startManualCrop;

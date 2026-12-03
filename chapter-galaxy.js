@@ -1249,6 +1249,17 @@ class AstrolabeGalaxyController {
             }
         });
         canvas.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+        canvas.addEventListener('contextmenu', (e) => {
+            if (!this._active || !this.isGalaxyMode() || this._flowMode) return;
+            const rect = this._stage.getBoundingClientRect();
+            const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top, false);
+            if (!hit) return;
+            e.preventDefault();
+            this._lockedKey = hit.key;
+            this._labelsDirty = true;
+            this._renderInspector();
+            this._requestStaticRedraw();
+        });
 
         // Label clicks & hover
         this._labelsLayer.addEventListener('click', (e) => {
@@ -1257,6 +1268,17 @@ class AstrolabeGalaxyController {
             const nd = this._nodeByKey.get(btn.dataset.cgKey);
             if (!nd) return;
             this._handleStarActivate(nd, e.shiftKey, this._lastPointerType === 'touch');
+        });
+        this._labelsLayer.addEventListener('contextmenu', (e) => {
+            const btn = e.target.closest('.cg-label');
+            if (!btn || this._flowMode) return;
+            const nd = this._nodeByKey.get(btn.dataset.cgKey);
+            if (!nd) return;
+            e.preventDefault();
+            this._lockedKey = nd.key;
+            this._labelsDirty = true;
+            this._renderInspector();
+            this._requestStaticRedraw();
         });
         this._labelsLayer.addEventListener('pointerenter', (e) => {
             const btn = e.target.closest('.cg-label');
@@ -1282,6 +1304,10 @@ class AstrolabeGalaxyController {
             } else if (act === 'flow') {
                 if (!this._flowMode) this.toggleFlowMode(true);
                 this._toggleFlowChapter(nd.key);
+            } else if (act === 'rename') {
+                if (!nd.isMock && typeof this._payload.callbacks?.onRenameChapter === 'function') {
+                    this._payload.callbacks.onRenameChapter(nd.name);
+                }
             } else if (act === 'purge') {
                 if (typeof this._payload.callbacks?.onDeleteChapter === 'function') {
                     this._payload.callbacks.onDeleteChapter(nd.name);
@@ -1526,6 +1552,19 @@ class AstrolabeGalaxyController {
             this._setSearchQuery('');
             this._cam = { x: 0, y: 0, zoom: 1, vx: 0, vy: 0, vZoom: 0 };
             this._camTarget = { x: 0, y: 0, zoom: 1 };
+        } else if (payload.renamedChapter && payload.renamedChapter.from && payload.renamedChapter.to) {
+            const oldKey = String(payload.renamedChapter.from).trim().toLowerCase();
+            const newKey = String(payload.renamedChapter.to).trim().toLowerCase();
+            if (oldKey && newKey && oldKey !== newKey) {
+                if (this._lockedKey === oldKey) this._lockedKey = newKey;
+                if (this._hoveredKey === oldKey) this._hoveredKey = newKey;
+                if (Array.isArray(this._flowPath) && this._flowPath.length) {
+                    const seen = new Set();
+                    this._flowPath = this._flowPath
+                        .map(k => (k === oldKey ? newKey : k))
+                        .filter(k => (seen.has(k) ? false : (seen.add(k), true)));
+                }
+            }
         }
         this._lastSubject = payload.subject;
         if (subjChanged || !this._starSprites) {
@@ -1766,10 +1805,14 @@ class AstrolabeGalaxyController {
         const healthTier = nd.qCount === 0 ? 'Uncharted' : (healthRounded < 45 ? 'Critical' : (healthRounded >= 78 ? 'Exam-Ready' : 'Active'));
         const dueHtml = nd.dueErrors > 0 ? `<span class="cg-ins-stat is-crit"><b>${nd.dueErrors}</b> due</span>` : '';
         const wtHtml = `<span class="cg-ins-wt">WT ${nd.weight.toFixed(1)}</span>`;
+        const renameActionHtml = nd.isMock
+            ? ''
+            : `<button type="button" class="cg-ins-btn" data-cg-act="rename" aria-label="Rename ${_escHtml(nd.name)}">Rename</button>`;
         const actionsHtml = isLocked ? `
             <div class="cg-ins-actions">
                 <button type="button" class="cg-ins-btn is-primary" data-cg-act="open">Enter Chapter →</button>
                 <button type="button" class="cg-ins-btn" data-cg-act="flow">+ Flow</button>
+                ${renameActionHtml}
                 <button type="button" class="cg-ins-btn is-danger" data-cg-act="purge" aria-label="Purge ${_escHtml(nd.name)}">Purge</button>
                 <button type="button" class="cg-ins-close" data-cg-act="close" aria-label="Deselect">&times;</button>
             </div>` : '';

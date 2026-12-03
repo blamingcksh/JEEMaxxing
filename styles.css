@@ -14764,18 +14764,64 @@ body:has(#view-pomodoro.active) #pomo-mini-widget {
 
 /* 9 · Chapter List Rows */
 @media (hover: hover) {
-    .chapter-item .delete-chapter {
+    .chapter-item .delete-chapter,
+    .chapter-item .rename-chapter {
         opacity: 0;
         transition: opacity 140ms ease, color 140ms ease;
     }
     .chapter-item:hover .delete-chapter,
-    .chapter-item:focus-within .delete-chapter {
+    .chapter-item:focus-within .delete-chapter,
+    .chapter-item:hover .rename-chapter,
+    .chapter-item:focus-within .rename-chapter {
         opacity: 0.75;
     }
     .chapter-item .delete-chapter:hover {
         opacity: 1;
         color: var(--glow-red);
     }
+    .chapter-item .rename-chapter:hover {
+        opacity: 1;
+        color: var(--accent);
+    }
+}
+.rename-chapter {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    padding: 4px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.chapter-rename-inline-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+.chapter-rename-inline-btn[hidden] {
+    display: none;
+}
+.chapter-rename-inline-btn:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+.rename-chapter-error {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--glow-red, #D9785F);
+}
+.rename-chapter-error[hidden] {
+    display: none;
 }
 .chapter-item-right {
     display: inline-flex;

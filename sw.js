@@ -349,7 +349,11 @@
 // v154 - PITCH-BLACK INTERIOR VOID & SHARP FAINT FORKED STATIC ARCS:
 //        Drop interior nebula lift to true pitch black (leaving only particle
 //        glow) and replace grainy static with sparse sharp energetic micro-arcs.
-const VERSION = 'jeemax-v154';
+// v155 - RENAME CHAPTERS:
+//        Add chapter rename support across Ledger, Galaxy inspector, and
+//        Question List header with full state migration (questions, chapterTheta,
+//        weights, mockFocus).
+const VERSION = 'jeemax-v155';
 
 const SHELL = [
   './',

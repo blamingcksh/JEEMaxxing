@@ -97,7 +97,7 @@ html[data-theme="observatory"] {
 }
 #practice-chapters-view .chapter-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(90px, 150px) 74px 92px 44px;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 150px) 74px 92px auto;
   align-items: center;
   gap: 18px;
   padding: 14px 2px 14px 8px;
@@ -155,18 +155,43 @@ html[data-theme="observatory"] {
   min-width: 0;
 }
 #practice-chapters-view .chapter-item-right {
+  display: inline-flex;
+  align-items: center;
   justify-self: end;
   margin-left: 0;
-  gap: 0;
+  gap: 2px;
 }
 #practice-chapters-view .chapter-solve-hint {
   display: none;
+}
+#practice-chapters-view .chapter-item .rename-chapter {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 44px;
+  padding: 0;
+  opacity: .55 !important;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tele-label) !important;
+  cursor: pointer;
+  transition: opacity .16s var(--tele-ease), color .16s var(--tele-ease);
+}
+#practice-chapters-view .chapter-item .rename-chapter:hover,
+#practice-chapters-view .chapter-item .rename-chapter:focus-visible {
+  opacity: 1 !important;
+  color: var(--obs-ink, var(--accent)) !important;
+  outline: none;
+  transform: none;
 }
 #practice-chapters-view .chapter-item .delete-chapter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
+  width: 38px;
   height: 44px;
   opacity: .55 !important;
   border: 0;
@@ -198,7 +223,7 @@ html[data-theme="observatory"] {
     gap: 6px 12px;
   }
   #practice-chapters-view .chapter-item {
-    grid-template-columns: minmax(0, 1fr) minmax(72px, 110px) 64px 44px;
+    grid-template-columns: minmax(0, 1fr) minmax(72px, 110px) 64px auto;
     gap: 12px;
   }
   #practice-chapters-view .chapter-coverage {
@@ -217,7 +242,7 @@ html[data-theme="observatory"] {
     justify-content: flex-start;
   }
   #practice-chapters-view .chapter-item {
-    grid-template-columns: minmax(0, 1fr) 64px 44px;
+    grid-template-columns: minmax(0, 1fr) 64px auto;
   }
   #practice-chapters-view .chapter-reticle {
     display: none;
@@ -324,6 +349,34 @@ html[data-theme="observatory"] {
   font-style: italic;
   font-weight: 400 !important;
   color: var(--obs-bone) !important;
+}
+#practice-question-list-view .chapter-rename-inline-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--tele-hair);
+  border-radius: 0;
+  background: transparent;
+  color: var(--tele-label);
+  font-family: var(--font-num);
+  font-size: 9.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color .16s var(--tele-ease), border-color .16s var(--tele-ease), background-color .16s var(--tele-ease);
+}
+#practice-question-list-view .chapter-rename-inline-btn[hidden] {
+  display: none !important;
+}
+#practice-question-list-view .chapter-rename-inline-btn:hover,
+#practice-question-list-view .chapter-rename-inline-btn:focus-visible {
+  color: var(--obs-ink, var(--accent));
+  border-color: color-mix(in srgb, var(--obs-ink, var(--accent)) 45%, transparent);
+  background: rgba(242, 237, 227, .03);
+  outline: none;
 }
 #question-filter.filter-select {
   border-radius: 0 !important;
