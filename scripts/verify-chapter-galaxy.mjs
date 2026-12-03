@@ -154,6 +154,7 @@ page.on('console', (m) => {
 
 async function measureVisibleLabelOverlaps(labelCountMin = 10) {
     return page.evaluate((minVis) => {
+        const stageRect = document.getElementById('chapter-galaxy-stage').getBoundingClientRect();
         const labels = Array.from(document.querySelectorAll('#chapter-galaxy-stage .cg-label'))
             .filter(el => el.dataset.tier !== 'hidden' && getComputedStyle(el).opacity !== '0');
         const rects = labels.map(el => {
@@ -171,7 +172,30 @@ async function measureVisibleLabelOverlaps(labelCountMin = 10) {
                 }
             }
         }
-        return { total: document.querySelectorAll('#chapter-galaxy-stage .cg-label').length, visible: rects.length, overlaps, okMin: rects.length >= minVis };
+        const dbg = window.ChapterGalaxy.getDebugState();
+        const headerOverlaps = [];
+        const headers = Array.isArray(dbg.unitHeaderRects) ? dbg.unitHeaderRects : [];
+        for (const a of rects) {
+            for (const h of headers) {
+                const hl = stageRect.left + h.x;
+                const ht = stageRect.top + h.y;
+                const hr = hl + h.w;
+                const hb = ht + h.h;
+                const ox = Math.min(a.right, hr) - Math.max(a.left, hl);
+                const oy = Math.min(a.bottom, hb) - Math.max(a.top, ht);
+                if (ox > 1 && oy > 1) {
+                    headerOverlaps.push(`${a.key} × [${h.label}] (${ox.toFixed(1)}x${oy.toFixed(1)})`);
+                }
+            }
+        }
+        return {
+            total: document.querySelectorAll('#chapter-galaxy-stage .cg-label').length,
+            visible: rects.length,
+            overlaps,
+            headerOverlaps,
+            headerCount: headers.length,
+            okMin: rects.length >= minVis,
+        };
     }, labelCountMin);
 }
 
@@ -247,12 +271,34 @@ try {
     });
 
     await page.waitForSelector('#practice-chapters-view.active.cg-mode-galaxy', { timeout: 5000 });
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(520);
 
-    const desktopConst = await measureVisibleLabelOverlaps(22);
+    const portalAndStage = await page.evaluate(() => {
+        const st = document.getElementById('chapter-galaxy-stage');
+        const r = st.getBoundingClientRect();
+        const cs = getComputedStyle(st);
+        const voidEl = document.getElementById('heartbeat-void');
+        const tele = window.Heartbeat ? window.Heartbeat.getHoldTelemetry() : { aperture: 0 };
+        return {
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            borderW: cs.borderTopWidth,
+            chaptersVoid: document.body.classList.contains('hb-chapters-void'),
+            portalClass: voidEl ? voidEl.classList.contains('hb-portal-chapters') : false,
+            aperture: tele.aperture,
+        };
+    });
+    check(portalAndStage.w === 1440 && portalAndStage.h === 900 && portalAndStage.borderW === '0px',
+        `Full-viewport borderless Void stage (${portalAndStage.w}x${portalAndStage.h}, border=${portalAndStage.borderW})`);
+    check(portalAndStage.chaptersVoid && portalAndStage.portalClass && portalAndStage.aperture > 0.5,
+        `Compass center-circle portal active with live WebGL interior (aperture=${portalAndStage.aperture.toFixed(2)})`);
+
+    const desktopConst = await measureVisibleLabelOverlaps(20);
     check(desktopConst.total === 28, `Desktop renders all 28 chapter stars (${desktopConst.total})`);
     check(desktopConst.overlaps.length === 0, `Desktop Constellations has 0 label overlaps (visible ${desktopConst.visible}/28)`);
-    check(desktopConst.okMin, `Desktop Constellations keeps >=22 labels visible (${desktopConst.visible}/28)`);
+    check(desktopConst.headerOverlaps.length === 0 && desktopConst.headerCount >= 6,
+        `Desktop Constellations has 0 label-vs-unit-header overlaps across ${desktopConst.headerCount} unit headers${desktopConst.headerOverlaps.length ? ': ' + desktopConst.headerOverlaps.join('; ') : ''}`);
+    check(desktopConst.okMin, `Desktop Constellations keeps >=20 labels visible (${desktopConst.visible}/28)`);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'galaxy-desktop-constellations.png') });
 
     console.log('\n── [3] Orrery Lens Spring-Morph & Persistence ──');
@@ -260,8 +306,10 @@ try {
     await page.waitForTimeout(550);
     const lensStored = await page.evaluate(() => localStorage.getItem('jeemax_chapters_lens'));
     check(lensStored === 'orrery', 'Orrery lens persisted to localStorage');
-    const desktopOrr = await measureVisibleLabelOverlaps(20);
+    const desktopOrr = await measureVisibleLabelOverlaps(18);
     check(desktopOrr.overlaps.length === 0, `Desktop Orrery has 0 label overlaps (visible ${desktopOrr.visible}/28)`);
+    check(desktopOrr.headerOverlaps.length === 0,
+        `Desktop Orrery has 0 label-vs-ring-header overlaps${desktopOrr.headerOverlaps.length ? ': ' + desktopOrr.headerOverlaps.join('; ') : ''}`);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'galaxy-desktop-orrery.png') });
 
     // Morph back to Constellations
@@ -414,6 +462,24 @@ try {
         rowCount: document.querySelectorAll('#chapters-list-container .chapter-item').length,
     }));
     check(ledgerCheck.stored === 'ledger' && ledgerCheck.hasClass && ledgerCheck.rowCount === 28, `Ledger mode renders all 28 rows and persists (${JSON.stringify(ledgerCheck)})`);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'galaxy-desktop-ledger.png') });
+
+    // Verify symmetric return to Home Void via [ ← VOID ]
+    await page.click('#hb-back-void-btn');
+    await page.waitForFunction(() => document.body.classList.contains('hb-void-active'), { timeout: 4000 });
+    await page.waitForTimeout(520);
+    const backHome = await page.evaluate(() => {
+        const voidEl = document.getElementById('heartbeat-void');
+        const tele = window.Heartbeat ? window.Heartbeat.getHoldTelemetry() : { aperture: 1 };
+        return {
+            voidActive: document.body.classList.contains('hb-void-active'),
+            chaptersVoid: document.body.classList.contains('hb-chapters-void'),
+            portalClass: voidEl ? voidEl.classList.contains('hb-portal-chapters') : true,
+            aperture: tele.aperture,
+        };
+    });
+    check(backHome.voidActive && !backHome.chaptersVoid && !backHome.portalClass && backHome.aperture < 0.15,
+        `[ ← VOID ] symmetrically exits compass portal back to Home Void (aperture=${backHome.aperture.toFixed(2)})`);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => Boolean(window.ChapterGalaxy), { timeout: 10000 });

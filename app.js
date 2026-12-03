@@ -2027,26 +2027,76 @@ let _pendingRenameChapter = null;
 let _renameInputWired = false;
 
 // ==================== PRACTICE: SUBJECTS & CHAPTERS ====================
-export function selectSubject(s) {
+function _syncChaptersSubjectUi(subj) {
+    const chView = document.getElementById('practice-chapters-view');
+    if (chView) chView.setAttribute('data-subject', subj || 'physics');
+    const seg = document.getElementById('cg-subject-seg');
+    if (seg) {
+        seg.querySelectorAll('[data-cg-subj]').forEach(btn => {
+            const on = btn.getAttribute('data-cg-subj') === subj;
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-pressed', String(on));
+        });
+    }
+}
+
+export function selectSubject(s, opts = {}) {
+    const subjView = document.getElementById('practice-subject-view');
+    const wasSubjectView = !opts.inPlace && !!(subjView && subjView.classList && subjView.classList.contains('active'));
+    if (opts.inPlace && s === AppState.currentSubject) return;
     _lastOpenedChapterName = null;
     AppState.currentSubject = s;
+    _syncChaptersSubjectUi(s);
     renderChaptersList();
     showPracticeSubview('practice-chapters-view');
+    const chView = document.getElementById('practice-chapters-view');
+    if (chView && chView.classList) {
+        chView.classList.remove('is-void-bloom');
+        if (wasSubjectView) {
+            void chView.offsetWidth;
+            chView.classList.add('is-void-bloom');
+        }
+    }
     const titleEl = document.getElementById('chapters-subject-title');
     if (titleEl) titleEl.innerText = 'Chapters';
-    try { ChapterGalaxy.onEnterView({ fromVoid: true }); } catch (_) {}
-    try { Heartbeat.syncVoidState(); } catch (_) {}
+    try { ChapterGalaxy.onEnterView({ fromVoid: wasSubjectView }); } catch (_) {}
+    try {
+        if (Heartbeat && typeof Heartbeat.enterChaptersPortal === 'function') {
+            Heartbeat.enterChaptersPortal({ instant: !wasSubjectView });
+        } else {
+            Heartbeat.syncVoidState();
+        }
+    } catch (_) {}
 }
 
 export function goToSubjects() {
+    const chView = document.getElementById('practice-chapters-view');
+    const wasChapters = !!(chView && chView.classList && chView.classList.contains('active'));
+    if (chView && chView.classList) chView.classList.remove('is-void-bloom');
     showPracticeSubview('practice-subject-view');
-    try { Heartbeat.syncVoidState(); } catch (_) {}
+    try {
+        if (Heartbeat && typeof Heartbeat.exitChaptersPortal === 'function') {
+            Heartbeat.exitChaptersPortal({ instant: !wasChapters });
+        } else {
+            Heartbeat.syncVoidState();
+        }
+    } catch (_) {}
 }
 
 export function goToChapters() {
+    _syncChaptersSubjectUi(AppState.currentSubject);
     renderChaptersList();
     showPracticeSubview('practice-chapters-view');
+    const chView = document.getElementById('practice-chapters-view');
+    if (chView && chView.classList) chView.classList.remove('is-void-bloom');
     try { ChapterGalaxy.onEnterView({ returnFromChapter: _lastOpenedChapterName }); } catch (_) {}
+    try {
+        if (Heartbeat && typeof Heartbeat.enterChaptersPortal === 'function') {
+            Heartbeat.enterChaptersPortal({ instant: true });
+        } else {
+            Heartbeat.syncVoidState();
+        }
+    } catch (_) {}
 }
 
 export function goToChapterDetail() {

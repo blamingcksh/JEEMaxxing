@@ -353,7 +353,13 @@
 //        Add chapter rename support across Ledger, Galaxy inspector, and
 //        Question List header with full state migration (questions, chapterTheta,
 //        weights, mockFocus).
-const VERSION = 'jeemax-v155';
+// v156 - COMPASS CENTER-CIRCLE PORTAL & SOLSTICE VOID CHAPTER NAVIGATOR:
+//        Connect Home Void and Chapter Selection via a continuous compass
+//        center-circle zoom portal over the live WebGL Void interior; re-skin
+//        Constellations, Orrery, and Ledger into the Home Void aesthetic with
+//        crisp luminous star-nodes, ultra-fine hairline orbits, slim floating
+//        top bar + inline subject switcher, and obstacle-aware unit headers.
+const VERSION = 'jeemax-v156';
 
 const SHELL = [
   './',

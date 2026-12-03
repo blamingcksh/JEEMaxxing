@@ -14,8 +14,9 @@
     display: none !important;
 }
 
-/* Pure black void mode when on the Heartbeat Home screen */
-body.hb-void-active {
+/* Pure black void mode when on the Heartbeat Home screen or inside Chapters Void */
+body.hb-void-active,
+body.hb-chapters-void {
     background: #010103 !important;
     overflow: hidden !important;
 }
@@ -24,13 +25,20 @@ body.hb-void-active #obs-atmos,
 body.hb-void-active #forest-bg-canvas,
 body.hb-void-active .forest-bg-pill,
 body.hb-void-active .forest-bg-btn,
-body.hb-void-active .obs-atmos {
+body.hb-void-active .obs-atmos,
+body.hb-chapters-void #obs-atmos,
+body.hb-chapters-void #forest-bg-canvas,
+body.hb-chapters-void .forest-bg-pill,
+body.hb-chapters-void .forest-bg-btn,
+body.hb-chapters-void .obs-atmos {
     opacity: 0 !important;
     pointer-events: none !important;
 }
 
 body.hb-void-active .app-container,
-body.hb-void-active .main-content {
+body.hb-void-active .main-content,
+body.hb-chapters-void .app-container,
+body.hb-chapters-void .main-content {
     padding: 0 !important;
     margin: 0 !important;
     max-width: none !important;
@@ -39,6 +47,27 @@ body.hb-void-active .main-content {
     height: 100dvh !important;
     overflow: hidden !important;
     background: transparent !important;
+}
+
+/* Keep the live Void canvas & compass mounted underneath the Chapters Void layer */
+body.hb-chapters-void #view-practice {
+    will-change: auto !important;
+    animation: none !important;
+    transform: none !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+body.hb-chapters-void #practice-subject-view {
+    display: block !important;
+    pointer-events: none !important;
+    will-change: auto !important;
+    animation: none !important;
+    transform: none !important;
 }
 
 /* Subview navigation return pill (Chapters / Vault / Mocks / Config) */
@@ -74,7 +103,7 @@ body.hb-void-active .hb-back-void-btn {
 }
 
 /* Give non-void views breathing room below the fixed [ ← VOID ] pill */
-body:not(.hb-void-active) .main-content {
+body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
     padding-top: calc(54px + env(safe-area-inset-top, 0px)) !important;
 }
 
@@ -1216,6 +1245,79 @@ body:not(.hb-void-active) .main-content {
 .hb-void.hb-chronicle-open .hb-dial {
     opacity: 0 !important;
     transform: translate(-50%, -50%) scale(1.14) !important;
+}
+
+/* ============================================================================
+   Compass Center-Circle Zoom Portal -> Full-Screen Void Chapter Selection
+   Zooms #hb-dial directly into its central optical eye (.hb-dial-eye-ring r=15)
+   while outer rings & neural vines rush past the viewport periphery.
+   Symmetric, interruptible CSS transition on return to Home Void.
+   ============================================================================ */
+.hb-void.hb-ready .hb-dial {
+    transition: transform 0.40s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hb-void.hb-portal-chapters #heartbeat-canvas {
+    pointer-events: none !important;
+}
+
+.hb-void.hb-portal-chapters .hb-dial {
+    transform: translate(-50%, -50%) scale(15.5) !important;
+    opacity: 0 !important;
+    transition: transform 0.44s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.32s cubic-bezier(0.23, 1, 0.32, 1) 0.09s;
+}
+
+.hb-void.hb-portal-chapters .hb-dial-eye-ring {
+    stroke-opacity: 0.92;
+    stroke-width: 1.05;
+}
+
+.hb-void.hb-portal-chapters .hb-dial-eye-dot {
+    fill-opacity: 1;
+}
+
+.hb-void.hb-portal-chapters .hb-dial-readout,
+.hb-void.hb-portal-chapters .hb-dial-foot,
+.hb-void.hb-portal-chapters .hb-util,
+.hb-void.hb-portal-chapters .hb-subjects,
+.hb-void.hb-portal-chapters .hb-hold-hint {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: opacity 0.18s cubic-bezier(0.23, 1, 0.32, 1),
+                transform 0.20s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hb-void.hb-portal-chapters .hb-util {
+    transform: translateY(-8px) !important;
+}
+
+.hb-void.hb-portal-chapters .hb-subjects {
+    transform: translateX(-50%) translateY(12px) !important;
+}
+
+.hb-void.hb-portal-chapters .hb-hold-hint {
+    transform: translateX(-50%) translateY(6px) !important;
+}
+
+.hb-void.hb-portal-instant .hb-dial,
+.hb-void.hb-portal-instant .hb-controls,
+.hb-void.hb-portal-instant .hb-dial-readout,
+.hb-void.hb-portal-instant .hb-dial-foot {
+    transition: none !important;
+}
+
+html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial {
+    transform: translate(-50%, -50%) scale(1) !important;
+    transition: opacity 0.18s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hb-void.hb-portal-chapters .hb-dial {
+        transform: translate(-50%, -50%) scale(1) !important;
+        transition: opacity 0.18s ease !important;
+    }
 }
 
 @media (max-width: 600px) {

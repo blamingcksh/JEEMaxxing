@@ -253,6 +253,7 @@ let _renderingPaused = false;
 let _vitalsOpen = false;
 let _navMenuOpen = false;
 let _chronicleOpen = false;
+let _chaptersPortalOpen = false;
 let _lastActivityAt = Date.now();
 let _freezeStartedAt = null;
 let _hbStorageDegraded = false;
@@ -2527,7 +2528,7 @@ class KLSRWebGL2Renderer {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE);
 
-        if (this.skeletonCount > 0 && skeletonAlpha > 0.002) {
+        if (this.skeletonCount > 0 && skeletonAlpha > 0.002 && aperture < 0.65) {
             gl.useProgram(this.skeletonProg);
             gl.uniformMatrix4fv(this.skeletonU.uViewProj, false, viewProj);
             gl.uniform1f(this.skeletonU.uTime, time);
@@ -2574,7 +2575,7 @@ class KLSRWebGL2Renderer {
         gl.bindVertexArray(this.nodeVao);
         gl.drawArrays(gl.POINTS, 0, this.nodeCount);
 
-        if (segmentCount > 0) {
+        if (segmentCount > 0 && aperture < 0.65) {
             const count = Math.min(segmentCount, this.maxSegments);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceVbo);
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData.subarray(0, count * this.instanceStrideFloats));
@@ -2840,6 +2841,8 @@ function _createVoidEngine(canvas) {
     let disintegrateMix = 0;
     let apertureMix = 0;
     let targetAperture = 0;
+    let chaptersDimMix = 0;
+    let targetChaptersDim = 0;
 
     // ── Precision Optical Dial State (Tap = Audio ON/OFF · Rotate = 90° Vibe Snap) ──
     const DIAL_VIBES = (HeartbeatAudio && Array.isArray(HeartbeatAudio.VIBE_ORDER))
@@ -3098,7 +3101,7 @@ function _createVoidEngine(canvas) {
     }
 
     function _canStartHold() {
-        if (_flatlineActive || _vitalsOpen || _navMenuOpen || _chronicleOpen || _renderingPaused) return false;
+        if (_flatlineActive || _vitalsOpen || _navMenuOpen || _chronicleOpen || _chaptersPortalOpen || _renderingPaused) return false;
         if (typeof document !== 'undefined') {
             const voidEl = document.getElementById('heartbeat-void');
             if (voidEl && voidEl.classList && !voidEl.classList.contains('hb-ready')) return false;
@@ -3282,6 +3285,11 @@ function _createVoidEngine(canvas) {
                             dial.snapTimer = setTimeout(() => dialEl.classList.remove('is-snapped'), 520);
                         }
                         _syncDialUI();
+                        try {
+                            if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                                document.dispatchEvent(new CustomEvent('jeemax:vibechange', { detail: { vibe: nextVibe } }));
+                            }
+                        } catch (_) {}
                     }
                 }
             }
@@ -3347,6 +3355,7 @@ function _createVoidEngine(canvas) {
     }
 
     let lastTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let lastInteriorFrameMs = 0;
     let rafId = null;
 
     function computeVisualParams(nowPerf) {
@@ -3410,6 +3419,13 @@ function _createVoidEngine(canvas) {
     function step(now) {
         rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(step) : null;
         if (_renderingPaused) { lastTime = now; return; }
+        // Once settled inside Chapters Void, gently pace the drifting interior backdrop (~20fps)
+        // so the 2D constellation canvas owns full frame budget with zero contention.
+        const settledChaptersBackdrop = _chaptersPortalOpen && !_chronicleOpen && apertureMix >= 0.94 && Math.abs(targetAperture - apertureMix) < 0.06;
+        if (settledChaptersBackdrop && (now - lastInteriorFrameMs) < 48) {
+            return;
+        }
+        lastInteriorFrameMs = now;
 
         const rawDt = (now - lastTime) * 0.001;
         lastTime = now;
@@ -3476,10 +3492,14 @@ function _createVoidEngine(canvas) {
         }
         const disRate = targetDis > disintegrateMix ? 14.0 : 7.5;
         disintegrateMix = lerp(disintegrateMix, _chronicleOpen ? 0.42 : targetDis, 1 - Math.exp(-dt * disRate));
-        const apRate = targetAperture > apertureMix ? 4.6 : 5.4;
+        const apRate = _chaptersPortalOpen
+            ? (targetAperture > apertureMix ? 6.4 : 5.8)
+            : (targetAperture > apertureMix ? 4.6 : 5.4);
         apertureMix = lerp(apertureMix, targetAperture, 1 - Math.exp(-dt * apRate));
+        chaptersDimMix = lerp(chaptersDimMix, targetChaptersDim, 1 - Math.exp(-dt * 5.2));
         if (Math.abs(disintegrateMix) < 0.0005) disintegrateMix = 0;
         if (Math.abs(apertureMix) < 0.0005) apertureMix = 0;
+        if (Math.abs(chaptersDimMix) < 0.0005) chaptersDimMix = 0;
 
         updatePositions(vp.spread);
 
@@ -3549,6 +3569,7 @@ function _createVoidEngine(canvas) {
             writeCount++;
         };
 
+        if (apertureMix < 0.65) {
         for (let r = 0; r < activeCount; r++) {
             const runner = runners[r];
             const decay = runner.mode === 'HOLD' ? segDecayHold : segDecaySnap;
@@ -3613,12 +3634,13 @@ function _createVoidEngine(canvas) {
             const s = ricochetSegments[i];
             if (s.energy > 0.015) pushInstance(s.a, s.b, s.energy, s.width, s.tint, s.curve);
         }
+        }
 
         const dormantAlpha = 0.016 + Math.min(0.022, vp.spread * 0.02);
         const effectiveFboPersistence = 0.16 + Math.pow(vp.klsrPersistence, 2.2) * 0.50;
         const skeletonAlpha = clamp((0.24 + vp.klsrLuminescence * 0.15) * (0.85 + 0.25 * freezeMix) * (1 - muteMix * 0.14), 0.18, 0.46);
         const skeletonScale = 1.0;
-        const renderLum = vp.klsrLuminescence * (1 - muteMix * 0.18);
+        const renderLum = vp.klsrLuminescence * (1 - muteMix * 0.18) * (1 - chaptersDimMix * 0.42);
         const renderSpec = freezeMix > 0.005 ? {
             core: lerpVec3(vp.spec.core, [0.94, 1.0, 0.99], freezeMix * 0.7),
             edge: lerpVec3(vp.spec.edge, [0.28, 0.88, 0.78], freezeMix * 0.75),
@@ -3663,11 +3685,26 @@ function _createVoidEngine(canvas) {
     return {
         resize: () => renderer.resize(),
         setChronicleOpen: (open) => {
-            targetAperture = open ? 1.0 : 0.0;
+            targetAperture = open ? 1.0 : (_chaptersPortalOpen ? 1.0 : 0.0);
             if (!open) _cancelHold();
             else {
                 triggerShockwave([0, 0, 0], 1.25);
                 _pulseBoost = Math.max(_pulseBoost, 0.55);
+            }
+        },
+        setChaptersOpen: (open, { instant = false } = {}) => {
+            targetAperture = open ? 1.0 : (_chronicleOpen ? 1.0 : 0.0);
+            targetChaptersDim = open ? 1.0 : 0.0;
+            if (instant) {
+                apertureMix = targetAperture;
+                chaptersDimMix = targetChaptersDim;
+            }
+            if (open) {
+                _cancelHold();
+                if (!instant) {
+                    triggerShockwave([0, 0, 0], 0.95);
+                    _pulseBoost = Math.max(_pulseBoost, 0.48);
+                }
             }
         },
         getHoldTelemetry: () => ({
@@ -4199,20 +4236,101 @@ export async function resetFromFlatline() {
     _refreshHudAndVitals();
 }
 
+export function getActiveVibe() {
+    try {
+        if (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function') {
+            return HeartbeatAudio.getVibe() || 'aperture';
+        }
+    } catch (_) {}
+    if (typeof document !== 'undefined') {
+        const dialEl = document.getElementById('hb-dial');
+        if (dialEl && dialEl.dataset && dialEl.dataset.vibe) return dialEl.dataset.vibe;
+    }
+    return 'aperture';
+}
+
+export function isChaptersPortalOpen() {
+    return Boolean(_chaptersPortalOpen);
+}
+
+export function enterChaptersPortal({ instant = false } = {}) {
+    closeVitals();
+    closeNavMenu();
+    if (_chronicleOpen) closeChronicle({ silent: true });
+    _chaptersPortalOpen = true;
+    if (typeof document !== 'undefined') {
+        const voidEl = document.getElementById('heartbeat-void');
+        if (voidEl && voidEl.classList) {
+            if (instant) {
+                voidEl.classList.add('hb-portal-instant');
+            } else {
+                voidEl.classList.remove('hb-portal-instant');
+            }
+            voidEl.classList.add('hb-portal-chapters');
+            if (instant) {
+                // Keep class crisp without transition flash when arriving from Question List
+                void voidEl.offsetWidth;
+                requestAnimationFrame(() => voidEl.classList.remove('hb-portal-instant'));
+            }
+        }
+    }
+    if (_voidEngine && typeof _voidEngine.setChaptersOpen === 'function') {
+        _voidEngine.setChaptersOpen(true, { instant });
+    }
+    syncVoidState();
+}
+
+export function exitChaptersPortal({ instant = false } = {}) {
+    _chaptersPortalOpen = false;
+    if (typeof document !== 'undefined') {
+        const voidEl = document.getElementById('heartbeat-void');
+        if (voidEl && voidEl.classList) {
+            if (instant) voidEl.classList.add('hb-portal-instant');
+            else voidEl.classList.remove('hb-portal-instant');
+            voidEl.classList.remove('hb-portal-chapters');
+            if (instant) {
+                void voidEl.offsetWidth;
+                requestAnimationFrame(() => voidEl.classList.remove('hb-portal-instant'));
+            }
+        }
+    }
+    if (_voidEngine && typeof _voidEngine.setChaptersOpen === 'function') {
+        _voidEngine.setChaptersOpen(false, { instant });
+    }
+    syncVoidState();
+}
+
 export function syncVoidState() {
     if (typeof document === 'undefined' || !document.body) return;
     const practiceView = document.getElementById('view-practice');
     const subjectView = document.getElementById('practice-subject-view');
+    const chaptersView = document.getElementById('practice-chapters-view');
+    const practiceActive = !!(practiceView && practiceView.classList && practiceView.classList.contains('active'));
     const isVoidActive = !!(
-        practiceView && practiceView.classList && practiceView.classList.contains('active') &&
+        practiceActive &&
         subjectView && subjectView.classList && subjectView.classList.contains('active')
     );
+    const isChaptersVoid = !!(
+        practiceActive &&
+        chaptersView && chaptersView.classList && chaptersView.classList.contains('active')
+    );
+
+    if (!isChaptersVoid && _chaptersPortalOpen) {
+        _chaptersPortalOpen = false;
+        const voidEl = document.getElementById('heartbeat-void');
+        if (voidEl && voidEl.classList) voidEl.classList.remove('hb-portal-chapters');
+        if (_voidEngine && typeof _voidEngine.setChaptersOpen === 'function') {
+            _voidEngine.setChaptersOpen(false, { instant: !isVoidActive });
+        }
+    }
+
     document.body.classList.toggle('hb-void-active', isVoidActive);
-    _renderingPaused = !isVoidActive;
+    document.body.classList.toggle('hb-chapters-void', isChaptersVoid);
+    _renderingPaused = !(isVoidActive || isChaptersVoid);
     if (!isVoidActive && _chronicleOpen) {
         closeChronicle({ silent: true });
     }
-    if (isVoidActive) {
+    if (isVoidActive || isChaptersVoid) {
         closeNavMenu();
         if (_voidEngine) _voidEngine.resize();
     }
@@ -4222,9 +4340,11 @@ export function returnToVoid() {
     closeVitals();
     closeNavMenu();
     closeChronicle({ silent: true });
+    const wasChapters = _chaptersPortalOpen || (typeof document !== 'undefined' && document.body && document.body.classList.contains('hb-chapters-void'));
     if (typeof window.switchTab === 'function') window.switchTab('practice', null);
     if (typeof window.goToSubjects === 'function') window.goToSubjects();
-    syncVoidState();
+    if (wasChapters) exitChaptersPortal({ instant: false });
+    else syncVoidState();
 }
 
 export function openPactFromVoid() {
@@ -4404,6 +4524,10 @@ export const Heartbeat = {
     openChronicle,
     closeChronicle,
     isChronicleOpen,
+    enterChaptersPortal,
+    exitChaptersPortal,
+    isChaptersPortalOpen,
+    getActiveVibe,
     getChronicleData,
     getHoldTelemetry: () => (_voidEngine && typeof _voidEngine.getHoldTelemetry === 'function' ? _voidEngine.getHoldTelemetry() : { holding: false, holdProgress: 0, disintegrate: 0, aperture: 0 }),
     getDialState: () => (_voidEngine && typeof _voidEngine.getDialState === 'function' ? _voidEngine.getDialState() : { angle: 0, targetAngle: 0, activeSlot: 0, turning: false, vibe: 'aperture', audioEnabled: true }),

@@ -1,62 +1,63 @@
 /* ============================================================================
-   styles-chapter-galaxy.css — Astrolabe Galaxy Chapter Navigator
-   Scope: #practice-chapters-view + #cg-warp-veil (Observatory aesthetic).
+   styles-chapter-galaxy.css — Full-Screen Solstice Void Chapter Navigator
+   Scope: #practice-chapters-view + #cg-warp-veil.
+   Matches the KLSR Heartbeat Void & 3D Chronicle minimal mono glass aesthetic:
+   pure #010103 void continuity, razor hairline borders, translucent dark glass,
+   tracked JetBrains Mono telemetry, and dynamic Home Vibe accent sync.
    ============================================================================ */
 
-/* ── Header View & Lens Segmented Toggles ── */
-#practice-chapters-view .cg-seg {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.14));
-  border-radius: 4px;
-  background: rgba(6, 8, 13, 0.56);
-  overflow: hidden;
+#practice-chapters-view {
+  --cg-vibe-accent: #7dd3fc;
+  --cg-glass: rgba(5, 8, 14, 0.70);
+  --cg-glass-strong: rgba(5, 8, 14, 0.90);
+  --cg-hair: rgba(255, 255, 255, 0.12);
+  --cg-hair-soft: rgba(255, 255, 255, 0.08);
+  --cg-ink: #eaf2ff;
+  --cg-ink-2: rgba(218, 232, 255, 0.78);
+  --cg-ink-3: rgba(182, 204, 236, 0.48);
+  --cg-crit: #fb7185;
+  --cg-ok: #6ee7b7;
+  --cg-flow: #7dd3fc;
+  --cg-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --cg-sans: 'IBM Plex Sans', 'Inter', system-ui, -apple-system, sans-serif;
 }
 
-#practice-chapters-view .cg-seg[hidden] {
-  display: none !important;
-}
+#practice-chapters-view[data-vibe="aperture"] { --cg-vibe-accent: #7dd3fc; }
+#practice-chapters-view[data-vibe="aether"]   { --cg-vibe-accent: #c4b5fd; }
+#practice-chapters-view[data-vibe="kinetic"]  { --cg-vibe-accent: #6ee7b7; }
+#practice-chapters-view[data-vibe="solstice"] { --cg-vibe-accent: #fcd34d; }
 
-#practice-chapters-view .cg-seg-btn {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  padding: 6px 10px;
-  cursor: pointer;
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.42));
-  transition: color 0.18s ease, background-color 0.18s ease;
-  white-space: nowrap;
-}
-
-#practice-chapters-view .cg-seg-btn + .cg-seg-btn {
-  border-left: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.12));
-}
-
-@media (hover: hover) and (pointer: fine) {
-  #practice-chapters-view .cg-seg-btn:hover {
-    color: var(--obs-bone, #F2EDE3);
-    background: rgba(242, 237, 227, 0.04);
+/* ── Full-Viewport Transparent Void Layer & Portal Bloom Entrance ── */
+@keyframes cgVoidBloom {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
-#practice-chapters-view .cg-seg-btn.is-active {
-  color: var(--obs-ink, #E5C07B);
-  background: color-mix(in srgb, var(--obs-ink, #E5C07B) 11%, transparent);
+#practice-chapters-view.active {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 25 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  animation: none !important;
+  overflow: hidden;
 }
 
-#practice-chapters-view .cg-seg-btn:focus-visible {
-  outline: 1px solid var(--obs-edge, rgba(229, 192, 123, 0.35));
-  outline-offset: -1px;
-}
-
-#chapters-mode-flow.is-cg-flow-active {
-  color: var(--mode-flow, #9CD3F0) !important;
-  border-bottom-color: var(--mode-flow, #9CD3F0) !important;
+#practice-chapters-view.active.is-void-bloom {
+  animation: cgVoidBloom 340ms cubic-bezier(0.23, 1, 0.32, 1) 70ms backwards !important;
+  transform-origin: 50% 50%;
 }
 
 /* ── Dual-Mode Switching (Galaxy vs Ledger) ── */
@@ -68,39 +69,27 @@
   display: none !important;
 }
 
-/* Minimal single-row chrome: retire duplicate ← VOID + Chapters heading and
-   align the action strip level with the fixed top-left [ ← VOID ] pill so the
-   constellation canvas claims equal tight breathing room top and bottom. */
-body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active) {
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px)) 16px !important;
-  gap: 0 !important;
-}
-
-body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mode-galaxy) {
-  overflow: hidden !important;
-}
-
-#view-practice.active:has(#practice-chapters-view.active.cg-mode-galaxy) {
-  flex: 1 1 auto;
-  min-height: 0;
-  gap: 0;
-}
-
-#practice-chapters-view.active.cg-mode-galaxy {
-  display: flex !important;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
+/* ── Single Slim Floating Void Top Bar (level with fixed top-left [ ← VOID ]) ── */
 #practice-chapters-view .practice-header {
+  position: fixed !important;
+  top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+  left: calc(108px + env(safe-area-inset-left, 0px)) !important;
+  right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+  z-index: 45 !important;
   display: flex !important;
   align-items: center !important;
-  justify-content: flex-end !important;
-  min-height: 30px;
-  padding-left: 100px;
-  margin: 0 0 12px !important;
+  justify-content: space-between !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 !important;
   gap: 8px !important;
+  pointer-events: none;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+#practice-chapters-view .practice-header > * {
+  pointer-events: auto;
 }
 
 #practice-chapters-view .practice-header .dz-back,
@@ -113,30 +102,162 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   display: flex !important;
   align-items: center !important;
   justify-content: flex-end !important;
-  gap: 8px !important;
-  flex-wrap: wrap;
+  gap: 7px !important;
+  flex-wrap: nowrap;
   min-height: 30px;
 }
 
+/* ── Void Frosted Glass Segmented Toggles (Subject, Lens, View) ── */
+#practice-chapters-view .cg-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--cg-hair);
+  border-radius: 3px;
+  background: var(--cg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-sizing: border-box;
+}
+
+#practice-chapters-view .cg-seg[hidden] {
+  display: none !important;
+}
+
+#practice-chapters-view .cg-seg-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  height: 24px;
+  padding: 0 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--cg-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cg-ink-3);
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+  white-space: nowrap;
+}
+
+#practice-chapters-view .cg-seg-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-chapters-view .cg-seg-btn:hover:not(.is-active) {
+    color: var(--cg-ink);
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+#practice-chapters-view .cg-seg-btn.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(206, 232, 255, 0.26);
+}
+
+#practice-chapters-view .cg-seg-btn:focus-visible {
+  outline: 1px solid var(--cg-vibe-accent);
+  outline-offset: -1px;
+}
+
+/* Inline Subject Switcher Dots (matching 3D Chronicle .hb-chr-dot) */
+.cg-subj-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+.cg-subj-dot.is-p { background: #4be2ff; box-shadow: 0 0 6px rgba(75, 226, 255, 0.65); }
+.cg-subj-dot.is-c { background: #bd7dff; box-shadow: 0 0 6px rgba(189, 125, 255, 0.65); }
+.cg-subj-dot.is-m { background: #ffc65c; box-shadow: 0 0 6px rgba(255, 198, 92, 0.65); }
+
+#cg-subject-seg .cg-seg-btn.is-active .cg-subj-dot {
+  opacity: 1;
+}
+
+/* Top-bar Flow & + Chapter Void Pills (matching Home .hb-pill-btn) */
+#practice-chapters-view #chapters-mode-flow,
 #practice-chapters-view .chapter-actions .btn-primary {
+  appearance: none !important;
+  height: 30px !important;
   min-height: 30px !important;
-  padding: 6px 12px !important;
-  font-size: 10px !important;
+  padding: 0 11px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--cg-hair) !important;
+  background: var(--cg-glass) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--cg-ink-2) !important;
+  font-family: var(--cg-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
   line-height: 1 !important;
   display: inline-flex !important;
   align-items: center !important;
+  gap: 6px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1) !important;
 }
 
-/* ── Galaxy Viewport Stage ── */
+#practice-chapters-view #chapters-mode-flow:active,
+#practice-chapters-view .chapter-actions .btn-primary:active {
+  transform: scale(0.97) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-chapters-view #chapters-mode-flow:hover,
+  #practice-chapters-view .chapter-actions .btn-primary:hover {
+    color: #ffffff !important;
+    border-color: rgba(206, 232, 255, 0.36) !important;
+    background: rgba(14, 20, 32, 0.84) !important;
+  }
+}
+
+#practice-chapters-view #chapters-mode-flow .mode-count {
+  color: var(--cg-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+#practice-chapters-view #chapters-mode-flow.is-cg-flow-active {
+  color: var(--cg-flow) !important;
+  border-color: rgba(125, 211, 252, 0.48) !important;
+  background: rgba(125, 211, 252, 0.12) !important;
+}
+
+#practice-chapters-view #chapters-mode-flow.is-cg-flow-active .mode-count {
+  color: var(--cg-flow) !important;
+}
+
+#practice-chapters-view .chapter-actions .btn-primary {
+  border-color: color-mix(in srgb, var(--cg-vibe-accent) 34%, rgba(255, 255, 255, 0.12)) !important;
+  color: var(--cg-ink) !important;
+}
+
+/* ── Full-Viewport Transparent Void Galaxy Stage ── */
 .cg-stage {
-  position: relative;
-  width: 100%;
-  flex: 1 1 auto;
-  min-height: 360px;
-  height: calc(100dvh - 70px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.12));
-  border-radius: 6px;
-  background: radial-gradient(ellipse at 50% 45%, rgba(12, 15, 24, 0.56) 0%, rgba(4, 5, 9, 0.88) 78%);
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
   contain: layout paint style;
   -webkit-user-select: none;
@@ -157,6 +278,10 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   cursor: grab;
 }
 
+.cg-canvas:active {
+  cursor: grabbing;
+}
+
 .cg-labels-layer {
   position: absolute;
   inset: 0;
@@ -165,76 +290,77 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   contain: layout style;
 }
 
-/* ── Collision-Resolved DOM Star Labels ── */
+/* ── Collision-Resolved Crisp Void Star Labels ── */
 .cg-label {
   position: absolute;
   top: 0;
   left: 0;
   pointer-events: auto;
   appearance: none;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 3px;
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  font-family: var(--font-body, 'IBM Plex Sans', system-ui, sans-serif);
+  font-family: var(--cg-sans);
   font-size: 11.5px;
   font-weight: 400;
   line-height: 1.25;
-  color: var(--obs-bone-2, rgba(242, 237, 227, 0.72));
-  text-shadow: 0 1px 6px rgba(4, 5, 9, 0.96), 0 0 12px rgba(4, 5, 9, 0.9);
-  transition: opacity 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  color: rgba(232, 242, 255, 0.84);
+  text-shadow: 0 1px 6px rgba(1, 1, 3, 0.98), 0 0 12px rgba(1, 1, 3, 0.92);
+  transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
 .cg-lbl-meta {
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
+  font-family: var(--cg-mono);
   font-size: 9px;
-  letter-spacing: 0.05em;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.42));
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(182, 204, 236, 0.48);
 }
 
 .cg-label.is-crit .cg-lbl-meta {
-  color: var(--obs-crit, #D9785F);
+  color: var(--cg-crit);
 }
 
 .cg-label.is-untouched {
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.45));
+  color: rgba(186, 204, 232, 0.50);
 }
 
 .cg-label.is-mock .cg-lbl-name::before {
   content: "◇ ";
   font-size: 9px;
-  color: var(--obs-ink, #E5C07B);
+  color: var(--cg-vibe-accent);
 }
 
 .cg-label.is-flow-picked {
-  color: var(--mode-flow, #9CD3F0);
-  background: rgba(8, 12, 20, 0.72);
-  box-shadow: 0 0 0 1px rgba(156, 211, 240, 0.32);
+  color: var(--cg-flow);
+  background: rgba(5, 10, 18, 0.84);
+  border-color: rgba(125, 211, 252, 0.36);
 }
 
 .cg-label.is-flow-picked::before {
   content: attr(data-flow-order);
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
+  font-family: var(--cg-mono);
   font-size: 9px;
   font-weight: 600;
-  color: var(--mode-flow, #9CD3F0);
+  color: var(--cg-flow);
   margin-right: 2px;
 }
 
 .cg-label.is-hovered,
 .cg-label.is-locked {
-  color: var(--obs-bone, #F2EDE3);
-  background: rgba(8, 10, 16, 0.78);
-  box-shadow: 0 0 0 1px var(--obs-edge, rgba(229, 192, 123, 0.28));
+  color: #ffffff;
+  background: rgba(5, 8, 14, 0.86);
+  border-color: color-mix(in srgb, var(--cg-vibe-accent) 44%, rgba(255, 255, 255, 0.16));
 }
 
 .cg-label.is-dimmed {
-  opacity: 0.15 !important;
+  opacity: 0.14 !important;
 }
 
 .cg-label[data-tier="hidden"] {
@@ -243,22 +369,22 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 }
 
 .cg-label:focus-visible {
-  outline: 1px solid var(--obs-ink, #E5C07B);
+  outline: 1px solid var(--cg-vibe-accent);
   outline-offset: 2px;
 }
 
-/* ── Top HUD: Search Beam & Zoom Micro-Controls ── */
+/* ── Search Beam & Zoom Controls (Bottom Corners on Desktop, Below Top Bar on Narrow) ── */
 .cg-hud-top {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
-  z-index: 4;
+  z-index: 6;
 }
 
 .cg-search-wrap {
@@ -266,18 +392,25 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
-  border-radius: 5px;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.14));
-  background: rgba(8, 10, 16, 0.90);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  width: min(270px, 52vw);
+  border-radius: 3px;
+  border: 1px solid var(--cg-hair);
+  background: var(--cg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  width: 204px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.cg-search-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--cg-vibe-accent) 52%, rgba(255, 255, 255, 0.18));
+  background: var(--cg-glass-strong);
 }
 
 .cg-search-icon {
   font-size: 13px;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.45));
+  color: var(--cg-ink-3);
   line-height: 1;
 }
 
@@ -287,20 +420,21 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   background: transparent;
   border: 0;
   outline: none;
-  color: var(--obs-bone, #F2EDE3);
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 11.5px;
+  color: var(--cg-ink);
+  font-family: var(--cg-mono);
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 
 .cg-search-input::placeholder {
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.42));
+  color: var(--cg-ink-3);
 }
 
 .cg-search-count {
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10px;
-  color: var(--obs-ink, #E5C07B);
+  font-family: var(--cg-mono);
+  font-size: 9.5px;
+  color: var(--cg-vibe-accent);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -310,7 +444,7 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   border: 0;
   padding: 2px 4px;
   cursor: pointer;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.48));
+  color: var(--cg-ink-3);
   font-size: 14px;
   line-height: 1;
 }
@@ -324,15 +458,17 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 
 .cg-ghost-pill {
   appearance: none;
-  height: 34px;
+  height: 32px;
   padding: 0 11px;
-  border-radius: 5px;
-  border: 1px dashed rgba(217, 120, 95, 0.45);
-  background: rgba(16, 10, 12, 0.8);
-  color: var(--obs-crit, #D9785F);
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  border-radius: 3px;
+  border: 1px dashed rgba(251, 113, 133, 0.45);
+  background: rgba(18, 6, 10, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--cg-crit);
+  font-family: var(--cg-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -340,10 +476,11 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 .cg-zoom-controls {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.14));
-  border-radius: 5px;
-  background: rgba(8, 10, 16, 0.90);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--cg-hair);
+  border-radius: 3px;
+  background: var(--cg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   overflow: hidden;
 }
 
@@ -351,55 +488,57 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   appearance: none;
   background: transparent;
   border: 0;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 30px;
   padding: 0;
   cursor: pointer;
-  color: var(--obs-bone-2, rgba(242, 237, 227, 0.68));
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 14px;
+  color: var(--cg-ink-2);
+  font-family: var(--cg-mono);
+  font-size: 13px;
   line-height: 1;
-  transition: color 0.16s ease, background-color 0.16s ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .cg-zoom-btn + .cg-zoom-btn {
-  border-left: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.12));
+  border-left: 1px solid var(--cg-hair-soft);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .cg-zoom-btn:hover {
-    color: var(--obs-bone, #F2EDE3);
-    background: rgba(242, 237, 227, 0.06);
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
   }
 }
 
-/* ── Bottom HUD: Sector Pills, Floating Inspector & Flow Flight-Path Dock ── */
+/* ── Bottom Center HUD: Unit Sector Pills, Clinical Inspector & Flow Dock ── */
 .cg-hud-bottom {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: min(740px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   pointer-events: none;
-  z-index: 4;
+  z-index: 8;
 }
 
 .cg-sector-bar {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 4px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.14));
-  background: rgba(8, 10, 16, 0.90);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  padding: 3px;
+  border-radius: 3px;
+  border: 1px solid var(--cg-hair);
+  background: var(--cg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .cg-sector-bar::-webkit-scrollbar {
@@ -414,49 +553,52 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   appearance: none;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 5px 11px;
+  border-radius: 2px;
+  padding: 5px 10px;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10px;
+  gap: 5px;
+  font-family: var(--cg-mono);
+  font-size: 9.5px;
   font-weight: 500;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.5));
-  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+  color: var(--cg-ink-3);
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
 .cg-sector-cnt {
-  opacity: 0.65;
+  opacity: 0.62;
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .cg-sector-pill.is-active {
-  color: var(--obs-ink, #E5C07B);
-  background: color-mix(in srgb, var(--obs-ink, #E5C07B) 12%, transparent);
-  border-color: color-mix(in srgb, var(--obs-ink, #E5C07B) 36%, transparent);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.10);
+  border-color: color-mix(in srgb, var(--cg-vibe-accent) 44%, rgba(255, 255, 255, 0.14));
 }
 
 @media (hover: hover) and (pointer: fine) {
   .cg-sector-pill:hover:not(.is-active) {
-    color: var(--obs-bone, #F2EDE3);
-    background: rgba(242, 237, 227, 0.05);
+    color: var(--cg-ink);
+    background: rgba(255, 255, 255, 0.05);
   }
 }
 
-/* Floating Orbital Inspector */
+/* Floating Clinical Orbital Inspector (matches Heartbeat Vitals card grammar) */
 .cg-inspector {
   pointer-events: auto;
   width: min(520px, 100%);
-  padding: 12px 15px;
-  border-radius: 6px;
-  border: 1px solid var(--obs-edge, rgba(229, 192, 123, 0.28));
-  background: rgba(8, 10, 16, 0.94);
-  box-shadow: 0 18px 46px -14px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  padding: 13px 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: var(--cg-glass-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.88);
 }
 
 .cg-inspector[hidden] {
@@ -468,105 +610,114 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 9.5px;
-  letter-spacing: 0.16em;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.5));
+  font-family: var(--cg-mono);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--cg-ink-3);
 }
 
 .cg-ins-wt {
-  color: var(--obs-ink, #E5C07B);
+  color: var(--cg-vibe-accent);
 }
 
 .cg-ins-name {
-  margin-top: 3px;
-  font-family: var(--font-display, 'Cormorant Garamond', Georgia, serif);
-  font-style: italic;
-  font-size: 22px;
+  margin-top: 5px;
+  font-family: var(--cg-sans);
+  font-size: 17px;
   font-weight: 500;
-  line-height: 1.12;
-  color: var(--obs-bone, #F2EDE3);
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: #ffffff;
 }
 
 .cg-ins-stats {
-  margin-top: 6px;
+  margin-top: 7px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 11px;
-  color: var(--obs-bone-2, rgba(242, 237, 227, 0.7));
+  font-family: var(--cg-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cg-ink-2);
 }
 
 .cg-ins-stat b {
-  color: var(--obs-bone, #F2EDE3);
+  color: #ffffff;
   font-weight: 600;
 }
 
 .cg-ins-stat.is-crit b,
 .cg-ins-stat.is-crit {
-  color: var(--obs-crit, #D9785F);
+  color: var(--cg-crit);
 }
 
 .cg-ins-actions {
   margin-top: 11px;
   padding-top: 10px;
-  border-top: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.12));
+  border-top: 1px solid var(--cg-hair-soft);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .cg-ins-btn {
   appearance: none;
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 11px;
-  border-radius: 4px;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.2));
-  background: rgba(242, 237, 227, 0.04);
-  color: var(--obs-bone-2, rgba(242, 237, 227, 0.8));
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10.5px;
+  border-radius: 3px;
+  border: 1px solid var(--cg-hair);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--cg-ink-2);
+  font-family: var(--cg-mono);
+  font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cg-ins-btn:active {
+  transform: scale(0.97);
 }
 
 .cg-ins-btn.is-primary {
   flex: 1 1 auto;
-  border-color: color-mix(in srgb, var(--obs-ink, #E5C07B) 55%, transparent);
-  background: color-mix(in srgb, var(--obs-ink, #E5C07B) 14%, transparent);
-  color: var(--obs-bone, #F2EDE3);
+  border-color: color-mix(in srgb, var(--cg-vibe-accent) 55%, rgba(255, 255, 255, 0.18));
+  background: color-mix(in srgb, var(--cg-vibe-accent) 14%, rgba(5, 8, 14, 0.6));
+  color: #ffffff;
 }
 
 .cg-ins-btn.is-danger {
-  color: var(--obs-crit, #D9785F);
-  border-color: color-mix(in srgb, var(--obs-crit, #D9785F) 35%, transparent);
+  color: var(--cg-crit);
+  border-color: rgba(251, 113, 133, 0.34);
 }
 
 .cg-ins-close {
   appearance: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 4px;
-  border: 1px solid var(--obs-hair, rgba(229, 192, 123, 0.16));
+  width: 34px;
+  height: 34px;
+  border-radius: 3px;
+  border: 1px solid var(--cg-hair);
   background: transparent;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.55));
-  font-size: 16px;
+  color: var(--cg-ink-3);
+  font-size: 15px;
   cursor: pointer;
 }
 
-/* Flow Flight-Path Dock */
+/* Flow Flight-Path Dock (matches 3D Chronicle floating bottom dock) */
 .cg-flow-dock {
   pointer-events: auto;
-  width: min(720px, 100%);
+  width: min(680px, 100%);
   padding: 11px 14px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--mode-flow, #9CD3F0) 38%, transparent);
-  background: rgba(8, 11, 18, 0.94);
-  box-shadow: 0 16px 42px -12px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: var(--cg-glass-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.86);
 }
 
 .cg-flow-dock[hidden] {
@@ -582,10 +733,10 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 }
 
 .cg-flow-kicker {
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
+  font-family: var(--cg-mono);
   font-size: 9.5px;
-  letter-spacing: 0.15em;
-  color: var(--mode-flow, #9CD3F0);
+  letter-spacing: 0.18em;
+  color: var(--cg-flow);
 }
 
 .cg-flow-tools {
@@ -600,15 +751,17 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   border: 0;
   padding: 2px 4px;
   cursor: pointer;
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-family: var(--cg-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.52));
+  color: var(--cg-ink-3);
 }
 
-.cg-flow-tool:hover {
-  color: var(--obs-bone, #F2EDE3);
+@media (hover: hover) and (pointer: fine) {
+  .cg-flow-tool:hover {
+    color: #ffffff;
+  }
 }
 
 .cg-flow-row {
@@ -633,8 +786,9 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 }
 
 .cg-flow-hint {
+  font-family: var(--cg-sans);
   font-size: 12px;
-  color: var(--obs-bone-3, rgba(242, 237, 227, 0.5));
+  color: var(--cg-ink-3);
 }
 
 .cg-flow-chip {
@@ -642,12 +796,12 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--mode-flow, #9CD3F0) 35%, transparent);
-  background: color-mix(in srgb, var(--mode-flow, #9CD3F0) 10%, transparent);
-  color: var(--obs-bone, #F2EDE3);
-  font-family: var(--font-body, system-ui, sans-serif);
+  padding: 4px 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: rgba(125, 211, 252, 0.10);
+  color: var(--cg-ink);
+  font-family: var(--cg-sans);
   font-size: 11.5px;
   white-space: nowrap;
   cursor: pointer;
@@ -655,35 +809,36 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 
 .cg-flow-idx,
 .cg-flow-q {
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
+  font-family: var(--cg-mono);
   font-size: 9.5px;
-  color: var(--mode-flow, #9CD3F0);
+  color: var(--cg-flow);
+  font-variant-numeric: tabular-nums;
 }
 
 .cg-flow-launch {
   flex: none;
   appearance: none;
-  min-height: 36px;
-  padding: 0 15px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--mode-flow, #9CD3F0) 60%, transparent);
-  background: color-mix(in srgb, var(--mode-flow, #9CD3F0) 16%, transparent);
-  color: var(--mode-flow, #9CD3F0);
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10.5px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(125, 211, 252, 0.54);
+  background: rgba(125, 211, 252, 0.14);
+  color: #ffffff;
+  font-family: var(--cg-mono);
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .cg-flow-launch:disabled {
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: default;
 }
 
-/* Empty State */
+/* ── Empty State ── */
 .cg-empty {
   position: absolute;
   inset: 0;
@@ -701,29 +856,155 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
 }
 
 .cg-empty-kicker {
-  font-family: var(--font-num, 'IBM Plex Mono', ui-monospace, monospace);
-  font-size: 10px;
-  letter-spacing: 0.22em;
-  color: var(--obs-ink, #E5C07B);
+  font-family: var(--cg-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.24em;
+  color: var(--cg-vibe-accent);
 }
 
 .cg-empty-title {
-  margin: 8px 0 6px;
-  font-family: var(--font-display, 'Cormorant Garamond', Georgia, serif);
-  font-style: italic;
-  font-size: 28px;
-  font-weight: 400;
-  color: var(--obs-bone, #F2EDE3);
+  margin: 10px 0 6px;
+  font-family: var(--cg-sans);
+  font-size: 22px;
+  font-weight: 500;
+  color: #ffffff;
 }
 
 .cg-empty-sub {
   margin: 0 0 18px;
   max-width: 36ch;
+  font-family: var(--cg-sans);
   font-size: 13px;
-  color: var(--obs-bone-2, rgba(242, 237, 227, 0.62));
+  line-height: 1.5;
+  color: var(--cg-ink-2);
 }
 
-/* ── GPU-Only Interruptible Warp Veil ── */
+/* ── Unified Void Ledger Mode (cg-mode-ledger) ── */
+#practice-chapters-view.cg-mode-ledger {
+  background: radial-gradient(ellipse at 50% 35%, rgba(4, 6, 12, 0.56) 0%, rgba(1, 1, 3, 0.84) 100%) !important;
+}
+
+#practice-chapters-view.cg-mode-ledger #chapters-list-container {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  width: min(880px, 100%);
+  margin: 0 auto !important;
+  padding: calc(64px + env(safe-area-inset-top, 0px)) 20px calc(36px + env(safe-area-inset-bottom, 0px)) !important;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+#practice-chapters-view.cg-mode-ledger .chapter-item {
+  flex: 0 0 auto !important;
+  min-height: 48px !important;
+  height: auto !important;
+  overflow: visible !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto !important;
+  align-items: center !important;
+  gap: 12px 16px !important;
+  padding: 12px 16px !important;
+  margin: 0 !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--cg-hair-soft) !important;
+  background: var(--cg-glass) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: none !important;
+  color: var(--cg-ink) !important;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-chapters-view.cg-mode-ledger .chapter-item:hover {
+    border-color: color-mix(in srgb, var(--cg-vibe-accent) 42%, rgba(255, 255, 255, 0.14)) !important;
+    background: rgba(10, 14, 24, 0.82) !important;
+    transform: none !important;
+  }
+}
+
+#practice-chapters-view.cg-mode-ledger .chapter-item-title {
+  font-family: var(--cg-sans) !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: var(--cg-ink) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#practice-chapters-view.cg-mode-ledger .chapter-stat-pill,
+#practice-chapters-view.cg-mode-ledger .chapter-item-rate,
+#practice-chapters-view.cg-mode-ledger .chapter-coverage {
+  font-family: var(--cg-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.12em !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--cg-ink-3) !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+}
+
+#practice-chapters-view.cg-mode-ledger .chapter-item-rate {
+  color: var(--cg-ink-2) !important;
+}
+
+#practice-chapters-view.cg-mode-ledger .mock-chapter-badge {
+  font-family: var(--cg-mono) !important;
+  font-size: 8.5px !important;
+  letter-spacing: 0.16em !important;
+  padding: 2px 5px !important;
+  border-radius: 2px !important;
+  border: 1px solid color-mix(in srgb, var(--cg-vibe-accent) 42%, transparent) !important;
+  color: var(--cg-vibe-accent) !important;
+  background: color-mix(in srgb, var(--cg-vibe-accent) 10%, transparent) !important;
+}
+
+#practice-chapters-view.cg-mode-ledger .chapter-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#practice-chapters-view.cg-mode-ledger .rename-chapter,
+#practice-chapters-view.cg-mode-ledger .delete-chapter {
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cg-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-chapters-view.cg-mode-ledger .rename-chapter:hover {
+    color: #ffffff;
+    border-color: var(--cg-hair);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  #practice-chapters-view.cg-mode-ledger .delete-chapter:hover {
+    color: var(--cg-crit);
+    border-color: rgba(251, 113, 133, 0.36);
+    background: rgba(251, 113, 133, 0.08);
+  }
+}
+
+/* ── GPU-Only Interruptible Void Warp Veil ── */
 .cg-warp-veil {
   position: fixed;
   inset: 0;
@@ -733,8 +1014,8 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   transform: scale(0.92);
   transform-origin: var(--warp-x, 50%) var(--warp-y, 50%);
   background: radial-gradient(circle at var(--warp-x, 50%) var(--warp-y, 50%),
-    var(--warp-color, rgba(143, 191, 224, 0.28)) 0%,
-    rgba(6, 7, 10, 0.96) 56%);
+    var(--warp-color, rgba(125, 211, 252, 0.24)) 0%,
+    rgba(1, 1, 3, 0.97) 54%);
   will-change: transform, opacity;
   transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -754,82 +1035,118 @@ body:not(.hb-void-active) .main-content:has(#practice-chapters-view.active.cg-mo
   transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-/* ── Responsive iPad & Small Viewports ── */
-#practice-chapters-view .dz-title {
-  white-space: nowrap;
+/* ── Responsive iPad & Compact Viewports ── */
+@media (max-width: 1120px) {
+  .cg-hud-top {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+  .cg-hud-bottom {
+    width: calc(100vw - 28px);
+  }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 860px) {
   #practice-chapters-view .practice-header {
-    padding-left: 96px;
-    gap: 6px 8px !important;
+    left: calc(102px + env(safe-area-inset-left, 0px)) !important;
+    right: 12px !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
   }
-  .cg-sector-bar {
-    max-width: calc(100% - 92px);
+  #practice-chapters-view .chapter-actions {
+    flex-wrap: wrap;
+    gap: 5px !important;
+  }
+  .cg-hud-top {
+    top: calc(88px + env(safe-area-inset-top, 0px));
+  }
+  .cg-search-wrap {
+    width: min(200px, 52vw);
   }
 }
 
 @media (max-width: 620px) {
-  #practice-chapters-view .practice-header {
-    padding-left: 92px;
-    margin-bottom: 10px !important;
-  }
-  .cg-stage {
-    min-height: 320px;
-  }
-  .cg-search-wrap {
-    width: min(210px, 54vw);
+  #practice-chapters-view .cg-seg-btn {
+    padding: 0 7px;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
   }
   .cg-zoom-btn {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 34px;
   }
   .cg-ins-btn {
-    min-height: 44px;
+    min-height: 40px;
+  }
+  #practice-chapters-view.cg-mode-ledger .chapter-item {
+    grid-template-columns: minmax(0, 1fr) auto auto !important;
+  }
+  #practice-chapters-view.cg-mode-ledger .chapter-reticle,
+  #practice-chapters-view.cg-mode-ledger .chapter-coverage {
+    display: none !important;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .cg-search-wrap,
-  .cg-zoom-controls,
-  .cg-sector-bar,
-  .cg-inspector,
-  .cg-flow-dock {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: #0B0D13;
-  }
-}
-
-@media (prefers-contrast: more) {
+  #practice-chapters-view .cg-seg,
+  #practice-chapters-view #chapters-mode-flow,
+  #practice-chapters-view .chapter-actions .btn-primary,
   .cg-search-wrap,
   .cg-zoom-controls,
   .cg-sector-bar,
   .cg-inspector,
   .cg-flow-dock,
-  .cg-stage {
-    border-color: rgba(242, 237, 227, 0.38);
+  #practice-chapters-view.cg-mode-ledger .chapter-item {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: #06080E !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  #practice-chapters-view .cg-seg,
+  .cg-search-wrap,
+  .cg-zoom-controls,
+  .cg-sector-bar,
+  .cg-inspector,
+  .cg-flow-dock {
+    border-color: rgba(234, 242, 255, 0.40);
   }
 }
 
 /* ── Reduced Motion & Calm Mode ── */
+@keyframes cgVoidFadeOnly {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+html.fx-effects-off #practice-chapters-view.active.is-void-bloom {
+  animation: cgVoidFadeOnly 160ms ease backwards !important;
+}
+
 html.fx-effects-off .cg-warp-veil {
-  transition: opacity 0.12s ease !important;
+  transition: opacity 120ms ease !important;
   transform: none !important;
 }
+
 html.fx-effects-off .cg-label {
-  transition: opacity 0.12s ease !important;
+  transition: opacity 120ms ease !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #practice-chapters-view.active.is-void-bloom {
+    animation: cgVoidFadeOnly 160ms ease backwards !important;
+  }
   .cg-warp-veil {
-    transition: opacity 0.15s ease !important;
+    transition: opacity 150ms ease !important;
     transform: none !important;
   }
   .cg-label,
   .cg-seg-btn,
   .cg-zoom-btn,
-  .cg-sector-pill {
-    transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease !important;
+  .cg-sector-pill,
+  .cg-ins-btn {
+    transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease !important;
   }
 }

@@ -385,9 +385,14 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         edges.push(...sectorEdges);
 
         let sx = 0, sy = 0;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         for (const nd of nodes) {
             sx += nd.x;
             sy += nd.y;
+            if (nd.x < minX) minX = nd.x;
+            if (nd.x > maxX) maxX = nd.x;
+            if (nd.y < minY) minY = nd.y;
+            if (nd.y > maxY) maxY = nd.y;
             positions.set(nd.key, {
                 x: nd.x,
                 y: nd.y,
@@ -402,11 +407,29 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         for (const nd of nodes) {
             maxRad = Math.max(maxRad, Math.hypot(nd.x - cx, nd.y - cy) + 46);
         }
+        // Position unit header cleanly outside/above the cluster crest so it never sits over stars
+        let hx = (minX + maxX) * 0.5;
+        let hy = minY - 38;
+        // If too close to any star (including neighboring sectors), nudge cleanly outward into open space
+        for (let step = 0; step < 6; step++) {
+            let crowded = false;
+            for (const other of allNodes) {
+                if (Math.hypot(other.x - hx, other.y - hy) < 54) {
+                    crowded = true;
+                    break;
+                }
+            }
+            if (!crowded) break;
+            hx += Math.cos(meta.aMid) * 16;
+            hy -= 14;
+        }
         sectors.push({
             id: g.id,
             label: g.label,
             cx,
             cy,
+            hx,
+            hy,
             radius: maxRad,
             count: nodes.length,
             angle: meta.aMid,
@@ -421,6 +444,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         const arcSpan = Math.min(Math.PI * 0.46, Math.max(0.28, (mCount - 1) * 0.16));
         const rMock = R * 1.01;
         let mxSum = 0, mySum = 0;
+        let mMinY = Infinity;
         const mockNodes = [];
         for (let i = 0; i < mCount; i++) {
             const ang = mCount === 1 ? arcCenter : arcCenter - arcSpan * 0.5 + (i / (mCount - 1)) * arcSpan;
@@ -436,6 +460,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
             mockNodes.push({ key: item.key, x, y, unitId: 'mocks' });
             mxSum += x;
             mySum += y;
+            if (y < mMinY) mMinY = y;
         }
         if (mockNodes.length > 1) {
             for (let i = 0; i < mockNodes.length - 1; i++) {
@@ -447,6 +472,8 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
             label: 'Transits',
             cx: mxSum / mCount,
             cy: mySum / mCount,
+            hx: mxSum / mCount,
+            hy: mMinY - 28,
             radius: Math.max(80, arcSpan * rMock * 0.55 + 45),
             count: mCount,
             angle: arcCenter,
@@ -547,9 +574,10 @@ export function computeOrreryLayout(chapters, subject, opts = {}) {
 
 /**
  * Greedy 8-slot AABB label collision resolver.
- * Guarantees zero overlap between visible labels and avoids star cores.
+ * Guarantees zero overlap between visible labels, avoids star cores, and
+ * excludes hard obstacle boxes (unit headers, orrery ring labels, center core).
  */
-export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
+export function resolveLabelCollisions(items, viewportRect, safeInsets = {}, obstacles = []) {
     const W = Math.max(1, viewportRect && viewportRect.width ? viewportRect.width : 800);
     const H = Math.max(1, viewportRect && viewportRect.height ? viewportRect.height : 600);
     const padL = safeInsets.left ?? 14;
@@ -568,12 +596,13 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
     const results = new Map();
     const marginX = 8;
     const marginY = 6;
+    const obsList = Array.isArray(obstacles) ? obstacles : [];
 
     const starBoxes = sorted.map(it => ({
         key: it.key,
         sx: it.sx,
         sy: it.sy,
-        r: (it.starR || 12) + 4,
+        r: (it.starR || 9) + 5,
     }));
 
     function rectHitsStar(rx, ry, rw, rh, ownKey) {
@@ -585,6 +614,17 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
             const dx = s.sx - cx;
             const dy = s.sy - cy;
             if (dx * dx + dy * dy < s.r * s.r) return true;
+        }
+        return false;
+    }
+
+    function rectHitsObstacle(rx, ry, rw, rh) {
+        for (let i = 0; i < obsList.length; i++) {
+            const o = obsList[i];
+            if (!o) continue;
+            if (rx < o.x + o.w && rx + rw > o.x && ry < o.y + o.h && ry + rh > o.y) {
+                return true;
+            }
         }
         return false;
     }
@@ -605,7 +645,7 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
     }
 
     function candidatesFor(it, w, h) {
-        const off = (it.starR || 12) + 8;
+        const off = (it.starR || 9) + 9;
         const diag = off * 0.78;
         const { sx, sy } = it;
         return [
@@ -635,6 +675,7 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
             for (const slot of slots) {
                 if (!inSafeBounds(slot.x, slot.y, tier.w, h)) continue;
                 if (rectHitsStar(slot.x, slot.y, tier.w, h, it.key)) continue;
+                if (rectHitsObstacle(slot.x, slot.y, tier.w, h)) continue;
                 if (rectOverlapArea(slot.x, slot.y, tier.w, h) === 0) {
                     chosen = { visible: true, mode: tier.mode, x: slot.x, y: slot.y, w: tier.w, h, anchor: slot.anchor };
                     break;
@@ -652,7 +693,9 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}) {
             for (const slot of slots) {
                 const cx = Math.max(padL, Math.min(W - padR - w, slot.x));
                 const cy = Math.max(padT, Math.min(H - padB - h, slot.y));
-                const pen = rectOverlapArea(cx, cy, w, h) + (rectHitsStar(cx, cy, w, h, it.key) ? 400 : 0);
+                const pen = rectOverlapArea(cx, cy, w, h)
+                    + (rectHitsStar(cx, cy, w, h, it.key) ? 400 : 0)
+                    + (rectHitsObstacle(cx, cy, w, h) ? 500 : 0);
                 if (pen < bestPenalty) {
                     bestPenalty = pen;
                     bestSlot = { visible: true, mode: w < fullW ? 'short' : 'full', x: cx, y: cy, w, h, anchor: slot.anchor };
@@ -843,6 +886,7 @@ class AstrolabeGalaxyController {
         this._dialCanvas = null;
         this._dialHalf = 0;
         this._starSprites = null;
+        this._unitHeaderRects = [];
         this._labelsDirty = true;
         this._lastInteractMs = 0;
         this._lastDrawAtMs = 0;
@@ -874,25 +918,37 @@ class AstrolabeGalaxyController {
         }
     }
 
+    _readActiveVibe() {
+        if (!isBrowser) return 'aperture';
+        try {
+            if (window.Heartbeat && typeof window.Heartbeat.getActiveVibe === 'function') {
+                return window.Heartbeat.getActiveVibe() || 'aperture';
+            }
+        } catch (_) {}
+        const dial = document.getElementById('hb-dial');
+        return (dial && dial.dataset && dial.dataset.vibe) || 'aperture';
+    }
+
     _readPalette() {
-        if (!isBrowser || typeof getComputedStyle !== 'function' || !document.documentElement) {
-            return {
-                ink: [229, 192, 123], bone: [242, 237, 227], ok: [169, 201, 164],
-                warn: [217, 179, 106], crit: [217, 120, 95], flow: [156, 211, 240],
-                phys: [143, 191, 224], chem: [169, 201, 164], math: [229, 192, 123],
-            };
-        }
-        const cs = getComputedStyle(document.documentElement);
+        const vibeMap = {
+            aperture: [125, 211, 252], // #7dd3fc
+            aether:   [196, 181, 253], // #c4b5fd
+            kinetic:  [110, 231, 183], // #6ee7b7
+            solstice: [252, 211, 77],  // #fcd34d
+        };
+        const vibe = this._readActiveVibe();
+        const vibeRgb = vibeMap[vibe] || vibeMap.aperture;
         return {
-            ink:  _hexToRgb(cs.getPropertyValue('--obs-ink'), [229, 192, 123]),
-            bone: _hexToRgb(cs.getPropertyValue('--obs-bone'), [242, 237, 227]),
-            ok:   _hexToRgb(cs.getPropertyValue('--obs-ok'), [169, 201, 164]),
-            warn: _hexToRgb(cs.getPropertyValue('--obs-warn'), [217, 179, 106]),
-            crit: _hexToRgb(cs.getPropertyValue('--obs-crit'), [217, 120, 95]),
-            flow: _hexToRgb(cs.getPropertyValue('--mode-flow'), [156, 211, 240]),
-            phys: _hexToRgb(cs.getPropertyValue('--obs-subj-phys'), [143, 191, 224]),
-            chem: _hexToRgb(cs.getPropertyValue('--obs-subj-chem'), [169, 201, 164]),
-            math: _hexToRgb(cs.getPropertyValue('--obs-subj-math'), [229, 192, 123]),
+            vibe,
+            ink:  vibeRgb,
+            bone: [236, 244, 255], // pure xenon white matching Heartbeat Void
+            ok:   [110, 231, 183], // #6ee7b7
+            warn: [252, 211, 77],  // #fcd34d
+            crit: [251, 113, 133], // #fb7185 clinical rose-crimson (replaces fuzzy orange)
+            flow: [125, 211, 252], // #7dd3fc
+            phys: [75, 226, 255],  // #4be2ff (matches 3D Chronicle .hb-chr-dot.is-p)
+            chem: [189, 125, 255], // #bd7dff (matches 3D Chronicle .hb-chr-dot.is-c)
+            math: [255, 198, 92],  // #ffc65c (matches 3D Chronicle .hb-chr-dot.is-m)
         };
     }
 
@@ -908,45 +964,50 @@ class AstrolabeGalaxyController {
         const subj = this._subjectRgb();
         this._colors = {
             subj,
-            nebula0: _rgba(subj, 0.055),
-            nebula1: _rgba(pal.ink, 0.02),
-            dialOuter: _rgba(pal.ink, 0.075),
-            dialInner: _rgba(pal.bone, 0.04),
-            tickMajor: _rgba(pal.ink, 0.14),
-            tickMinor: _rgba(pal.ink, 0.06),
-            edgeIdle: _rgba(subj, 0.15),
-            edgeChord: _rgba(subj, 0.08),
-            edgeHl: _rgba(pal.ink, 0.42),
-            edgeDim: _rgba(subj, 0.04),
-            beadIdle: _rgba(pal.bone, 0.22),
-            beadHl: _rgba(pal.bone, 0.55),
-            secIdle: _rgba(pal.bone, 0.12),
-            secHl: _rgba(pal.ink, 0.32),
-            ringPrio: _rgba(pal.crit, 0.22),
-            ringOther: _rgba(pal.ink, 0.13),
-            ringLbl: _rgba(pal.bone, 0.32),
-            coreLbl: _rgba(pal.bone, 0.68),
-            flowSpline: _rgba(pal.flow, 0.72),
-            flowRing: _rgba(pal.flow, 0.95),
-            flowMoon: _rgba(pal.flow, 0.78),
-            critMoon: _rgba(pal.crit, 0.92),
-            beam: _rgba(pal.ink, 0.34),
-            planetRingIdle: _rgba(pal.bone, 0.22),
-            planetRingUntouched: _rgba(pal.bone, 0.14),
-            planetRingFlow: _rgba(pal.flow, 0.28),
-            covArc: _rgba(pal.ink, 0.78),
-            covArcFlow: _rgba(pal.flow, 0.78),
-            untouchedStroke: _rgba(subj, 0.45),
-            untouchedDot: _rgba(subj, 0.55),
-            glint: _rgba(pal.bone, 0.65),
-            mockFill: _rgba(subj, 0.92),
-            mockCritFill: _rgba(pal.crit, 0.92),
-            mockMasterFill: _rgba(pal.bone, 0.92),
-            mockFlowFill: _rgba(pal.flow, 0.92),
-            mockStroke: _rgba(pal.ink, 0.85),
-            reticleLock: _rgba(pal.ink, 0.95),
-            reticleHover: _rgba(pal.ink, 0.72),
-            reticleFlow: _rgba(pal.flow, 0.95),
+            dialOuter: 'rgba(204, 224, 255, 0.095)',
+            dialInner: 'rgba(204, 224, 255, 0.045)',
+            dialSight: _rgba(pal.ink, 0.28),
+            dialAxis:  'rgba(214, 232, 255, 0.14)',
+            tickMajor: 'rgba(216, 234, 255, 0.14)',
+            tickMinor: 'rgba(204, 224, 255, 0.055)',
+            edgeIdle:  _rgba(subj, 0.16),
+            edgeChord: _rgba(subj, 0.075),
+            edgeHl:    _rgba(pal.ink, 0.46),
+            edgeDim:   _rgba(subj, 0.035),
+            beadIdle:  _rgba(pal.bone, 0.28),
+            beadHl:    _rgba(pal.bone, 0.72),
+            secIdle:   'rgba(204, 224, 255, 0.44)',
+            secHl:     _rgba(pal.ink, 0.90),
+            secRule:   _rgba(pal.ink, 0.30),
+            ringPrio:  _rgba(pal.crit, 0.26),
+            ringOther: 'rgba(206, 228, 255, 0.11)',
+            ringLbl:   'rgba(206, 228, 255, 0.44)',
+            coreLbl:   'rgba(232, 242, 255, 0.78)',
+            coreRing:  _rgba(pal.ink, 0.48),
+            coreCross: 'rgba(208, 228, 255, 0.28)',
+            flowSpline: _rgba(pal.flow, 0.78),
+            flowRing:   _rgba(pal.flow, 0.94),
+            flowMoon:   _rgba(pal.flow, 0.84),
+            critMoon:   _rgba(pal.crit, 0.96),
+            critRing:   _rgba(pal.crit, 0.72),
+            beam:       _rgba(pal.ink, 0.38),
+            planetRingIdle:      'rgba(216, 232, 255, 0.17)',
+            planetRingUntouched: 'rgba(204, 224, 255, 0.10)',
+            planetRingFlow:      _rgba(pal.flow, 0.34),
+            covArc:     _rgba(pal.ink, 0.86),
+            covArcFlow: _rgba(pal.flow, 0.88),
+            covArcOk:   _rgba(pal.ok, 0.86),
+            untouchedStroke: 'rgba(204, 224, 255, 0.38)',
+            untouchedDot:    _rgba(subj, 0.72),
+            glint:      'rgba(244, 250, 255, 0.86)',
+            mockFill:       _rgba(subj, 0.94),
+            mockCritFill:   _rgba(pal.crit, 0.94),
+            mockMasterFill: _rgba(pal.bone, 0.96),
+            mockFlowFill:   _rgba(pal.flow, 0.96),
+            mockStroke:     'rgba(236, 244, 255, 0.72)',
+            reticleLock:  _rgba(pal.ink, 0.96),
+            reticleHover: _rgba(pal.ink, 0.78),
+            reticleFlow:  _rgba(pal.flow, 0.96),
         };
     }
 
@@ -954,57 +1015,71 @@ class AstrolabeGalaxyController {
         if (!isBrowser || typeof document.createElement !== 'function') return;
         const size = 128;
         const mid = 64;
-        const sr = 22; // nominal star radius inside 128x128 sprite
+        const sr = 18; // nominal crisp optical star radius inside 128x128 sprite
         const pal = this._palette;
         const subj = this._subjectRgb();
 
-        const make = (coreRgb, auraScale, auraAlpha, isMastered, isCoreOnly) => {
+        const make = (coreRgb, auraScale, auraAlpha, opts = {}) => {
             const c = document.createElement('canvas');
             c.width = size;
             c.height = size;
             const g = c.getContext('2d');
             if (!g) return c;
 
+            // Tight exponential-falloff optical halo (crisp starlight, zero large fuzzy fog)
             const auraR = sr * auraScale;
-            const aura = g.createRadialGradient(mid, mid, sr * 0.2, mid, mid, auraR);
+            const aura = g.createRadialGradient(mid, mid, sr * 0.18, mid, mid, auraR);
             aura.addColorStop(0, _rgba(coreRgb, auraAlpha));
+            aura.addColorStop(0.36, _rgba(coreRgb, auraAlpha * 0.32));
+            aura.addColorStop(0.72, _rgba(coreRgb, auraAlpha * 0.06));
             aura.addColorStop(1, _rgba(coreRgb, 0));
             g.fillStyle = aura;
             g.beginPath();
             g.arc(mid, mid, auraR, 0, Math.PI * 2);
             g.fill();
 
-            if (!isCoreOnly) {
-                const body = g.createRadialGradient(mid - sr * 0.3, mid - sr * 0.3, 1, mid, mid, sr);
-                body.addColorStop(0, _rgba(pal.bone, isMastered ? 1 : 0.88));
-                body.addColorStop(0.55, _rgba(coreRgb, 0.92));
-                body.addColorStop(1, _rgba(coreRgb, 0.42));
-                g.fillStyle = body;
+            if (opts.isCoreOnly) {
+                const pin = g.createRadialGradient(mid, mid, 0.5, mid, mid, sr * 0.65);
+                pin.addColorStop(0, 'rgba(255,255,255,0.96)');
+                pin.addColorStop(0.42, _rgba(coreRgb, 0.65));
+                pin.addColorStop(1, _rgba(coreRgb, 0));
+                g.fillStyle = pin;
                 g.beginPath();
-                g.arc(mid, mid, sr, 0, Math.PI * 2);
+                g.arc(mid, mid, sr * 0.65, 0, Math.PI * 2);
                 g.fill();
-                g.strokeStyle = _rgba(pal.bone, 0.35);
-                g.lineWidth = 0.9;
-                g.stroke();
-            } else {
-                const cg = g.createRadialGradient(mid, mid, 1, mid, mid, auraR);
-                cg.addColorStop(0, _rgba(pal.bone, 0.92));
-                cg.addColorStop(0.35, _rgba(coreRgb, 0.55));
-                cg.addColorStop(1, _rgba(coreRgb, 0));
-                g.fillStyle = cg;
-                g.beginPath();
-                g.arc(mid, mid, auraR, 0, Math.PI * 2);
-                g.fill();
+                return c;
             }
+
+            // Precision luminous star core (incandescent xenon pinpoint -> crisp tinted rim)
+            const bodyR = sr * (opts.isCrit ? 0.72 : 0.76);
+            const body = g.createRadialGradient(mid, mid, 0.5, mid, mid, bodyR);
+            body.addColorStop(0, 'rgba(255,255,255,1)');
+            body.addColorStop(0.42, _rgba(pal.bone, opts.isMastered ? 0.98 : 0.90));
+            body.addColorStop(0.78, _rgba(coreRgb, 0.94));
+            body.addColorStop(1, _rgba(coreRgb, 0.08));
+            g.fillStyle = body;
+            g.beginPath();
+            g.arc(mid, mid, bodyR, 0, Math.PI * 2);
+            g.fill();
+
+            // Crisp hairline optical rim around star core
+            g.strokeStyle = opts.isCrit
+                ? _rgba(coreRgb, 0.85)
+                : (opts.isMastered ? _rgba(pal.ok, 0.58) : 'rgba(244,250,255,0.48)');
+            g.lineWidth = 1.1;
+            g.beginPath();
+            g.arc(mid, mid, bodyR * 0.96, 0, Math.PI * 2);
+            g.stroke();
+
             return c;
         };
 
         this._starSprites = {
-            subj:     make(subj, 2.15, 0.34, false, false),
-            crit:     make(pal.crit, 2.50, 0.45, false, false),
-            mastered: make(pal.bone, 2.15, 0.34, true, false),
-            flow:     make(pal.flow, 2.15, 0.36, false, false),
-            core:     make(subj, 2.40, 0.55, false, true),
+            subj:     make(subj, 1.72, 0.26),
+            crit:     make(pal.crit, 1.82, 0.32, { isCrit: true }),
+            mastered: make(pal.bone, 1.78, 0.28, { isMastered: true }),
+            flow:     make(pal.flow, 1.80, 0.30),
+            core:     make(subj, 1.85, 0.30, { isCoreOnly: true }),
         };
     }
 
@@ -1013,10 +1088,9 @@ class AstrolabeGalaxyController {
         const w = this._stageW;
         const h = this._stageH;
         const dpr = this._dpr;
-        const pal = this._palette;
         const cols = this._colors || (this._buildColorTable(), this._colors);
 
-        // 1. Pre-baked nebula + deep starfield backdrop
+        // 1. Whisper-subtle edge vignette only (transparent center lets live WebGL Void interior shine through)
         const bg = this._bgCanvas || document.createElement('canvas');
         bg.width = Math.round(w * dpr);
         bg.height = Math.round(h * dpr);
@@ -1026,28 +1100,19 @@ class AstrolabeGalaxyController {
             bctx.clearRect(0, 0, w, h);
             const cx = w * 0.5;
             const cy = h * 0.5;
-            const grad = bctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(w, h) * 0.58);
-            grad.addColorStop(0, cols.nebula0);
-            grad.addColorStop(0.5, cols.nebula1);
-            grad.addColorStop(1, 'rgba(4,5,9,0)');
-            bctx.fillStyle = grad;
+            const maxR = Math.hypot(cx, cy);
+            const vig = bctx.createRadialGradient(cx, cy, maxR * 0.32, cx, cy, maxR);
+            vig.addColorStop(0, 'rgba(1,1,3,0)');
+            vig.addColorStop(0.74, 'rgba(1,1,3,0.16)');
+            vig.addColorStop(1, 'rgba(1,1,3,0.46)');
+            bctx.fillStyle = vig;
             bctx.fillRect(0, 0, w, h);
-
-            for (let i = 0; i < BG_STARS.length; i++) {
-                const st = BG_STARS[i];
-                const px = ((st.x + cx) % w + w) % w;
-                const py = ((st.y + cy) % h + h) % h;
-                bctx.fillStyle = _rgba(pal.bone, st.alpha);
-                bctx.beginPath();
-                bctx.arc(px, py, st.r, 0, Math.PI * 2);
-                bctx.fill();
-            }
         }
         this._bgCanvas = bg;
 
-        // 2. Pre-baked astrolabe compass dial + 72 vernier ticks
-        const astR = Math.min(w, h) * 0.44;
-        const half = Math.ceil(astR + 14);
+        // 2. Expanded Compass-Eye Optical Reticle (echoes Home #hb-dial's central small circle)
+        const astR = Math.min(w, h) * 0.43;
+        const half = Math.ceil(astR + 28);
         const dialSize = half * 2;
         const dc = this._dialCanvas || document.createElement('canvas');
         dc.width = Math.round(dialSize * dpr);
@@ -1057,17 +1122,22 @@ class AstrolabeGalaxyController {
             dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             dctx.clearRect(0, 0, dialSize, dialSize);
             dctx.translate(half, half);
-            dctx.lineWidth = 1;
+
+            // Outer expanded eye hairline ring
+            dctx.lineWidth = 0.85;
             dctx.strokeStyle = cols.dialOuter;
             dctx.beginPath();
             dctx.arc(0, 0, astR, 0, Math.PI * 2);
             dctx.stroke();
 
+            // Inner reference track hairline
+            dctx.lineWidth = 0.65;
             dctx.strokeStyle = cols.dialInner;
             dctx.beginPath();
             dctx.arc(0, 0, astR * 0.72, 0, Math.PI * 2);
             dctx.stroke();
 
+            // 72 ultra-fine vernier graduations
             dctx.beginPath();
             for (let deg = 0; deg < 72; deg++) {
                 if (deg % 6 === 0) continue;
@@ -1075,17 +1145,43 @@ class AstrolabeGalaxyController {
                 dctx.moveTo(Math.cos(ang) * (astR - 3), Math.sin(ang) * (astR - 3));
                 dctx.lineTo(Math.cos(ang) * astR, Math.sin(ang) * astR);
             }
+            dctx.lineWidth = 0.6;
             dctx.strokeStyle = cols.tickMinor;
             dctx.stroke();
 
             dctx.beginPath();
             for (let deg = 0; deg < 72; deg += 6) {
                 const ang = (deg / 72) * Math.PI * 2;
-                dctx.moveTo(Math.cos(ang) * (astR - 7), Math.sin(ang) * (astR - 7));
-                dctx.lineTo(Math.cos(ang) * (astR + 3), Math.sin(ang) * (astR + 3));
+                dctx.moveTo(Math.cos(ang) * (astR - 6.5), Math.sin(ang) * (astR - 6.5));
+                dctx.lineTo(Math.cos(ang) * (astR + 2.5), Math.sin(ang) * (astR + 2.5));
             }
+            dctx.lineWidth = 0.85;
             dctx.strokeStyle = cols.tickMajor;
             dctx.stroke();
+
+            // 4 subtle N/E/S/W axis crosshairs mirroring .hb-dial-eye-cross
+            dctx.beginPath();
+            const axIn = astR + 8;
+            const axOut = astR + 20;
+            dctx.moveTo(0, -axIn); dctx.lineTo(0, -axOut);
+            dctx.moveTo(0, axIn);  dctx.lineTo(0, axOut);
+            dctx.moveTo(-axIn, 0); dctx.lineTo(-axOut, 0);
+            dctx.moveTo(axIn, 0);  dctx.lineTo(axOut, 0);
+            dctx.lineWidth = 0.8;
+            dctx.strokeStyle = cols.dialAxis;
+            dctx.stroke();
+
+            // 4 intercardinal Vibe-tinted sighting arcs mirroring .hb-dial-sight
+            dctx.lineWidth = 1.15;
+            dctx.lineCap = 'round';
+            dctx.strokeStyle = cols.dialSight;
+            const sightR = astR + 11;
+            for (let k = 0; k < 4; k++) {
+                const centerAng = (Math.PI * 0.25) + k * (Math.PI * 0.5);
+                dctx.beginPath();
+                dctx.arc(0, 0, sightR, centerAng - 0.045, centerAng + 0.045);
+                dctx.stroke();
+            }
         }
         this._dialCanvas = dc;
         this._dialHalf = half;
@@ -1357,6 +1453,14 @@ class AstrolabeGalaxyController {
         if (!this._observersWired) {
             this._observersWired = true;
             window.addEventListener('keydown', (e) => this._onKeyDown(e));
+            document.addEventListener('jeemax:vibechange', () => {
+                this._palette = this._readPalette();
+                this._syncVibeCss();
+                this._buildColorTable();
+                this._rebuildSprites();
+                this._rebuildStaticCanvases();
+                if (this._active && this.isGalaxyMode()) this._requestStaticRedraw();
+            });
             document.addEventListener('visibilitychange', () => {
                 if (document.hidden) this._stopLoop();
                 else if (this._active && this.isGalaxyMode() && !this._modalPaused) this._startLoop();
@@ -1441,7 +1545,21 @@ class AstrolabeGalaxyController {
                 this._lockedKey = null;
                 this._renderInspector();
                 this._requestStaticRedraw();
+                return;
             }
+            if (typeof window !== 'undefined' && window.Heartbeat && typeof window.Heartbeat.returnToVoid === 'function') {
+                window.Heartbeat.returnToVoid();
+            }
+        }
+    }
+
+    _syncVibeCss() {
+        if (!isBrowser || !this._root) return;
+        const pal = this._palette || this._readPalette();
+        const vibe = pal.vibe || 'aperture';
+        this._root.setAttribute('data-vibe', vibe);
+        if (this._root.style) {
+            this._root.style.setProperty('--cg-vibe-accent', `rgb(${pal.ink[0]}, ${pal.ink[1]}, ${pal.ink[2]})`);
         }
     }
 
@@ -1605,7 +1723,7 @@ class AstrolabeGalaxyController {
             } catch (_) {}
             const unit = classifyChapterUnit(subj, raw.name, !!raw.isMock, raw.weightMaps);
             const qCount = raw.qCount || 0;
-            const starR = 7.5 + _clamp(weight, 0.2, 1.2) * 8.2 + Math.min(4.2, Math.log2(qCount + 1) * 0.72);
+            const starR = 4.6 + _clamp(weight, 0.2, 1.2) * 3.8 + Math.min(2.0, Math.log2(qCount + 1) * 0.36);
             const h = _hashStr(`${subj}::${key}`);
 
             const node = {
@@ -1673,8 +1791,8 @@ class AstrolabeGalaxyController {
         const layout = this._morphTarget >= 0.5 ? this._orreryLayout : this._constLayout;
         const rx = (layout && layout.bounds ? layout.bounds.rx : WORLD_RADIUS * 1.15);
         const ry = (layout && layout.bounds ? layout.bounds.ry : WORLD_RADIUS);
-        const usableW = Math.max(220, this._stageW - 96);
-        const usableH = Math.max(220, this._stageH - 138);
+        const usableW = Math.max(220, this._stageW - 104);
+        const usableH = Math.max(220, this._stageH - 160);
         this._fitScale = _clamp(Math.min(usableW / (rx * 2), usableH / (ry * 2)), 0.42, 1.45);
     }
 
@@ -1753,6 +1871,25 @@ class AstrolabeGalaxyController {
             el._fullW = Math.max(el._shortW, fullMeasured || Math.min(220, (nd.name.length * 7.2) + 36));
             el._labelH = Math.max(20, hMeasured || 22);
             el._txt = nd.name;
+        }
+        this._labelsDirty = true;
+    }
+
+    _remeasureLabels() {
+        if (!this._labelsLayer || !this._stage || this._stage.hidden) return;
+        for (const nd of this._nodes) {
+            const el = this._labelEls.get(nd.key);
+            if (!el || !el._nameEl) continue;
+            const prevTxt = el._nameEl.textContent;
+            el._nameEl.textContent = nd.shortName;
+            const shortMeasured = el.offsetWidth;
+            el._nameEl.textContent = nd.name;
+            const fullMeasured = el.offsetWidth;
+            const hMeasured = el.offsetHeight;
+            if (prevTxt !== nd.name) el._nameEl.textContent = prevTxt;
+            if (shortMeasured > 0) el._shortW = Math.max(36, shortMeasured + 4);
+            if (fullMeasured > 0) el._fullW = Math.max(el._shortW, fullMeasured + 4);
+            if (hMeasured > 0) el._labelH = Math.max(20, hMeasured);
         }
         this._labelsDirty = true;
     }
@@ -2243,6 +2380,7 @@ class AstrolabeGalaxyController {
         this._active = true;
         this.cancelWarp();
         this._palette = this._readPalette();
+        this._syncVibeCss();
         this._buildColorTable();
         this._rebuildSprites();
         this._applyModeClasses();
@@ -2253,6 +2391,7 @@ class AstrolabeGalaxyController {
         }
 
         this._resizeCanvas();
+        this._remeasureLabels();
         this._rebuildStaticCanvases();
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
@@ -2502,8 +2641,10 @@ class AstrolabeGalaxyController {
         const constAlpha = Math.max(0, 1 - this._morphPos * 1.15);
         const orreryAlpha = Math.max(0, (this._morphPos - 0.1) / 0.9);
         const scale = this._fitScale * this._cam.zoom;
+        const labelObstacles = this._labelsDirty ? [] : null;
+        const headerRects = this._labelsDirty ? [] : null;
 
-        // 3. Batched Constellations filaments + watermark sector titles
+        // 3. Batched Constellations ultra-fine hairline filaments + crisp mono unit headers
         if (constAlpha > 0.01 && this._constLayout) {
             ctx.save();
             const hoveredUnit = activeKey ? this._nodeByKey.get(activeKey)?.unit.id : null;
@@ -2549,7 +2690,7 @@ class AstrolabeGalaxyController {
             if (chordPts.length) {
                 ctx.globalAlpha = constAlpha;
                 ctx.strokeStyle = cols.edgeChord;
-                ctx.lineWidth = 0.9;
+                ctx.lineWidth = 0.7;
                 ctx.beginPath();
                 for (let i = 0; i < chordPts.length; i += 4) {
                     ctx.moveTo(chordPts[i], chordPts[i + 1]);
@@ -2560,7 +2701,7 @@ class AstrolabeGalaxyController {
             if (idlePts.length) {
                 ctx.globalAlpha = constAlpha;
                 ctx.strokeStyle = cols.edgeIdle;
-                ctx.lineWidth = 0.9;
+                ctx.lineWidth = 0.75;
                 ctx.beginPath();
                 for (let i = 0; i < idlePts.length; i += 4) {
                     ctx.moveTo(idlePts[i], idlePts[i + 1]);
@@ -2571,7 +2712,7 @@ class AstrolabeGalaxyController {
             if (hlPts.length) {
                 ctx.globalAlpha = constAlpha;
                 ctx.strokeStyle = cols.edgeHl;
-                ctx.lineWidth = 1.25;
+                ctx.lineWidth = 1.1;
                 ctx.beginPath();
                 for (let i = 0; i < hlPts.length; i += 4) {
                     ctx.moveTo(hlPts[i], hlPts[i + 1]);
@@ -2582,8 +2723,8 @@ class AstrolabeGalaxyController {
             if (transitPts.length) {
                 ctx.globalAlpha = constAlpha;
                 ctx.strokeStyle = cols.edgeIdle;
-                ctx.lineWidth = 0.9;
-                ctx.setLineDash([4, 5]);
+                ctx.lineWidth = 0.75;
+                ctx.setLineDash([3, 5]);
                 ctx.beginPath();
                 for (let i = 0; i < transitPts.length; i += 4) {
                     ctx.moveTo(transitPts[i], transitPts[i + 1]);
@@ -2597,8 +2738,8 @@ class AstrolabeGalaxyController {
                 ctx.fillStyle = cols.beadIdle;
                 ctx.beginPath();
                 for (let i = 0; i < beadsIdle.length; i += 2) {
-                    ctx.moveTo(beadsIdle[i] + 1, beadsIdle[i + 1]);
-                    ctx.arc(beadsIdle[i], beadsIdle[i + 1], 1.0, 0, Math.PI * 2);
+                    ctx.moveTo(beadsIdle[i] + 0.9, beadsIdle[i + 1]);
+                    ctx.arc(beadsIdle[i], beadsIdle[i + 1], 0.9, 0, Math.PI * 2);
                 }
                 ctx.fill();
             }
@@ -2607,57 +2748,137 @@ class AstrolabeGalaxyController {
                 ctx.fillStyle = cols.beadHl;
                 ctx.beginPath();
                 for (let i = 0; i < beadsHl.length; i += 2) {
-                    ctx.moveTo(beadsHl[i] + 1.5, beadsHl[i + 1]);
-                    ctx.arc(beadsHl[i], beadsHl[i + 1], 1.5, 0, Math.PI * 2);
+                    ctx.moveTo(beadsHl[i] + 1.35, beadsHl[i + 1]);
+                    ctx.arc(beadsHl[i], beadsHl[i + 1], 1.35, 0, Math.PI * 2);
                 }
                 ctx.fill();
             }
 
-            // Sector italic watermarks
+            // Tracked uppercase mono unit headers anchored cleanly above cluster crests
             ctx.globalAlpha = constAlpha;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.font = 'italic 500 18px "Cormorant Garamond", Georgia, serif';
+            ctx.font = '500 9.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
             for (const sec of this._constLayout.sectors) {
-                const ps = this._worldToScreen(sec.cx, sec.cy);
+                const wx = Number.isFinite(sec.hx) ? sec.hx : sec.cx;
+                const wy = Number.isFinite(sec.hy) ? sec.hy : (sec.cy - 24);
+                const ps = this._worldToScreen(wx, wy);
+                // Clamp header cleanly inside visible safe zone so outer crests stay legible
+                const hy = _clamp(ps.y, 68, h - 78);
+                const hx = _clamp(ps.x, 76, w - 76);
                 const hl = this._activeSectorId === sec.id || hoveredUnit === sec.id;
+                const txt = sec._upper || (sec._upper = String(sec.label || '').toUpperCase().split('').join('\u200A'));
                 ctx.fillStyle = hl ? cols.secHl : cols.secIdle;
-                ctx.fillText(sec.label, ps.x, ps.y - 8);
+                ctx.fillText(txt, hx, hy);
+
+                // Cache measured header width once (zero per-frame text layout overhead)
+                if (!sec._tw) {
+                    sec._tw = Math.max(48, Math.ceil(ctx.measureText(txt).width) + 6);
+                }
+                const tw = sec._tw;
+                const ruleHalf = Math.min(20, tw * 0.28);
+                ctx.strokeStyle = hl ? cols.edgeHl : cols.secRule;
+                ctx.lineWidth = 0.75;
+                ctx.beginPath();
+                ctx.moveTo(hx - ruleHalf, hy + 8);
+                ctx.lineTo(hx + ruleHalf, hy + 8);
+                ctx.stroke();
+
+                if (labelObstacles && constAlpha > 0.2) {
+                    const padX = 12;
+                    const box = {
+                        label: sec.label,
+                        x: hx - tw * 0.5 - padX,
+                        y: hy - 11,
+                        w: tw + padX * 2,
+                        h: 24,
+                    };
+                    labelObstacles.push(box);
+                    headerRects.push(box);
+                }
             }
             ctx.restore();
         }
 
-        // 4. Orrery concentric tracks + pre-baked Subject Core Star
+        // 4. Orrery ultra-fine concentric hairline orbits + Compass-Eye Subject Core Reticle
         if (orreryAlpha > 0.01 && this._orreryLayout) {
             ctx.save();
             ctx.globalAlpha = orreryAlpha;
             const origin = this._worldToScreen(0, 0);
-            ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+            ctx.font = '500 9px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
             ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
             for (const ring of this._orreryLayout.rings) {
                 const rx = ring.radius * ring.aspect * scale;
                 const ry = ring.radius * scale;
                 ctx.beginPath();
                 ctx.ellipse(origin.x, origin.y, rx, ry, 0, 0, Math.PI * 2);
-                if (ring.dashed) ctx.setLineDash([4, 5]);
+                if (ring.dashed) ctx.setLineDash([3, 5]);
                 else ctx.setLineDash([]);
                 ctx.strokeStyle = ring.id === 'priority' ? cols.ringPrio : cols.ringOther;
-                ctx.lineWidth = 1;
+                ctx.lineWidth = ring.id === 'priority' ? 0.9 : 0.75;
                 ctx.stroke();
-                ctx.fillStyle = cols.ringLbl;
-                ctx.fillText(ring.label, origin.x, origin.y - ry - 6);
+
+                const lblY = origin.y - ry - 9;
+                const lblTxt = ring._upper || (ring._upper = String(ring.label || '').toUpperCase().split('').join('\u200A'));
+                ctx.fillStyle = ring.id === 'priority' ? cols.critRing : cols.ringLbl;
+                ctx.fillText(lblTxt, origin.x, lblY);
+
+                if (labelObstacles && orreryAlpha > 0.2) {
+                    if (!ring._tw) {
+                        ring._tw = Math.max(48, Math.ceil(ctx.measureText(lblTxt).width) + 8);
+                    }
+                    const tw = ring._tw;
+                    const box = {
+                        label: ring.label,
+                        x: origin.x - tw * 0.5 - 6,
+                        y: lblY - 10,
+                        w: tw + 12,
+                        h: 20,
+                    };
+                    labelObstacles.push(box);
+                    headerRects.push(box);
+                }
             }
             ctx.setLineDash([]);
 
-            const coreR = 16 * Math.min(1.2, Math.max(0.85, scale));
+            // Miniature horological eye-reticle at (0,0) mirroring Home's .hb-dial-eye-ring
+            const coreR = 13 * Math.min(1.18, Math.max(0.84, scale));
             if (sprites && sprites.core) {
-                const coreHalf = coreR * (64 / 22);
+                const coreHalf = coreR * (64 / 18) * 0.72;
                 ctx.drawImage(sprites.core, origin.x - coreHalf, origin.y - coreHalf, coreHalf * 2, coreHalf * 2);
             }
+            ctx.strokeStyle = cols.coreRing;
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.arc(origin.x, origin.y, coreR, 0, Math.PI * 2);
+            ctx.stroke();
 
-            ctx.font = '500 9.5px "IBM Plex Mono", ui-monospace, monospace';
+            ctx.strokeStyle = cols.coreCross;
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(origin.x, origin.y - coreR - 7); ctx.lineTo(origin.x, origin.y - coreR - 2);
+            ctx.moveTo(origin.x, origin.y + coreR + 2); ctx.lineTo(origin.x, origin.y + coreR + 7);
+            ctx.moveTo(origin.x - coreR - 7, origin.y); ctx.lineTo(origin.x - coreR - 2, origin.y);
+            ctx.moveTo(origin.x + coreR + 2, origin.y); ctx.lineTo(origin.x + coreR + 7, origin.y);
+            ctx.stroke();
+
+            const subjTxt = String(this._payload.subject || '').toUpperCase().split('').join('\u200A');
+            ctx.font = '500 9.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
             ctx.fillStyle = cols.coreLbl;
-            ctx.fillText(String(this._payload.subject || '').toUpperCase(), origin.x, origin.y + coreR + 14);
+            ctx.fillText(subjTxt, origin.x, origin.y + coreR + 18);
+
+            if (labelObstacles && orreryAlpha > 0.2) {
+                const coreBox = {
+                    label: String(this._payload.subject || '').toUpperCase(),
+                    x: origin.x - Math.max(40, coreR + 24),
+                    y: origin.y - coreR - 10,
+                    w: Math.max(80, (coreR + 24) * 2),
+                    h: coreR * 2 + 38,
+                };
+                labelObstacles.push(coreBox);
+                headerRects.push(coreBox);
+            }
             ctx.restore();
         }
 
@@ -2738,55 +2959,55 @@ class AstrolabeGalaxyController {
             // Inclined planetary hairline ring (gently precessing)
             const tilt = nd.ringTilt + (reduced ? 0 : Math.sin(t * 0.3 + nd.phase) * 0.08);
             ctx.beginPath();
-            ctx.ellipse(p.x, p.y, starR * 1.78, starR * 0.56, tilt, 0, Math.PI * 2);
+            ctx.ellipse(p.x, p.y, starR * 1.85, starR * 0.52, tilt, 0, Math.PI * 2);
             ctx.strokeStyle = isFlowSelected ? cols.planetRingFlow : (untouched ? cols.planetRingUntouched : cols.planetRingIdle);
-            ctx.lineWidth = 0.85;
+            ctx.lineWidth = 0.7;
             ctx.stroke();
 
             // Coverage resolution arc
             if (nd.doneFrac > 0.01) {
                 ctx.beginPath();
-                ctx.arc(p.x, p.y, starR + 3.8, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * nd.doneFrac);
-                ctx.strokeStyle = isFlowSelected ? cols.covArcFlow : cols.covArc;
-                ctx.lineWidth = 1.4;
+                ctx.arc(p.x, p.y, starR + 3.4, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * nd.doneFrac);
+                ctx.strokeStyle = isFlowSelected ? cols.covArcFlow : (mastered ? cols.covArcOk : cols.covArc);
+                ctx.lineWidth = 1.2;
                 ctx.stroke();
             }
 
-            // Core body (pre-baked 128x128 sprite for syllabus stars, rotated diamond for mocks)
+            // Core body (crisp luminous pinpoint sprite for syllabus stars, rotated diamond for mocks)
             if (nd.isMock) {
                 ctx.save();
                 ctx.translate(p.x, p.y);
                 ctx.rotate(Math.PI * 0.25);
-                const dr = starR * 0.86;
-                ctx.fillStyle = untouched ? 'rgba(10,12,18,0.85)'
+                const dr = starR * 0.78;
+                ctx.fillStyle = untouched ? 'rgba(6,8,14,0.90)'
                     : (isFlowSelected ? cols.mockFlowFill : (critical ? cols.mockCritFill : (mastered ? cols.mockMasterFill : cols.mockFill)));
                 ctx.strokeStyle = cols.mockStroke;
-                ctx.lineWidth = 1.1;
+                ctx.lineWidth = 0.9;
                 ctx.fillRect(-dr, -dr, dr * 2, dr * 2);
                 ctx.strokeRect(-dr, -dr, dr * 2, dr * 2);
                 ctx.restore();
             } else if (untouched) {
                 ctx.beginPath();
-                ctx.arc(p.x, p.y, starR, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(8, 10, 16, 0.88)';
+                ctx.arc(p.x, p.y, starR * 0.92, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(4, 6, 11, 0.86)';
                 ctx.fill();
                 ctx.strokeStyle = cols.untouchedStroke;
-                ctx.lineWidth = 1.1;
+                ctx.lineWidth = 0.9;
                 ctx.stroke();
                 ctx.beginPath();
-                ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+                ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2);
                 ctx.fillStyle = cols.untouchedDot;
                 ctx.fill();
             } else if (sprites) {
-                const drawHalf = starR * (64 / 22);
+                const drawHalf = starR * (64 / 18);
                 const sprite = isFlowSelected ? sprites.flow : (critical ? sprites.crit : (mastered ? sprites.mastered : sprites.subj));
-                const ph = (critical && !reduced) ? drawHalf * (0.96 + 0.05 * Math.sin(t * 2.2 + nd.phase)) : drawHalf;
+                const ph = (critical && !reduced) ? drawHalf * (0.97 + 0.045 * Math.sin(t * 2.2 + nd.phase)) : drawHalf;
                 ctx.drawImage(sprite, p.x - ph, p.y - ph, ph * 2, ph * 2);
 
                 if (mastered) {
-                    const sp = starR * 1.65;
+                    const sp = starR * 1.7;
                     ctx.strokeStyle = cols.glint;
-                    ctx.lineWidth = 0.9;
+                    ctx.lineWidth = 0.75;
                     ctx.beginPath();
                     ctx.moveTo(p.x - sp, p.y); ctx.lineTo(p.x + sp, p.y);
                     ctx.moveTo(p.x, p.y - sp); ctx.lineTo(p.x, p.y + sp);
@@ -2883,12 +3104,13 @@ class AstrolabeGalaxyController {
         // 8. Dirty-flagged, diffed DOM label updates (zero mutations during calm idle frames)
         if (this._labelsDirty && labelItems) {
             const safeInsets = {
-                left: 12,
-                right: 12,
-                top: 56,
-                bottom: this._flowMode ? 112 : (this._lockedKey ? 132 : 58),
+                left: 16,
+                right: 16,
+                top: 62,
+                bottom: this._flowMode ? 120 : (this._lockedKey ? 142 : 66),
             };
-            const placements = resolveLabelCollisions(labelItems, { width: w, height: h }, safeInsets);
+            this._unitHeaderRects = headerRects || [];
+            const placements = resolveLabelCollisions(labelItems, { width: w, height: h }, safeInsets, labelObstacles || []);
             for (const nd of this._nodes) {
                 const el = this._labelEls.get(nd.key);
                 const pl = placements.get(nd.key);
@@ -2964,6 +3186,8 @@ class AstrolabeGalaxyController {
             lockedKey: this._lockedKey,
             hoveredKey: this._hoveredKey,
             searchMatches: Array.from(this._searchMatches),
+            vibe: this._palette ? this._palette.vibe : 'aperture',
+            unitHeaderRects: (this._unitHeaderRects || []).map(r => ({ ...r })),
         };
     }
 }

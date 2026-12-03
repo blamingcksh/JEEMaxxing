@@ -549,13 +549,18 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
             </div>
 
             <!-- Subview: chapter list -->
-            <div id="practice-chapters-view" class="practice-subview">
+            <div id="practice-chapters-view" class="practice-subview" data-subject="physics">
                 <div class="practice-header">
                     <button class="btn btn-secondary dz-back" onclick="goToSubjects()">← VOID</button>
                     <div class="dz-title-wrap">
                         <span class="dz-kicker" id="chapters-subject-chip">DOMAIN // PHYSICS</span>
                         <h2 id="chapters-subject-title" class="dz-title">Chapters</h2>
                         <span class="dz-rule" aria-hidden="true"></span>
+                    </div>
+                    <div class="cg-seg cg-subj-seg" id="cg-subject-seg" role="group" aria-label="Switch subject">
+                        <button type="button" class="cg-seg-btn is-active" data-cg-subj="physics" aria-pressed="true" onclick="selectSubject('physics', { inPlace: true })"><span class="cg-subj-dot is-p" aria-hidden="true"></span><span>Phys</span></button>
+                        <button type="button" class="cg-seg-btn" data-cg-subj="chemistry" aria-pressed="false" onclick="selectSubject('chemistry', { inPlace: true })"><span class="cg-subj-dot is-c" aria-hidden="true"></span><span>Chem</span></button>
+                        <button type="button" class="cg-seg-btn" data-cg-subj="maths" aria-pressed="false" onclick="selectSubject('maths', { inPlace: true })"><span class="cg-subj-dot is-m" aria-hidden="true"></span><span>Maths</span></button>
                     </div>
                     <div class="chapter-actions" role="group" aria-label="Chapter actions">
                         <div class="cg-seg" id="cg-lens-seg" role="group" aria-label="Galaxy layout lens">
@@ -567,7 +572,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                             <button type="button" class="cg-seg-btn" data-cg-view="ledger" aria-pressed="false">Ledger</button>
                         </div>
                         <button class="mode-text-btn" id="chapters-mode-flow" onclick="window.onChaptersFlowButtonClick ? window.onChaptersFlowButtonClick() : openMultiChapterMode('flow')" title="Flow · intensity 0–100 · 98+ is Hardcore">Flow <span class="mode-count" id="chapters-flow-count">0</span></button>
-                        <button class="btn btn-primary" onclick="openModal('add-chapter-modal')">+ New Chapter</button>
+                        <button class="btn btn-primary" onclick="openModal('add-chapter-modal')">+ Chapter</button>
                     </div>
                 </div>
 
