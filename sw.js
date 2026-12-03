@@ -364,7 +364,12 @@
 //        long-press 3D Chronicle; switch Chapter Selection to a pure #010103
 //        sky with sparse faint static star pinpoints, very occasional faint
 //        falling stars, and brighter sculptural multi-layered chapter stars.
-const VERSION = 'jeemax-v157';
+// v158 - LUMINOUS BEATING COMPASS CENTER GLOW:
+//        Upgrade the Home Void compass heart-eye glow to a 3-tier optical
+//        radial core + systolic pulse halo locked to the compass radius so
+//        each lub-dub heartbeat illuminates the center vividly without hazing
+//        the outer bezel or interior Chronicle backdrop.
+const VERSION = 'jeemax-v158';
 
 const SHELL = [
   './',

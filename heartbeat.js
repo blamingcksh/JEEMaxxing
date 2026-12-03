@@ -2137,6 +2137,7 @@ uniform float uAperture;
 uniform float uMuteMix;
 uniform float uCompassOuterR;
 uniform vec3 uVibeColor;
+uniform vec3 uColorCore;
 uniform vec3 uColorEdge;
 uniform vec3 uColorAccent;
 out vec4 fragColor;
@@ -2200,9 +2201,23 @@ void main() {
     vec2 ac = vec2(centered.x * uAspect, centered.y);
     float rad = length(ac);
     float ang = atan(ac.y, ac.x);
-    float centerGlow = exp(-rad * 14.0) * (0.014 + 0.016 * uBeatPulse + 0.055 * uDisintegrate) * uIgnition * (1.0 - uAperture);
-    vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.45), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
-    hdr += auraCol * centerGlow;
+    float nRad = rad / max(uCompassOuterR, 0.08);
+    float beat = clamp(uBeatPulse, 0.0, 1.6);
+    float lumGain = clamp(0.68 + 0.34 * uLuminescence, 0.60, 1.38);
+    float centerVis = uIgnition * (1.0 - uAperture) * (1.0 - uMuteMix * 0.24);
+    float coreFalloff = 1.0 / (1.0 + 0.34 * beat);
+    float pupilCore = exp(-nRad * nRad * 140.0 * coreFalloff) * (0.14 + 0.74 * beat + 0.42 * uDisintegrate);
+    float innerSpread = 5.0 / (1.0 + 0.34 * beat);
+    float innerGlow = exp(-nRad * innerSpread) * (0.085 + 0.38 * beat + 0.18 * uDisintegrate);
+    float outerCorona = exp(-nRad * nRad * 3.6) * (0.026 + 0.115 * beat + 0.08 * uDisintegrate);
+    float pulseRingR = 0.07 + beat * 0.16;
+    float pulseRingD = nRad - pulseRingR;
+    float beatHalo = exp(-pulseRingD * pulseRingD * 82.0) * beat * 0.16;
+    vec3 coreCol = mix(uColorCore, vec3(0.76, 0.99, 0.94), uFreezeMix * 0.55);
+    vec3 auraCol = mix(mix(uColorEdge, uColorAccent, 0.38), vec3(0.24, 0.85, 0.76), uFreezeMix * 0.72);
+    vec3 deepAuraCol = mix(uColorEdge, vec3(0.18, 0.82, 0.72), uFreezeMix * 0.72);
+    vec3 hotMidCol = mix(auraCol, coreCol, 0.20);
+    hdr += (coreCol * pupilCore + hotMidCol * (innerGlow + beatHalo) + deepAuraCol * outerCorona) * lumGain * centerVis;
 
     // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
     if (uDisintegrate > 0.01 && uAperture < 0.95) {
@@ -2348,7 +2363,7 @@ class KLSRWebGL2Renderer {
         this.compU = getUniforms(gl, this.compProg, [
             'uTrailTex', 'uBloomTex', 'uStreakTex', 'uStreakTexelX', 'uAspect', 'uBloomStrength',
             'uLuminescence', 'uTime', 'uBeatPulse', 'uFreezeMix', 'uPactMix', 'uIgnition',
-            'uDisintegrate', 'uAperture', 'uMuteMix', 'uCompassOuterR', 'uVibeColor', 'uColorEdge', 'uColorAccent',
+            'uDisintegrate', 'uAperture', 'uMuteMix', 'uCompassOuterR', 'uVibeColor', 'uColorCore', 'uColorEdge', 'uColorAccent',
         ]);
     }
 
@@ -2674,6 +2689,7 @@ class KLSRWebGL2Renderer {
         gl.uniform1f(this.compU.uMuteMix, muteMix);
         gl.uniform1f(this.compU.uCompassOuterR, compassOuterR);
         gl.uniform3fv(this.compU.uVibeColor, vibeColor);
+        gl.uniform3fv(this.compU.uColorCore, spec.core);
         gl.uniform3fv(this.compU.uColorEdge, spec.edge);
         gl.uniform3fv(this.compU.uColorAccent, spec.accent);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2710,12 +2726,32 @@ class KLSR2DFallbackRenderer {
     uploadSkeletonPositions() {}
     uploadSkeleton() {}
     uploadNodePositions(pos) { this.nodePositions.set(pos); }
-    render({ viewProj, segmentCount, luminescence, persistence, spec, disintegrate = 0, aperture = 0 }) {
+    render({ viewProj, segmentCount, luminescence, persistence, spec, beatPulse = 0, ignition = 1, muteMix = 0, compassOuterR = 0.29, disintegrate = 0, aperture = 0 }) {
         const ctx = this.ctx;
         if (!ctx) return;
         const w = this.width, h = this.height;
         ctx.fillStyle = `rgba(1, 1, 3, ${clamp(1 - persistence * 0.9, 0.08, 0.65)})`;
         ctx.fillRect(0, 0, w, h);
+
+        if (aperture < 0.95 && ignition > 0.01) {
+            const beat = clamp(beatPulse, 0, 1.6);
+            const vis = ignition * (1 - aperture) * (1 - muteMix * 0.24) * clamp(0.68 + 0.34 * luminescence, 0.60, 1.38);
+            const outerPx = Math.max(24, compassOuterR * h * (0.62 + 0.18 * beat));
+            const coreRgb = spec.core.map(c => Math.round(clamp(c, 0, 1) * 255));
+            const edgeRgb = spec.edge.map(c => Math.round(clamp(c, 0, 1) * 255));
+            const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, outerPx);
+            grad.addColorStop(0.0, `rgba(${coreRgb[0]}, ${coreRgb[1]}, ${coreRgb[2]}, ${clamp((0.22 + 0.52 * beat + 0.24 * disintegrate) * vis, 0, 0.92)})`);
+            grad.addColorStop(0.24, `rgba(${edgeRgb[0]}, ${edgeRgb[1]}, ${edgeRgb[2]}, ${clamp((0.12 + 0.30 * beat + 0.14 * disintegrate) * vis, 0, 0.62)})`);
+            grad.addColorStop(0.60, `rgba(${edgeRgb[0]}, ${edgeRgb[1]}, ${edgeRgb[2]}, ${clamp((0.03 + 0.10 * beat) * vis, 0, 0.24)})`);
+            grad.addColorStop(1.0, `rgba(${edgeRgb[0]}, ${edgeRgb[1]}, ${edgeRgb[2]}, 0)`);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(w * 0.5, h * 0.5, outerPx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
 
         const project = (x, y, z) => {
             const cx = viewProj[0] * x + viewProj[4] * y + viewProj[8] * z + viewProj[12];
