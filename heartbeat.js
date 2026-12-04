@@ -67,6 +67,7 @@ export const INCUBATE_DAILY_CAP = 3;                    // max 3 credited incuba
 export const INCUBATE_GLOBAL_DAILY_CAP = 4;             // max 4 credited incubations per day across all subjects
 export const INCUBATE_COOLDOWN_MS = 18 * 60 * 60 * 1000; // 18h overnight incubation window
 export const INTEGRITY_BONUS_HOURS = 1.0;               // one-time transition token for existing students
+export const GRANT_5H_BONUS_HOURS = 5.0;                // one-time +5.0h bonus token for all users
 export const EASY_BUDGET_FULL = { physics: 5.0, chemistry: 8.0, maths: 5.0 };
 export const EASY_BUDGET_HARD_CAP = { physics: 6.5, chemistry: 10.0, maths: 6.5 };
 export const EASY_OVER_UNIT = { physics: 0.20, chemistry: 0.25, maths: 0.20 };
@@ -261,6 +262,9 @@ function _freshHeartbeatState(now = Date.now()) {
         integrityTokenRedeemed: false,
         integrityTokenRedeemedAt: null,
         integrityNoticeSeen: false,
+        bonus5hTokenRedeemed: false,
+        bonus5hTokenRedeemedAt: null,
+        bonus5hNoticeSeen: false,
         recentContentHashes: [],
         daily: _freshDaily(_safeTodayKey(now)),
         leash: _freshLeashState(),
@@ -300,6 +304,7 @@ let _lastVitalsRingPct = null;
 let _lastVitalsRingColor = null;
 let _paceProfileCache = { key: null, builtAt: 0, data: null };
 let _lastMortHudKey = null;
+let _lastPrescKey = null;
 let _baseDocumentTitle = null;
 
 function _invalidatePaceProfileCache() {
@@ -454,6 +459,9 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         integrityTokenRedeemed: Boolean(raw.integrityTokenRedeemed),
         integrityTokenRedeemedAt: _isValidEpoch(raw.integrityTokenRedeemedAt) ? Number(raw.integrityTokenRedeemedAt) : null,
         integrityNoticeSeen: Boolean(raw.integrityNoticeSeen),
+        bonus5hTokenRedeemed: Boolean(raw.bonus5hTokenRedeemed),
+        bonus5hTokenRedeemedAt: _isValidEpoch(raw.bonus5hTokenRedeemedAt) ? Number(raw.bonus5hTokenRedeemedAt) : null,
+        bonus5hNoticeSeen: Boolean(raw.bonus5hNoticeSeen),
         recentContentHashes: _normalizeContentHashes(raw.recentContentHashes, now),
         daily: {
             date: typeof d.date === 'string' && d.date ? d.date : _safeTodayKey(now),
@@ -590,6 +598,9 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
         integrityTokenRedeemed: Boolean(a.integrityTokenRedeemed || b.integrityTokenRedeemed),
         integrityTokenRedeemedAt: Math.max(Number(a.integrityTokenRedeemedAt) || 0, Number(b.integrityTokenRedeemedAt) || 0) || null,
         integrityNoticeSeen: Boolean(a.integrityNoticeSeen || b.integrityNoticeSeen),
+        bonus5hTokenRedeemed: Boolean(a.bonus5hTokenRedeemed || b.bonus5hTokenRedeemed),
+        bonus5hTokenRedeemedAt: Math.max(Number(a.bonus5hTokenRedeemedAt) || 0, Number(b.bonus5hTokenRedeemedAt) || 0) || null,
+        bonus5hNoticeSeen: Boolean(a.bonus5hNoticeSeen || b.bonus5hNoticeSeen),
         recentContentHashes: _mergeContentHashes(a.recentContentHashes, b.recentContentHashes, now),
         daily,
         leash,
@@ -5343,6 +5354,32 @@ function _ensureDomContainers() {
         });
     }
 
+    if (!document.getElementById('heartbeat-bonus5h-banner')) {
+        const b5 = document.createElement('div');
+        b5.id = 'heartbeat-bonus5h-banner';
+        b5.className = 'hb-integrity-banner';
+        b5.hidden = true;
+        b5.innerHTML = `
+            <span class="hb-integrity-banner-txt">BONUS TOKEN · +${GRANT_5H_BONUS_HOURS.toFixed(1)}H AVAILABLE FOR ALL USERS</span>
+            <div class="hb-integrity-banner-btns">
+                <button type="button" class="hb-int-btn is-primary" id="hb-b5h-banner-claim">CLAIM +${GRANT_5H_BONUS_HOURS.toFixed(1)}H</button>
+                <button type="button" class="hb-int-btn is-dim" id="hb-b5h-banner-dismiss" aria-label="Dismiss">✕</button>
+            </div>
+        `;
+        document.body.appendChild(b5);
+        document.getElementById('hb-b5h-banner-claim')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const r = redeemBonus5hToken();
+            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                window.__jmaxAppToast(`⚡ +${GRANT_5H_BONUS_HOURS.toFixed(1)}h bonus token added (${r.reservoirHours.toFixed(2)}h).`);
+            }
+        });
+        document.getElementById('hb-b5h-banner-dismiss')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dismissBonus5hNotice();
+        });
+    }
+
     if (!document.getElementById('heartbeat-integrity-overlay')) {
         const ov = document.createElement('div');
         ov.id = 'heartbeat-integrity-overlay';
@@ -5963,54 +6000,79 @@ function _renderVitals() {
         const calLogHtml = (cal && Array.isArray(cal.tightened) && cal.tightened.length > 0)
             ? `<div class="hb-leash-log">EPOCH ${String(cal.epoch).padStart(2, '0')} TIGHTENED: ${cal.tightened.map(s => `${SUBJ_META[s].short} +${(cal.nextFloors[s] - cal.prevFloors[s]).toFixed(1)}u`).join(' · ')}</div>`
             : '';
+        const bonus5hStatus = getBonus5hStatus();
         const intStatus = getIntegrityStatus();
-        const intHtml = intStatus.redeemed
-            ? `<div class="hb-integrity-card is-claimed">
-                    <span class="hb-presc-title">INTEGRITY ENGINE // ACTIVE · EXISTING HOURS PRESERVED</span>
-                    <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">VIEW RULES</button>
-               </div>`
-            : `<div class="hb-integrity-card">
-                    <div>
-                        <div class="hb-presc-title">TRANSITION TOKEN // +${INTEGRITY_BONUS_HOURS.toFixed(1)}H READY</div>
-                        <div class="hb-int-sub">One-time +1.0h bonus for existing students. Existing hours untouched.</div>
-                    </div>
-                    <div class="hb-integrity-banner-btns">
-                        <button type="button" class="hb-int-btn is-primary" id="hb-vitals-claim-btn">CLAIM +1.0H</button>
-                        <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">RULES</button>
-                    </div>
-               </div>`;
+        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${bonus5hStatus.redeemed}|${intStatus.redeemed}`;
+        if (_lastPrescKey !== prescKey) {
+            _lastPrescKey = prescKey;
+            const bonus5hHtml = bonus5hStatus.redeemed
+                ? `<div class="hb-integrity-card is-claimed">
+                        <span class="hb-presc-title">BONUS TOKEN // +${GRANT_5H_BONUS_HOURS.toFixed(1)}H CLAIMED ✓</span>
+                   </div>`
+                : `<div class="hb-integrity-card">
+                        <div>
+                            <div class="hb-presc-title">BONUS TOKEN // +${GRANT_5H_BONUS_HOURS.toFixed(1)}H READY</div>
+                            <div class="hb-int-sub">One-time +5.0h reservoir boost for all users.</div>
+                        </div>
+                        <div class="hb-integrity-banner-btns">
+                            <button type="button" class="hb-int-btn is-primary" id="hb-vitals-b5h-claim-btn">CLAIM +${GRANT_5H_BONUS_HOURS.toFixed(1)}H</button>
+                        </div>
+                   </div>`;
+            const intHtml = intStatus.redeemed
+                ? `<div class="hb-integrity-card is-claimed">
+                        <span class="hb-presc-title">INTEGRITY ENGINE // ACTIVE · EXISTING HOURS PRESERVED</span>
+                        <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">VIEW RULES</button>
+                   </div>`
+                : `<div class="hb-integrity-card">
+                        <div>
+                            <div class="hb-presc-title">TRANSITION TOKEN // +${INTEGRITY_BONUS_HOURS.toFixed(1)}H READY</div>
+                            <div class="hb-int-sub">One-time +1.0h bonus for existing students. Existing hours untouched.</div>
+                        </div>
+                        <div class="hb-integrity-banner-btns">
+                            <button type="button" class="hb-int-btn is-primary" id="hb-vitals-claim-btn">CLAIM +1.0H</button>
+                            <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">RULES</button>
+                        </div>
+                   </div>`;
 
-        prescEl.innerHTML = `
-            <div class="hb-presc-title">DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · 00–08 FREEZE)</div>
-            <div class="hb-presc-rows">
-                ${subjRowsHtml}
-                <div class="hb-presc-row">
-                    <span class="hb-presc-lbl">DEEP PACT</span>
-                    <div class="hb-presc-track"><div class="hb-presc-fill ${cls(v.pactMins, DAILY_PACT_TARGET_MINS)}" style="width:${pct(v.pactMins, DAILY_PACT_TARGET_MINS)}%"></div></div>
-                    <span class="hb-presc-num">${Math.round(v.pactMins)} / 240m${gaps.pactMins > 0 ? ` (−${gaps.pactMins}m)` : ' ✓'}</span>
+            prescEl.innerHTML = `
+                <div class="hb-presc-title">DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · 00–08 FREEZE)</div>
+                <div class="hb-presc-rows">
+                    ${subjRowsHtml}
+                    <div class="hb-presc-row">
+                        <span class="hb-presc-lbl">DEEP PACT</span>
+                        <div class="hb-presc-track"><div class="hb-presc-fill ${cls(v.pactMins, DAILY_PACT_TARGET_MINS)}" style="width:${pct(v.pactMins, DAILY_PACT_TARGET_MINS)}%"></div></div>
+                        <span class="hb-presc-num">${Math.round(v.pactMins)} / 240m${gaps.pactMins > 0 ? ` (−${gaps.pactMins}m)` : ' ✓'}</span>
+                    </div>
+                    ${lockedRow}
                 </div>
-                ${lockedRow}
-            </div>
-            <div class="hb-presc-verdict ${critical ? 'is-critical' : ''}">${verdict}</div>
-            <div class="hb-leash-panel">
-                <div class="hb-leash-head">
-                    <span class="hb-presc-title">7-DAY LEASH // EPOCH ${String(L.epoch).padStart(2, '0')} · DAY ${L.dayInEpoch}/${L.epochDays}</span>
-                    <span class="hb-leash-badge">ONE-WAY RATCHET</span>
+                <div class="hb-presc-verdict ${critical ? 'is-critical' : ''}">${verdict}</div>
+                <div class="hb-leash-panel">
+                    <div class="hb-leash-head">
+                        <span class="hb-presc-title">7-DAY LEASH // EPOCH ${String(L.epoch).padStart(2, '0')} · DAY ${L.dayInEpoch}/${L.epochDays}</span>
+                        <span class="hb-leash-badge">ONE-WAY RATCHET</span>
+                    </div>
+                    <div class="hb-leash-grid">${leashCellsHtml}</div>
+                    ${calLogHtml}
                 </div>
-                <div class="hb-leash-grid">${leashCellsHtml}</div>
-                ${calLogHtml}
-            </div>
-            ${intHtml}
-        `;
-        document.getElementById('hb-vitals-claim-btn')?.addEventListener('click', () => {
-            const r = redeemIntegrityToken();
-            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
-            }
-        });
-        document.getElementById('hb-vitals-rules-btn')?.addEventListener('click', () => {
-            openIntegrityBriefing();
-        });
+                ${bonus5hHtml}
+                ${intHtml}
+            `;
+            document.getElementById('hb-vitals-b5h-claim-btn')?.addEventListener('click', () => {
+                const r = redeemBonus5hToken();
+                if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                    window.__jmaxAppToast(`⚡ +${GRANT_5H_BONUS_HOURS.toFixed(1)}h bonus token added (${r.reservoirHours.toFixed(2)}h).`);
+                }
+            });
+            document.getElementById('hb-vitals-claim-btn')?.addEventListener('click', () => {
+                const r = redeemIntegrityToken();
+                if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                    window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
+                }
+            });
+            document.getElementById('hb-vitals-rules-btn')?.addEventListener('click', () => {
+                openIntegrityBriefing();
+            });
+        }
     }
 }
 
@@ -6023,11 +6085,65 @@ export function getIntegrityStatus() {
     };
 }
 
+export function getBonus5hStatus() {
+    return {
+        redeemed: Boolean(_hb && _hb.bonus5hTokenRedeemed),
+        redeemedAt: (_hb && _hb.bonus5hTokenRedeemedAt) || null,
+        noticeSeen: Boolean(_hb && _hb.bonus5hNoticeSeen),
+        bonusHours: GRANT_5H_BONUS_HOURS,
+    };
+}
+
+export function dismissBonus5hNotice() {
+    if (!_hb.bonus5hNoticeSeen) {
+        _hb.bonus5hNoticeSeen = true;
+        _saveState();
+    }
+    _syncIntegrityBannerVisibility();
+    _refreshHudAndVitals();
+    return true;
+}
+
+export function redeemBonus5hToken() {
+    tickClock();
+    if (_hb.flatlined || _hb.reservoirHours <= 0) {
+        return { redeemed: false, reason: 'flatlined', hoursAdded: 0, reservoirHours: _hb.reservoirHours || 0 };
+    }
+    if (_hb.bonus5hTokenRedeemed) {
+        return { redeemed: false, reason: 'already-redeemed', hoursAdded: 0, reservoirHours: _hb.reservoirHours };
+    }
+    const prev = _hb.reservoirHours;
+    _hb.reservoirHours = Math.min(LEGACY_MAX_RESERVOIR_HOURS, round3(prev + GRANT_5H_BONUS_HOURS));
+    const added = round3(_hb.reservoirHours - prev);
+    _hb.bonus5hTokenRedeemed = true;
+    _hb.bonus5hTokenRedeemedAt = Date.now();
+    _hb.bonus5hNoticeSeen = true;
+    _invalidatePaceProfileCache();
+    _pulseBoost = 1.0;
+    _pendingShockwave = true;
+    try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
+    _saveState();
+    _syncIntegrityBannerVisibility();
+    _refreshHudAndVitals();
+    return { redeemed: true, hoursAdded: added, reservoirHours: _hb.reservoirHours };
+}
+
 function _syncIntegrityBannerVisibility() {
     if (typeof document === 'undefined') return;
+    const bonusBanner = document.getElementById('heartbeat-bonus5h-banner');
+    const showBonus5h = Boolean(
+        _hb &&
+        !_hb.flatlined &&
+        _hb.reservoirHours > 0 &&
+        !_hb.bonus5hTokenRedeemed &&
+        !_hb.bonus5hNoticeSeen
+    );
+    if (bonusBanner) bonusBanner.hidden = !showBonus5h;
+
     const banner = document.getElementById('heartbeat-integrity-banner');
     if (!banner) return;
     const show = Boolean(
+        !showBonus5h &&
         _hadPersistedRecordOnBoot &&
         _hb &&
         !_hb.flatlined &&
@@ -6310,6 +6426,8 @@ export async function resetFromFlatline() {
     _hb.seededAt = Math.max(now, prevSeeded + 1000);
     _hb.integrityTokenRedeemed = true;
     _hb.integrityNoticeSeen = true;
+    _hb.bonus5hTokenRedeemed = true;
+    _hb.bonus5hNoticeSeen = true;
     _hadPersistedRecordOnBoot = false;
     _saveState();
     try { if (typeof indexedDB !== 'undefined') await idbSet(STORAGE_KEY, _hb); } catch (_) {}
@@ -6671,12 +6789,16 @@ export const Heartbeat = {
     openIntegrityBriefing,
     closeIntegrityBriefing,
     getIntegrityStatus,
+    redeemBonus5hToken,
+    dismissBonus5hNotice,
+    getBonus5hStatus,
     INCUBATE_MIN_ACTIVE_SECS,
     INCUBATE_ADVANCE_RATIO,
     INCUBATE_DAILY_CAP,
     INCUBATE_GLOBAL_DAILY_CAP,
     INCUBATE_COOLDOWN_MS,
     INTEGRITY_BONUS_HOURS,
+    GRANT_5H_BONUS_HOURS,
 };
 
 try {

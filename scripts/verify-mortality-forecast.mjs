@@ -437,6 +437,53 @@ try {
 
     check(errors.length === 0, `Zero console/page errors (${errors.length} errors)`);
     if (errors.length > 0) console.error('Errors:', errors);
+
+    console.log('── [4] +5.0h Universal Bonus Token Verification ──');
+    // Fresh user (no persisted record): banner appears after boot, +5.0h claimable once
+    const freshCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const freshPage = await freshCtx.newPage();
+    freshPage.on('pageerror', (e) => errors.push('fresh pageerror: ' + String(e)));
+    await freshPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await freshPage.waitForSelector('#heartbeat-bonus5h-banner:not([hidden])', { timeout: 15000 });
+    const before5h = await freshPage.evaluate(() => window.Heartbeat.getVitals().reservoirHours);
+    await freshPage.click('#hb-b5h-banner-claim');
+    await freshPage.waitForFunction(() => document.getElementById('heartbeat-bonus5h-banner')?.hidden === true);
+    const after5h = await freshPage.evaluate(() => ({
+        hrs: window.Heartbeat.getVitals().reservoirHours,
+        secondTry: window.Heartbeat.redeemBonus5hToken(),
+        status: window.Heartbeat.getBonus5hStatus(),
+    }));
+    check(Math.abs((after5h.hrs - before5h) - 5.0) < 0.05 && after5h.secondTry.redeemed === false && after5h.secondTry.reason === 'already-redeemed' && after5h.status.redeemed === true,
+        `Fresh user sees +5.0h banner, claim adds +5.0h (${before5h.toFixed(2)}h -> ${after5h.hrs.toFixed(2)}h), second claim blocked`);
+
+    // Existing user who already redeemed +1.0h integrity token still gets +5.0h via Vitals/banner
+    await freshPage.goto(`http://127.0.0.1:${PORT}/__offline_gap`, { waitUntil: 'domcontentloaded' });
+    await freshPage.evaluate(async () => {
+        const mod = await import('./storage.js');
+        const raw = JSON.parse(localStorage.getItem('jeemax_heartbeat_v1'));
+        raw.reservoirHours = 12.0;
+        raw.integrityTokenRedeemed = true;
+        raw.integrityNoticeSeen = true;
+        raw.bonus5hTokenRedeemed = false;
+        raw.bonus5hNoticeSeen = false;
+        raw.lastTickAt = Date.now();
+        raw.highWaterMark = Date.now();
+        localStorage.setItem('jeemax_heartbeat_v1', JSON.stringify(raw));
+        await mod.idbSet('jeemax_heartbeat_v1', raw);
+    });
+    await freshPage.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await freshPage.waitForSelector('#heartbeat-bonus5h-banner:not([hidden])', { timeout: 15000 });
+    await freshPage.click('#hb-vitals-btn');
+    await freshPage.waitForSelector('#hb-vitals-b5h-claim-btn');
+    await freshPage.click('#hb-vitals-b5h-claim-btn');
+    const existingClaim = await freshPage.evaluate(() => ({
+        hrs: window.Heartbeat.getVitals().reservoirHours,
+        bannerHidden: document.getElementById('heartbeat-bonus5h-banner')?.hidden,
+        status: window.Heartbeat.getBonus5hStatus(),
+    }));
+    check(existingClaim.hrs >= 16.9 && existingClaim.hrs <= 17.05 && existingClaim.bannerHidden === true && existingClaim.status.redeemed === true,
+        `Existing user (+1.0h already claimed) claims +5.0h via Vitals cleanly (12.00h -> ${existingClaim.hrs.toFixed(2)}h)`);
+    await freshCtx.close();
 } finally {
     await browser.close().catch(() => {});
     server.close();

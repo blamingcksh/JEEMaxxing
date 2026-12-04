@@ -399,7 +399,10 @@
 //        Replace word-heavy HUD and Vitals disclaimer copy with inline SVG
 //        fork/survival curves, circadian multiplier timeline ribbons, 3-subject
 //        window progress gauges, and shared-scale EOD comparison bars.
-const VERSION = 'jeemax-v165';
+// v166 - +5.0H UNIVERSAL BONUS TOKEN FOR ALL USERS:
+//        Add one-time +5.0h reservoir bonus token claimable by all existing
+//        and new users via Void banner and Vitals modal.
+const VERSION = 'jeemax-v166';
 
 const SHELL = [
   './',
