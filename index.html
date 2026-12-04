@@ -471,12 +471,15 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <button type="button" class="hb-pill-btn" id="hb-pact-btn"><span>PACT</span></button>
                         <button type="button" class="hb-pill-btn" id="hb-nav-btn" aria-label="Navigation menu"><span>≡</span></button>
                     </div>
-                    <button type="button" class="hb-mortality-hud hb-controls" id="hb-mortality-hud" data-severity="calm" aria-label="Expected death and circadian window disclaimer">
+                    <button type="button" class="hb-mortality-hud hb-controls" id="hb-mortality-hud" data-severity="calm" aria-label="Expected death and circadian window forecast">
                         <div class="hb-mort-top">
                             <span class="hb-mort-kicker"><span class="hb-mort-dot" aria-hidden="true"></span><span>EXPECTED DEATH</span></span>
-                            <span class="hb-mort-stamp" id="hb-mort-stamp">--:--</span>
+                            <span class="hb-mort-rate" id="hb-mort-rate"></span>
                         </div>
-                        <div class="hb-mort-window" id="hb-mort-window">CALIBRATING WINDOW...</div>
+                        <div class="hb-mort-stamp" id="hb-mort-stamp">--:--</div>
+                        <div class="hb-mort-window" id="hb-mort-window">CALIBRATING...</div>
+                        <div class="hb-mort-diagram" id="hb-mort-diagram" aria-hidden="true"></div>
+                        <div class="hb-mort-bars" id="hb-mort-bars"></div>
                         <div class="hb-mort-disclaimer" id="hb-mort-disclaimer"></div>
                     </button>
                     <button type="button" class="hb-hold-hint hb-controls" id="hb-hold-hint" title="Tap center for Audio · Drag to switch Vibe · Hold to open 3D Chronicle">

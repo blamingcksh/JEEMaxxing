@@ -2450,9 +2450,24 @@ export function getMortalityForecast(nowMs, opts = {}) {
     const eodAtCurrentPace = _simulateAddedWork(baseState, remRaw, remEff, remPactMins, wakingRemainingToday, reservoirHours);
 
     let eodIfWindowCompleted;
+    let rAtWindowEndIfDone;
     if (windowSecured) {
         eodIfWindowCompleted = eodAtCurrentPace;
+        const winOnlyRaw = {
+            physics: Math.max(0, remRaw.physics - postRaw.physics),
+            chemistry: Math.max(0, remRaw.chemistry - postRaw.chemistry),
+            maths: Math.max(0, remRaw.maths - postRaw.maths),
+        };
+        const winOnlyEff = {
+            physics: Math.max(0, remEff.physics - postEff.physics),
+            chemistry: Math.max(0, remEff.chemistry - postEff.chemistry),
+            maths: Math.max(0, remEff.maths - postEff.maths),
+        };
+        const winOnlyPact = Math.max(0, remPactMins - postPactMins);
+        rAtWindowEndIfDone = _simulateAddedWork(baseState, winOnlyRaw, winOnlyEff, winOnlyPact, wakingToWindowEnd, reservoirHours).clampedEod;
     } else {
+        const winOnlyRaw = { physics: 0, chemistry: 0, maths: 0 };
+        const winOnlyEff = { physics: 0, chemistry: 0, maths: 0 };
         const compRaw = { physics: 0, chemistry: 0, maths: 0 };
         const compEff = { physics: 0, chemistry: 0, maths: 0 };
         for (const s of SUBJECTS) {
@@ -2467,6 +2482,8 @@ export function getMortalityForecast(nowMs, opts = {}) {
                 winVaultUsed = Math.min(winU, hist.vaultDueUnits[s] || 0);
                 winEff = winU * sched.multiplier + winVaultUsed * (1.0 - sched.multiplier);
             }
+            winOnlyRaw[s] = round2(winU);
+            winOnlyEff[s] = round2(winEff);
             const postRoom = Math.max(0, remRawCap[s] - winU);
             const pU = noPostWindowToday ? 0 : Math.min(postRoom, postRaw[s]);
             const pRatio = postRaw[s] > 0 ? clamp(pU / postRaw[s], 0, 1) : 0;
@@ -2475,7 +2492,16 @@ export function getMortalityForecast(nowMs, opts = {}) {
             compEff[s] = round2(winEff + pEff);
         }
         const compPact = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), Math.max(remPactMins, postPactMins));
+        const winOnlyPact = Math.max(0, compPact - postPactMins);
+        rAtWindowEndIfDone = _simulateAddedWork(baseState, winOnlyRaw, winOnlyEff, winOnlyPact, wakingToWindowEnd, reservoirHours).clampedEod;
         eodIfWindowCompleted = _simulateAddedWork(baseState, compRaw, compEff, compPact, wakingRemainingToday, reservoirHours);
+    }
+
+    const windowDoneUnits = { physics: 0, chemistry: 0, maths: 0 };
+    const windowPct = { physics: 0, chemistry: 0, maths: 0 };
+    for (const s of SUBJECTS) {
+        windowDoneUnits[s] = round2(Math.max(0, windowTarget[s] - windowRemUnits[s]));
+        windowPct[s] = windowTarget[s] > 0 ? clamp(Math.round((windowDoneUnits[s] / windowTarget[s]) * 100), 0, 100) : 100;
     }
 
     // 5. Net daily burn rate & EXPECTED DEATH timestamps
@@ -2541,56 +2567,74 @@ export function getMortalityForecast(nowMs, opts = {}) {
     const paceTag = paceSource === 'records'
         ? `${hist.numRecordDays}D REC`
         : (paceSource === 'today-pace' ? 'LIVE PACE' : 'IDLE PACE');
+    const paceBadge = paceSource === 'records'
+        ? `${hist.numRecordDays}d records`
+        : (paceSource === 'today-pace' ? 'live pace' : 'idle pace');
     const paceBasisText = paceSource === 'records'
         ? `Based on ${hist.numRecordDays} prior day${hist.numRecordDays > 1 ? 's' : ''}' ${sched.afterClockRangeLabel} records + today's pace`
         : (paceSource === 'today-pace'
             ? 'No prior completed days — extrapolating today\'s hourly pace'
             : 'No prior completed days — 0u/hr baseline (start solving to bend trajectory)');
 
-    const remParts = [];
-    if (windowRemUnits.physics > 0) remParts.push(`${Math.ceil(windowRemUnits.physics)}u P`);
-    if (windowRemUnits.chemistry > 0) remParts.push(`${Math.ceil(windowRemUnits.chemistry)}u C`);
-    if (windowRemUnits.maths > 0) remParts.push(`${Math.ceil(windowRemUnits.maths)}u M`);
-
     let windowLine = '';
     if (sched.isPreMorningWait) {
         windowLine = `×0.50 NIGHT · ×1.20 IN ${windowCountdown}`;
     } else if (windowSecured) {
-        windowLine = `×${sched.multiplier.toFixed(2)} SECURED ✓ · ${windowCountdown} TO ${sched.nextWindowLabel}`;
+        windowLine = `×${sched.multiplier.toFixed(2)} SECURED ✓ · ${windowCountdown} → ${sched.nextWindowLabel}`;
     } else {
-        windowLine = `×${sched.multiplier.toFixed(2)} ENDS ${endHHMM} (${windowCountdown}) · NEED ${remParts.join(' · ')}`;
+        windowLine = `×${sched.multiplier.toFixed(2)} · ${windowCountdown} left (ends ${endHHMM})`;
     }
 
     let disclaimerLine = '';
+    let shortVerdict = '';
     let detailDisclaimer = '';
+    let vitalsVerdict = '';
 
     if (flatlinesBeforeWindowEnd) {
         disclaimerLine = `MISS THIS WINDOW → WIPE AT ${missedStamp} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
+        shortVerdict = `WIPE ${missedStamp} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
         detailDisclaimer = `POINT OF NO RETURN: Reservoir hits 0.0h at ${missedStamp} before ${endHHMM} even arrives. Without immediate Pact/solves now, no amount of questions later today can prevent database wipe.`;
+        vitalsVerdict = `Hits 0.0h at ${missedStamp} before ${endHHMM} — start Pact or solves immediately.`;
     } else if (noQuestionsCanSave) {
         disclaimerLine = `MISS ${endHHMM} → NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS TODAY`;
+        shortVerdict = `MISS ${endHHMM} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
         detailDisclaimer = `HARD MATHEMATICAL CEILING: If you miss ${endHHMM} (${sched.label}), even maxing out every remaining overflow question AND maximum Pact blocks afterward only reaches ${maxEodAbsolute.rawEod.toFixed(2)}h — no amount of questions can prevent data wipe tonight.`;
+        vitalsVerdict = `Miss ${endHHMM} → hard max afterward is 0.0h; no questions can save tonight.`;
     } else if (questionsAloneDoomed) {
         disclaimerLine = `MISS ${endHHMM} → NO AMOUNT OF QUESTIONS ALONE PREVENTS WIPE TODAY (PACT REQUIRED)`;
+        shortVerdict = `MISS ${endHHMM} · QUESTIONS ALONE HIT 0h (PACT ONLY)`;
         detailDisclaimer = `MULTIPLIER CLIFF: Missing ${endHHMM} permanently slashes max question yield to ${maxEodQuestionsOnly.rawEod.toFixed(2)}h at EOD — no amount of questions alone can save your database tonight without deep Pact freeze hours (max w/ Pact: ${maxEodAbsolute.clampedEod.toFixed(2)}h).`;
+        vitalsVerdict = `Miss ${endHHMM} → Q-only max drops to 0.0h; only Pact freeze saves (${maxEodAbsolute.clampedEod.toFixed(1)}h max).`;
     } else if (paceWipesTonightIfMissed) {
         disclaimerLine = `MISS ${endHHMM} → AT ${paceTag} YOU FLATLINE AT ${missedStamp}`;
+        shortVerdict = `MISS ${endHHMM} · PAST PACE WIPES AT ${missedStamp}`;
         detailDisclaimer = `${paceBasisText}: skipping this ×${sched.multiplier.toFixed(2)} quota leaves ${rAtWindowEndRaw.toFixed(2)}h at ${endHHMM} and flatlines your database at ${missedStamp} (absolute hard max if you grind everything afterward: ${maxEodAbsolute.clampedEod.toFixed(2)}h).`;
+        vitalsVerdict = `Skip ${endHHMM} → ${paceBadge} hits 0.0h at ${missedStamp} (hard max ${maxEodAbsolute.clampedEod.toFixed(1)}h).`;
     } else if (!windowSecured && !sched.isPreMorningWait && permanentCapLostHours >= 0.4) {
         disclaimerLine = `MISS ${endHHMM} → −${permanentCapLostHours.toFixed(1)}h CAP GONE · EOD ${eodIfMissedPace.clampedEod.toFixed(1)}h (${paceTag}) · WIPE ${missedStamp}`;
+        shortVerdict = `MISS ${endHHMM} · −${permanentCapLostHours.toFixed(1)}h CAP LOST FOREVER`;
         detailDisclaimer = `${paceBasisText}: missing ${endHHMM} permanently erases ${permanentCapLostHours.toFixed(2)}h of today's cap and leaves ${eodIfMissedPace.clampedEod.toFixed(2)}h at EOD (vs ${eodIfWindowCompleted.clampedEod.toFixed(2)}h if secured; absolute max afterward ${maxEodAbsolute.clampedEod.toFixed(2)}h). Next projected wipe: ${missedStamp}.`;
+        vitalsVerdict = `Miss ${endHHMM} → loses ${permanentCapLostHours.toFixed(1)}h max cap permanently; EOD ${eodIfMissedPace.clampedEod.toFixed(1)}h vs ${eodIfWindowCompleted.clampedEod.toFixed(1)}h.`;
     } else if (!windowSecured && !sched.isPreMorningWait) {
         disclaimerLine = `MISS ${endHHMM} → ${eodIfMissedPace.clampedEod.toFixed(1)}h LEFT AT EOD (${paceTag}) · WIPE ${missedStamp}`;
+        shortVerdict = `MISS ${endHHMM} → ${eodIfMissedPace.clampedEod.toFixed(1)}h EOD · WIPE ${missedStamp}`;
         detailDisclaimer = `${paceBasisText}: missing ${endHHMM} leaves ${eodIfMissedPace.clampedEod.toFixed(2)}h at EOD (vs ${eodIfWindowCompleted.clampedEod.toFixed(2)}h if secured) and puts wipe at ${missedStamp}.`;
+        vitalsVerdict = `Miss ${endHHMM} → ${eodIfMissedPace.clampedEod.toFixed(1)}h EOD (${paceBadge}); projected wipe ${missedStamp}.`;
     } else if (sched.isPreMorningWait) {
         disclaimerLine = `×1.20 MORNING OPENS IN ${windowCountdown} · SLEEP FREEZE ACTIVE`;
+        shortVerdict = `×1.20 OPENS IN ${windowCountdown} · SLEEP FREEZE`;
         detailDisclaimer = `Sleep freeze holds until 08:00. Wait until 05:00 for the ×1.20 morning multiplier window (${paceBasisText}).`;
+        vitalsVerdict = `Sleep freeze active until 08:00 · ×1.20 morning window opens in ${windowCountdown}.`;
     } else if (v.lockedPactHours > 0.05) {
         disclaimerLine = `${v.weakestSubject.toUpperCase()} HOLDING +${v.lockedPactHours.toFixed(2)}h PACT HOSTAGE`;
+        shortVerdict = `${v.weakestSubject.toUpperCase()} LOCKING +${v.lockedPactHours.toFixed(2)}h PACT`;
         detailDisclaimer = `Window secured ✓. EOD projection: ${eodAtCurrentPace.clampedEod.toFixed(2)}h (${paceTag}). ${v.weakestSubject} is locking +${v.lockedPactHours.toFixed(2)}h Pact recharge — feed ${v.weakestSubject} to release. Idle runway: ${idleStamp}.`;
+        vitalsVerdict = `Window secured ✓ · feed ${v.weakestSubject} to unlock +${v.lockedPactHours.toFixed(2)}h Pact escrow.`;
     } else {
         disclaimerLine = `WINDOW SECURED ✓ · EOD PROJ ${eodAtCurrentPace.clampedEod.toFixed(1)}h · IDLE RUNWAY ${idleStamp}`;
+        shortVerdict = `SECURED ✓ · IDLE RUNWAY ${idleStamp}`;
         detailDisclaimer = `Current window secured ✓. Projected EOD reservoir: ${eodAtCurrentPace.clampedEod.toFixed(2)}h (${paceBasisText}). If you go completely idle from now: flatline at ${idleStamp}.`;
+        vitalsVerdict = `Window secured ✓ · EOD ${eodAtCurrentPace.clampedEod.toFixed(1)}h (${paceBadge}); idle runway ${idleStamp}.`;
     }
 
     return {
@@ -2609,9 +2653,12 @@ export function getMortalityForecast(nowMs, opts = {}) {
             afterFreshMult: sched.afterFreshMult,
             nextWindowLabel: sched.nextWindowLabel,
             afterClockRangeLabel: sched.afterClockRangeLabel,
+            currentHourFloat: sched.currentHourFloat,
         },
         windowTarget,
+        windowDoneUnits,
         windowRemUnits,
+        windowPct,
         windowQuotaRemainingTotal,
         windowSecured,
         wakingToWindowEnd: round2(wakingToWindowEnd),
@@ -2619,6 +2666,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         wakingRemainingToday: round2(wakingRemainingToday),
         rAtWindowEnd: Math.max(0, rAtWindowEndRaw),
         rAtWindowEndRaw,
+        rAtWindowEndIfDone,
         flatlinesBeforeWindowEnd,
         permanentCapLostHours,
         maxEodQuestionsOnly: maxEodQuestionsOnly.clampedEod,
@@ -2628,6 +2676,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         noQuestionsCanSave,
         questionsAloneDoomed,
         paceSource,
+        paceBadge,
         recordDaysCount: hist.numRecordDays,
         paceBasisText,
         eodIfMissedPace: eodIfMissedPace.clampedEod,
@@ -2650,7 +2699,9 @@ export function getMortalityForecast(nowMs, opts = {}) {
         severity,
         windowLine,
         disclaimerLine,
+        shortVerdict,
         detailDisclaimer,
+        vitalsVerdict,
     };
 }
 
@@ -5416,24 +5467,298 @@ function _syncDocumentTitle(v, forecast) {
     }
 }
 
+function _resolveSvgLabelPositions(items, minGap, yMin, yMax) {
+    const sorted = items.slice().sort((a, b) => a.y - b.y);
+    for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].y - sorted[i - 1].y < minGap) {
+            sorted[i].y = sorted[i - 1].y + minGap;
+        }
+    }
+    if (sorted.length > 0 && sorted[sorted.length - 1].y > yMax) {
+        sorted[sorted.length - 1].y = yMax;
+        for (let i = sorted.length - 2; i >= 0; i--) {
+            if (sorted[i + 1].y - sorted[i].y < minGap) {
+                sorted[i].y = sorted[i + 1].y - minGap;
+            }
+        }
+    }
+    for (let i = 0; i < sorted.length; i++) {
+        sorted[i].y = Math.round(clamp(sorted[i].y, yMin, yMax) * 10) / 10;
+    }
+    return sorted;
+}
+
+function _buildMiniForkSvg(forecast) {
+    const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0);
+    const x0 = 6;
+    const xEnd = 198;
+    const yTop = 8;
+    const yZero = 43;
+    const yMax = Math.max(MAX_RESERVOIR_HOURS, Number(forecast.reservoirHours) || 0, Number(forecast.eodIfWindowCompleted) || 0, Number(forecast.maxEodAbsolute) || 0, 18);
+    const yOf = (h) => r1(yZero - clamp((Number.isFinite(h) ? h : 0) / yMax, 0, 1) * (yZero - yTop));
+
+    const wTot = Number(forecast.wakingRemainingToday) || 0;
+    const wWin = Number(forecast.wakingToWindowEnd) || 0;
+    const wAfter = Number(forecast.wakingAfterEnd) || 0;
+    let xWin = xEnd;
+    if (wTot <= 0.01) {
+        xWin = 102;
+    } else if (wAfter > 0.01) {
+        xWin = r1(x0 + clamp(wWin / wTot, 0.22, 0.78) * (xEnd - x0));
+    }
+    const hasCliff = xWin < xEnd - 12;
+
+    const yNow = yOf(forecast.reservoirHours);
+    const yWinDone = yOf(forecast.rAtWindowEndIfDone);
+    const yDoneEod = yOf(forecast.eodIfWindowCompleted);
+    const yWinMiss = yOf(forecast.rAtWindowEnd);
+    const yMissEod = yOf(forecast.eodIfMissedPace);
+
+    const donePath = hasCliff
+        ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod}`
+        : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod}`;
+
+    let missPath = '';
+    let wedgePath = '';
+    let crashPt = null;
+
+    if (forecast.flatlinesBeforeWindowEnd) {
+        const denom = Math.max(0.01, forecast.reservoirHours - forecast.rAtWindowEndRaw);
+        const frac = clamp(forecast.reservoirHours / denom, 0.08, 0.96);
+        const xCrash = r1(x0 + frac * ((hasCliff ? xWin : xEnd) - x0));
+        crashPt = { x: xCrash, y: yZero };
+        missPath = `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`;
+    } else if (forecast.paceWipesTonightIfMissed) {
+        const denom = Math.max(0.01, forecast.rAtWindowEnd - forecast.eodIfMissedPaceRaw);
+        const frac = clamp(forecast.rAtWindowEnd / denom, 0.08, 0.96);
+        const xCrash = hasCliff ? r1(xWin + frac * (xEnd - xWin)) : xEnd;
+        crashPt = { x: xCrash, y: yZero };
+        missPath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xCrash} ${yZero}`
+            : `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} L ${xWin} ${yWinMiss} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xCrash} ${yZero} Z`;
+    } else {
+        missPath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMissEod}`
+            : `M ${x0} ${yNow} L ${xEnd} ${yMissEod}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} L ${xWin} ${yWinMiss} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} Z`;
+    }
+
+    const missColor = crashPt ? '#ff4d5e' : '#fbbf24';
+    const labels = _resolveSvgLabelPositions([
+        { key: 'done', y: yDoneEod, text: `${forecast.eodIfWindowCompleted.toFixed(1)}h`, color: '#6ee7b7' },
+        { key: 'miss', y: crashPt ? yZero : yMissEod, text: crashPt ? '0h' : `${forecast.eodIfMissedPace.toFixed(1)}h`, color: missColor },
+    ], 11, 9, 43);
+
+    const endTicks = hasCliff && xWin < xEnd - 28 && xWin > x0 + 24
+        ? `<text x="${xWin}" y="53" text-anchor="middle" class="hb-spark-axis">${_escapeHtml(forecast.circadian.endHHMM)}</text>`
+        : '';
+    const cliffLine = hasCliff
+        ? `<line x1="${xWin}" y1="${yTop - 2}" x2="${xWin}" y2="${yZero}" class="hb-spark-cliff" />`
+        : '';
+
+    return `<svg class="hb-mort-spark" viewBox="0 0 248 56" width="100%" height="56" aria-hidden="true">
+        <line x1="${x0}" y1="${yZero}" x2="${xEnd}" y2="${yZero}" class="hb-spark-floor" />
+        ${cliffLine}
+        <path d="${wedgePath}" fill="rgba(255, 77, 94, 0.14)" stroke="none" />
+        <path d="${donePath}" fill="none" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${missPath}" fill="none" stroke="${missColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${x0}" cy="${yNow}" r="2.1" fill="#e2e8f0" />
+        <circle cx="${xEnd}" cy="${yDoneEod}" r="2.2" fill="#6ee7b7" />
+        ${crashPt
+            ? `<circle cx="${crashPt.x}" cy="${yZero}" r="3.4" fill="rgba(255,77,94,0.28)" /><circle cx="${crashPt.x}" cy="${yZero}" r="2.1" fill="#ff4d5e" />`
+            : `<circle cx="${xEnd}" cy="${yMissEod}" r="2.2" fill="${missColor}" />`}
+        ${labels.map(l => `<text x="${xEnd + 5}" y="${r1(l.y + 3)}" fill="${l.color}" class="hb-spark-val">${l.text}</text>`).join('')}
+        <text x="${x0}" y="53" text-anchor="start" class="hb-spark-axis">NOW</text>
+        ${endTicks}
+        <text x="${xEnd}" y="53" text-anchor="end" class="hb-spark-axis">00:00</text>
+    </svg>`;
+}
+
+function _buildVitalsCurveSvg(forecast) {
+    const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0);
+    const x0 = 34;
+    const xEnd = 408;
+    const yTop = 14;
+    const yZero = 104;
+    const yMid = r1((yTop + yZero) / 2);
+    const yMax = Math.max(MAX_RESERVOIR_HOURS, Number(forecast.reservoirHours) || 0, Number(forecast.eodIfWindowCompleted) || 0, Number(forecast.maxEodAbsolute) || 0, 18);
+    const yOf = (h) => r1(yZero - clamp((Number.isFinite(h) ? h : 0) / yMax, 0, 1) * (yZero - yTop));
+
+    const wTot = Number(forecast.wakingRemainingToday) || 0;
+    const wWin = Number(forecast.wakingToWindowEnd) || 0;
+    const wAfter = Number(forecast.wakingAfterEnd) || 0;
+    let xWin = xEnd;
+    if (wTot <= 0.01) {
+        xWin = r1((x0 + xEnd) / 2);
+    } else if (wAfter > 0.01) {
+        xWin = r1(x0 + clamp(wWin / wTot, 0.20, 0.80) * (xEnd - x0));
+    }
+    const hasCliff = xWin < xEnd - 14;
+
+    const yNow = yOf(forecast.reservoirHours);
+    const yWinDone = yOf(forecast.rAtWindowEndIfDone);
+    const yDoneEod = yOf(forecast.eodIfWindowCompleted);
+    const yWinMiss = yOf(forecast.rAtWindowEnd);
+    const yMissEod = yOf(forecast.eodIfMissedPace);
+    const yMaxAbs = yOf(forecast.maxEodAbsolute);
+
+    const donePath = hasCliff
+        ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod}`
+        : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod}`;
+    const maxPath = hasCliff
+        ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMaxAbs}`
+        : `M ${x0} ${yNow} L ${xEnd} ${yMaxAbs}`;
+
+    let missPath = '';
+    let wedgePath = '';
+    let crashPt = null;
+
+    if (forecast.flatlinesBeforeWindowEnd) {
+        const denom = Math.max(0.01, forecast.reservoirHours - forecast.rAtWindowEndRaw);
+        const frac = clamp(forecast.reservoirHours / denom, 0.08, 0.96);
+        const xCrash = r1(x0 + frac * ((hasCliff ? xWin : xEnd) - x0));
+        crashPt = { x: xCrash, y: yZero };
+        missPath = `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`;
+    } else if (forecast.paceWipesTonightIfMissed) {
+        const denom = Math.max(0.01, forecast.rAtWindowEnd - forecast.eodIfMissedPaceRaw);
+        const frac = clamp(forecast.rAtWindowEnd / denom, 0.08, 0.96);
+        const xCrash = hasCliff ? r1(xWin + frac * (xEnd - xWin)) : xEnd;
+        crashPt = { x: xCrash, y: yZero };
+        missPath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xCrash} ${yZero}`
+            : `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} L ${xWin} ${yWinMiss} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xCrash} ${yZero} Z`;
+    } else {
+        missPath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMissEod}`
+            : `M ${x0} ${yNow} L ${xEnd} ${yMissEod}`;
+        wedgePath = hasCliff
+            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} L ${xWin} ${yWinMiss} Z`
+            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} Z`;
+    }
+
+    const missColor = crashPt ? '#ff4d5e' : '#fbbf24';
+
+    // Circadian multiplier ribbon across [curHr .. 24]
+    const curHr = clamp(Number(forecast.circadian.currentHourFloat ?? 12), 0, 24);
+    const spanHr = Math.max(0.5, 24 - curHr);
+    const xOfHr = (hr) => r1(x0 + clamp((hr - curHr) / spanHr, 0, 1) * (xEnd - x0));
+    const bands = [
+        { s: 0, e: 5, color: '#a864ff', op: 0.45 },
+        { s: 5, e: 14, color: '#7dd3fc', op: 0.65 },
+        { s: 14, e: 17, color: '#94a3b8', op: 0.50 },
+        { s: 17, e: 24, color: '#fbbf24', op: 0.55 },
+    ];
+    const ribbonRects = bands.map((b) => {
+        const lo = Math.max(curHr, b.s);
+        const hi = Math.min(24, b.e);
+        if (hi <= lo) return '';
+        const bx = xOfHr(lo);
+        const bw = Math.max(2, r1(xOfHr(hi) - bx));
+        return `<rect x="${bx}" y="109" width="${bw}" height="5" rx="1" fill="${b.color}" fill-opacity="${b.op}" />`;
+    }).join('');
+
+    const rightLabels = _resolveSvgLabelPositions([
+        { key: 'done', y: yDoneEod, text: `DONE ${forecast.eodIfWindowCompleted.toFixed(1)}h`, color: '#6ee7b7' },
+        { key: 'max', y: yMaxAbs, text: `MAX ${forecast.maxEodAbsolute.toFixed(1)}h`, color: '#93c5fd' },
+        { key: 'miss', y: crashPt ? yZero : yMissEod, text: crashPt ? 'MISS 0h' : `MISS ${forecast.eodIfMissedPace.toFixed(1)}h`, color: missColor },
+    ], 13, 14, 104);
+
+    const cliffUi = hasCliff
+        ? `<line x1="${xWin}" y1="${yTop}" x2="${xWin}" y2="${yZero}" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="3 3" />
+           <text x="${xWin}" y="10" text-anchor="middle" class="hb-fc-svg-tag">×${forecast.circadian.multiplier.toFixed(2)} → ${forecast.circadian.afterFreshMult.toFixed(2)} @ ${_escapeHtml(forecast.circadian.endHHMM)}</text>`
+        : `<text x="${xEnd}" y="10" text-anchor="end" class="hb-fc-svg-tag">×${forecast.circadian.multiplier.toFixed(2)} UNTIL ${_escapeHtml(forecast.circadian.endHHMM)}</text>`;
+
+    const cliffTick = hasCliff && xWin < xEnd - 36 && xWin > x0 + 34
+        ? `<text x="${xWin}" y="129" text-anchor="middle" class="hb-fc-svg-axis">${_escapeHtml(forecast.circadian.endHHMM)}</text>`
+        : '';
+
+    return `<svg class="hb-fc-chart" viewBox="0 0 480 136" width="100%" height="136" aria-hidden="true">
+        <line x1="${x0}" y1="${yTop}" x2="${xEnd}" y2="${yTop}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+        <line x1="${x0}" y1="${yMid}" x2="${xEnd}" y2="${yMid}" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2 3" />
+        <line x1="${x0}" y1="${yZero}" x2="${xEnd}" y2="${yZero}" stroke="rgba(255,77,94,0.45)" stroke-width="1" />
+        <text x="${x0 - 5}" y="${yTop + 3}" text-anchor="end" class="hb-fc-svg-axis">${Math.round(yMax)}h</text>
+        <text x="${x0 - 5}" y="${yMid + 3}" text-anchor="end" class="hb-fc-svg-axis">${Math.round(yMax / 2)}h</text>
+        <text x="${x0 - 5}" y="${yZero + 3}" text-anchor="end" class="hb-fc-svg-axis is-zero">0h</text>
+        ${cliffUi}
+        <path d="${wedgePath}" fill="rgba(255, 77, 94, 0.13)" stroke="none" />
+        <path d="${maxPath}" fill="none" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="4 3" stroke-opacity="0.85" />
+        <path d="${donePath}" fill="none" stroke="#6ee7b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${missPath}" fill="none" stroke="${missColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${x0}" cy="${yNow}" r="3" fill="#ffffff" />
+        <circle cx="${xEnd}" cy="${yDoneEod}" r="2.8" fill="#6ee7b7" />
+        <circle cx="${xEnd}" cy="${yMaxAbs}" r="2.4" fill="#93c5fd" />
+        ${crashPt
+            ? `<circle cx="${crashPt.x}" cy="${yZero}" r="5.5" fill="rgba(255,77,94,0.28)" />
+               <circle cx="${crashPt.x}" cy="${yZero}" r="2.8" fill="#ff4d5e" />
+               <text x="${crashPt.x}" y="${yZero - 8}" text-anchor="middle" fill="#ff4d5e" class="hb-fc-svg-lbl">✕ WIPE</text>`
+            : `<circle cx="${xEnd}" cy="${yMissEod}" r="2.8" fill="${missColor}" />`}
+        ${rightLabels.map(l => `<text x="${xEnd + 6}" y="${r1(l.y + 3)}" fill="${l.color}" class="hb-fc-svg-lbl">${l.text}</text>`).join('')}
+        ${ribbonRects}
+        <text x="${x0}" y="129" text-anchor="start" class="hb-fc-svg-axis">NOW</text>
+        ${cliffTick}
+        <text x="${xEnd}" y="129" text-anchor="end" class="hb-fc-svg-axis">00:00</text>
+    </svg>`;
+}
+
 function _renderMortalityHud(v, forecast) {
     if (typeof document === 'undefined') return;
     const hud = document.getElementById('hb-mortality-hud');
     if (!hud) return;
+    const rateEl = document.getElementById('hb-mort-rate');
     const stampEl = document.getElementById('hb-mort-stamp');
     const winEl = document.getElementById('hb-mort-window');
+    const diagEl = document.getElementById('hb-mort-diagram');
+    const barsEl = document.getElementById('hb-mort-bars');
     const discEl = document.getElementById('hb-mort-disclaimer');
 
+    const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
+    const rateText = v.pactFrozen
+        ? 'FROZEN'
+        : `${netSign}${Math.abs(forecast.netDailyHours).toFixed(1)}h/d`;
     const stampText = v.pactFrozen ? 'PAUSED · PACT' : forecast.deathLabel;
     const sev = forecast.severity || 'calm';
-    const renderKey = `${sev}|${stampText}|${forecast.windowLine}|${forecast.disclaimerLine}`;
+
+    const barsKey = SUBJECTS.map(s => `${forecast.windowPct[s]}:${forecast.windowRemUnits[s].toFixed(1)}`).join(',');
+    const renderKey = `${sev}|${rateText}|${stampText}|${forecast.windowLine}|${barsKey}|${forecast.shortVerdict}|${forecast.reservoirHours.toFixed(2)}|${forecast.eodIfWindowCompleted.toFixed(2)}|${forecast.eodIfMissedPace.toFixed(2)}`;
     if (_lastMortHudKey === renderKey) return;
     _lastMortHudKey = renderKey;
 
     hud.setAttribute('data-severity', sev);
+    if (rateEl) rateEl.textContent = rateText;
     if (stampEl) stampEl.textContent = stampText;
     if (winEl) winEl.textContent = forecast.windowLine;
-    if (discEl) discEl.textContent = forecast.disclaimerLine;
+    if (diagEl) diagEl.innerHTML = _buildMiniForkSvg(forecast);
+    if (barsEl) {
+        barsEl.innerHTML = SUBJECTS.map((s) => {
+            const lbl = s === 'physics' ? 'P' : (s === 'chemistry' ? 'C' : 'M');
+            const pct = forecast.windowPct[s] || 0;
+            const rem = forecast.windowRemUnits[s] || 0;
+            const done = !forecast.circadian.isPreMorningWait && rem <= 0.05;
+            const valTxt = forecast.circadian.isPreMorningWait
+                ? `${forecast.windowTarget[s].toFixed(0)}u`
+                : (done ? '✓' : `${Math.ceil(rem)}u`);
+            return `<div class="hb-mort-bar-item${done ? ' is-done' : ''}">
+                <span class="hb-mort-bar-lbl">${lbl}</span>
+                <span class="hb-mort-bar-track"><span class="hb-mort-bar-fill" style="width:${pct}%"></span></span>
+                <span class="hb-mort-bar-val">${valTxt}</span>
+            </div>`;
+        }).join('');
+    }
+    if (discEl) discEl.textContent = forecast.shortVerdict;
 }
 
 function _renderVitals() {
@@ -5503,59 +5828,79 @@ function _renderVitals() {
     if (forecastEl) {
         const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
         const netAbs = Math.abs(forecast.netDailyHours).toFixed(1);
-        const quotaChips = SUBJECTS.map((s) => {
-            const short = s === 'physics' ? 'PHYS' : (s === 'chemistry' ? 'CHEM' : 'MATH');
-            const rem = forecast.windowRemUnits[s] || 0;
-            const target = forecast.windowTarget[s] || 0;
-            if (forecast.circadian.isPreMorningWait) {
-                return `<span class="hb-fc-chip"><span>${short}</span><span>WAIT 05:00 (${target.toFixed(0)}u)</span></span>`;
-            }
-            if (rem <= 0.05) {
-                return `<span class="hb-fc-chip is-done"><span>${short}</span><span>✓ SECURED</span></span>`;
-            }
-            return `<span class="hb-fc-chip"><span>${short}</span><span>${rem.toFixed(1)}u (~${Math.ceil(rem)}Q)</span></span>`;
-        }).join('');
         const sevCls = forecast.rawSeverity === 'doomed'
             ? 'is-doomed'
             : (forecast.rawSeverity === 'danger' ? 'is-danger' : (forecast.rawSeverity === 'warn' ? 'is-warn' : ''));
-        const windowTitle = forecast.circadian.isPreMorningWait
-            ? `PRE-MORNING HOLD · ×1.20 OPENS IN ${_escapeHtml(forecast.circadian.windowCountdown)}`
-            : `×${forecast.circadian.multiplier.toFixed(2)} WINDOW (${_escapeHtml(forecast.circadian.label)}) · ${_escapeHtml(forecast.circadian.windowCountdown)} LEFT`;
+        const scaleMax = Math.max(MAX_RESERVOIR_HOURS, forecast.reservoirHours, forecast.eodIfWindowCompleted, forecast.maxEodAbsolute, 18);
+        const barPct = (h) => clamp(Math.round(((Number.isFinite(h) ? h : 0) / scaleMax) * 100), 0, 100);
+
+        const gaugesHtml = SUBJECTS.map((s) => {
+            const name = s === 'physics' ? 'PHYSICS' : (s === 'chemistry' ? 'CHEM' : 'MATHS');
+            const done = forecast.windowDoneUnits[s] || 0;
+            const target = forecast.windowTarget[s] || 0;
+            const rem = forecast.windowRemUnits[s] || 0;
+            const pct = forecast.windowPct[s] || 0;
+            const isComplete = !forecast.circadian.isPreMorningWait && rem <= 0.05;
+            const rightTxt = forecast.circadian.isPreMorningWait
+                ? `05:00 (${target.toFixed(0)}u)`
+                : (isComplete ? '✓ SECURED' : `−${rem.toFixed(1)}u (~${Math.ceil(rem)}Q)`);
+            return `<div class="hb-fc-gauge${isComplete ? ' is-done' : ''}">
+                <div class="hb-fc-gauge-top">
+                    <span>${name}</span>
+                    <span>${done.toFixed(1)}/${target.toFixed(0)}u</span>
+                </div>
+                <div class="hb-fc-gauge-track"><div class="hb-fc-gauge-fill" style="width:${pct}%"></div></div>
+                <div class="hb-fc-gauge-sub">${rightTxt}</div>
+            </div>`;
+        }).join('');
+
+        const qOnlyPct = barPct(forecast.maxEodQuestionsOnly);
+        const missBarCls = forecast.paceWipesTonightIfMissed ? 'is-zero' : 'is-warn';
+        const maxBarCls = forecast.noQuestionsCanSave ? 'is-zero' : 'is-max';
 
         forecastEl.innerHTML = `
             <div class="hb-fc-head">
                 <div>
-                    <div class="hb-fc-kicker">EXPECTED DEATH // PACE MODEL</div>
-                    <div class="hb-fc-death ${sevCls}">${_escapeHtml(forecast.deathLabel)}</div>
+                    <div class="hb-fc-kicker">EXPECTED DEATH · ${_escapeHtml(forecast.paceBadge.toUpperCase())}</div>
+                    <div class="hb-fc-death-row">
+                        <span class="hb-fc-death ${sevCls}">${_escapeHtml(forecast.deathLabel)}</span>
+                        <span class="hb-fc-rate-pill">${netSign}${netAbs}h/d</span>
+                    </div>
                 </div>
                 <div class="hb-fc-meta">
                     <div>IF IDLE NOW: <b>${_escapeHtml(forecast.idleStamp)}</b></div>
-                    <div>NET PACE: <b>${netSign}${netAbs}h/d</b> · ${_escapeHtml(forecast.paceSource.toUpperCase())}</div>
+                    <div>WINDOW: <b>×${forecast.circadian.multiplier.toFixed(2)} (${_escapeHtml(forecast.circadian.windowCountdown)})</b></div>
                 </div>
             </div>
-            <div class="hb-fc-win-bar">
-                <span>${windowTitle}</span>
-                <span class="hb-fc-basis">${_escapeHtml(forecast.paceBasisText)}</span>
+            <div class="hb-fc-chart-wrap">${_buildVitalsCurveSvg(forecast)}</div>
+            <div class="hb-fc-legend">
+                <span><i class="hb-fc-dot is-done"></i>Finish window</span>
+                <span><i class="hb-fc-dot is-miss"></i>Miss (${_escapeHtml(forecast.paceBadge)})</span>
+                <span><i class="hb-fc-dot is-max"></i>Hard max</span>
+                <span><i class="hb-fc-dot is-zero"></i>0h Wipe</span>
             </div>
-            <div class="hb-fc-chips">${quotaChips}</div>
-            <div class="hb-fc-cols">
-                <div class="hb-fc-col">
-                    <div class="hb-fc-col-lbl">IF WINDOW DONE</div>
-                    <div class="hb-fc-col-val">${forecast.eodIfWindowCompleted.toFixed(2)}h</div>
-                    <div class="hb-fc-col-sub">projected EOD</div>
+            <div class="hb-fc-gauges">${gaugesHtml}</div>
+            <div class="hb-fc-eod-bars">
+                <div class="hb-fc-eod-row">
+                    <span class="hb-fc-eod-lbl">IF WINDOW DONE</span>
+                    <div class="hb-fc-eod-track"><div class="hb-fc-eod-fill is-done" style="width:${barPct(forecast.eodIfWindowCompleted)}%"></div></div>
+                    <span class="hb-fc-eod-val">${forecast.eodIfWindowCompleted.toFixed(1)}h</span>
                 </div>
-                <div class="hb-fc-col">
-                    <div class="hb-fc-col-lbl">IF MISSED (PACE)</div>
-                    <div class="hb-fc-col-val ${forecast.paceWipesTonightIfMissed ? 'is-zero' : ''}">${forecast.eodIfMissedPace.toFixed(2)}h</div>
-                    <div class="hb-fc-col-sub">wipe ${_escapeHtml(forecast.missedStamp)}</div>
+                <div class="hb-fc-eod-row">
+                    <span class="hb-fc-eod-lbl">IF MISSED (PACE)</span>
+                    <div class="hb-fc-eod-track"><div class="hb-fc-eod-fill ${missBarCls}" style="width:${barPct(forecast.eodIfMissedPace)}%"></div></div>
+                    <span class="hb-fc-eod-val ${forecast.paceWipesTonightIfMissed ? 'is-zero' : ''}">${forecast.eodIfMissedPace.toFixed(1)}h · ${_escapeHtml(forecast.missedStamp)}</span>
                 </div>
-                <div class="hb-fc-col">
-                    <div class="hb-fc-col-lbl">HARD MAX IF MISSED</div>
-                    <div class="hb-fc-col-val ${forecast.noQuestionsCanSave ? 'is-zero' : ''}">${forecast.maxEodAbsolute.toFixed(2)}h</div>
-                    <div class="hb-fc-col-sub">Q-only: ${forecast.maxEodQuestionsOnly.toFixed(2)}h</div>
+                <div class="hb-fc-eod-row">
+                    <span class="hb-fc-eod-lbl">HARD MAX IF MISSED</span>
+                    <div class="hb-fc-eod-track">
+                        <div class="hb-fc-eod-fill ${maxBarCls}" style="width:${barPct(forecast.maxEodAbsolute)}%"></div>
+                        <span class="hb-fc-qtick" style="left:${qOnlyPct}%" title="Questions-only max: ${forecast.maxEodQuestionsOnly.toFixed(1)}h"></span>
+                    </div>
+                    <span class="hb-fc-eod-val ${forecast.noQuestionsCanSave ? 'is-zero' : ''}">${forecast.maxEodAbsolute.toFixed(1)}h (Q:${forecast.maxEodQuestionsOnly.toFixed(1)}h)</span>
                 </div>
             </div>
-            <div class="hb-forecast-disclaimer ${sevCls}">${_escapeHtml(forecast.detailDisclaimer)}</div>
+            <div class="hb-forecast-disclaimer ${sevCls}">${_escapeHtml(forecast.vitalsVerdict)}</div>
         `;
     }
 

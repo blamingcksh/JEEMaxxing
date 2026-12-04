@@ -95,11 +95,17 @@ try {
         const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
         const cx = 720, cy = 450;
         const coversCenter = cx >= hb.left && cx <= hb.right && cy >= hb.top && cy <= hb.bottom;
+        const svg = document.querySelector('#hb-mort-diagram svg.hb-mort-spark');
+        const svgPaths = svg ? Array.from(svg.querySelectorAll('path')).map(p => p.getAttribute('d') || '') : [];
+        const bars = document.querySelectorAll('#hb-mort-bars .hb-mort-bar-item').length;
         return {
             visible: getComputedStyle(hud).opacity === '1' && hb.width > 120 && hb.height > 30,
             stamp: document.getElementById('hb-mort-stamp')?.textContent?.trim(),
             win: document.getElementById('hb-mort-window')?.textContent?.trim(),
             disc: document.getElementById('hb-mort-disclaimer')?.textContent?.trim(),
+            hasSparkSvg: !!svg && svgPaths.length >= 2,
+            sparkNoNaN: svgPaths.every(d => !d.includes('NaN') && !d.includes('undefined')),
+            bars,
             overlapsUtil: overlaps(hb, ub),
             overlapsReadout: overlaps(hb, rb),
             coversCenter,
@@ -108,22 +114,50 @@ try {
     });
     check(desktopUi.visible && desktopUi.stamp && desktopUi.win && desktopUi.disc,
         `Desktop Void HUD renders live readout (${desktopUi.stamp} | ${desktopUi.win})`);
+    check(desktopUi.hasSparkSvg && desktopUi.sparkNoNaN && desktopUi.bars === 3,
+        `Desktop Void HUD renders fork SVG diagram (${desktopUi.bars} subject gauges, zero NaN)`);
     check(!desktopUi.overlapsUtil && !desktopUi.overlapsReadout && !desktopUi.coversCenter,
         'Desktop #hb-mortality-hud does not overlap .hb-util, #hb-dial-readout, or dial center (720,450)');
+    await page.screenshot({ path: path.join(ROOT, '.qa-shots', 'mortality-desktop.png') });
 
     // Click #hb-mortality-hud -> opens Vitals modal with #hb-forecast-panel populated
     await page.click('#hb-mortality-hud');
     await page.waitForSelector('#heartbeat-vitals-overlay:not([hidden])');
     const panelInfo = await page.evaluate(() => {
         const p = document.getElementById('hb-forecast-panel');
+        const chart = p ? p.querySelector('svg.hb-fc-chart') : null;
+        const chartPaths = chart ? Array.from(chart.querySelectorAll('path')).map(el => el.getAttribute('d') || '') : [];
         return {
             exists: !!p,
             text: p ? p.innerText : '',
+            hasChartSvg: !!chart && chartPaths.length >= 3,
+            chartNoNaN: chartPaths.every(d => !d.includes('NaN') && !d.includes('undefined')),
+            eodBars: p ? p.querySelectorAll('.hb-fc-eod-row').length : 0,
         };
     });
-    check(panelInfo.exists && panelInfo.text.includes('EXPECTED DEATH') && panelInfo.text.includes('IF WINDOW DONE') && panelInfo.text.includes('HARD MAX IF MISSED'),
-        'Clicking #hb-mortality-hud opens Vitals with populated #hb-forecast-panel');
+    check(panelInfo.exists && panelInfo.hasChartSvg && panelInfo.chartNoNaN && panelInfo.eodBars === 3 && panelInfo.text.includes('EXPECTED DEATH') && panelInfo.text.includes('IF WINDOW DONE') && panelInfo.text.includes('HARD MAX IF MISSED'),
+        'Clicking #hb-mortality-hud opens Vitals with SVG survival curve & 3 EOD comparison bars (zero NaN)');
+    await page.screenshot({ path: path.join(ROOT, '.qa-shots', 'mortality-vitals.png') });
     await page.click('#hb-vitals-close');
+
+    // Capture a doomed-state preview by draining reservoir to 1.5h via offline page & reloading
+    await page.goto(`http://127.0.0.1:${PORT}/__offline_gap`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(async () => {
+        const raw = JSON.parse(localStorage.getItem('jeemax_heartbeat_v1'));
+        raw.reservoirHours = 1.5;
+        raw.lastTickAt = Date.now();
+        raw.highWaterMark = Date.now();
+        raw.integrityNoticeSeen = true;
+        localStorage.setItem('jeemax_heartbeat_v1', JSON.stringify(raw));
+        const mod = await import('./storage.js');
+        await mod.idbSet('jeemax_heartbeat_v1', raw);
+    });
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 15000 });
+    await page.waitForTimeout(950);
+    const doomedSev = await page.evaluate(() => document.getElementById('hb-mortality-hud')?.getAttribute('data-severity'));
+    check(doomedSev === 'doomed', `Doomed 1.5h state renders data-severity="doomed" on Void HUD (got ${doomedSev})`);
+    await page.screenshot({ path: path.join(ROOT, '.qa-shots', 'mortality-doomed.png') });
 
     // Activating Pact -> severity="frozen" and document.title shows PACT FROZEN
     const pactFrozenState = await page.evaluate(() => {
@@ -163,6 +197,7 @@ try {
     });
     check(!mobileUi.overlapsUtil && !mobileUi.overlapsReadout,
         `Mobile 390x844 #hb-mortality-hud clear of .hb-util (bottom ${Math.round(mobileUi.ub.bottom)} vs top ${Math.round(mobileUi.hb.top)}) & #hb-dial-readout (bottom ${Math.round(mobileUi.hb.bottom)} vs top ${Math.round(mobileUi.rb.top)})`);
+    await page.screenshot({ path: path.join(ROOT, '.qa-shots', 'mortality-mobile.png') });
 
     console.log('── [3] Pure Forecast Engine Math & Counterfactual Verification ──');
     const mathResults = await page.evaluate(async () => {

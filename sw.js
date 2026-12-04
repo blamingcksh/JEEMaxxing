@@ -395,7 +395,11 @@
 //        sleep freeze), time-of-day historical record counterfactuals, and hard
 //        point-of-no-return disclaimers ("miss this window -> no amount of
 //        questions can prevent data loss") to Void HUD, Vitals & tab title.
-const VERSION = 'jeemax-v164';
+// v165 - VISUAL TRAJECTORY DIAGRAMS FOR EXPECTED DEATH & VITALS FORECAST:
+//        Replace word-heavy HUD and Vitals disclaimer copy with inline SVG
+//        fork/survival curves, circadian multiplier timeline ribbons, 3-subject
+//        window progress gauges, and shared-scale EOD comparison bars.
+const VERSION = 'jeemax-v165';
 
 const SHELL = [
   './',
