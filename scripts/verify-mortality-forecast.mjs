@@ -72,6 +72,46 @@ function check(cond, label) {
 
 try {
     console.log('── [1] Boot & Live UI / Non-Overlap Checks (1440x900) ──');
+    // Seed a clean Cycle 1 Day 1 Live Fire state (with rolloutId stamped) so Live Fire Void HUD & forecast tests run cleanly
+    await page.goto(`http://127.0.0.1:${PORT}/__offline_gap`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(async () => {
+        const mod = await import('./storage.js');
+        const now = Date.now();
+        const today = mod.todayLocalKey(new Date(now));
+        const raw = {
+            version: 1,
+            reservoirHours: 18.0,
+            lastTickAt: now,
+            highWaterMark: now,
+            seededAt: now,
+            lastParity: 1.0,
+            flatlined: false,
+            integrityTokenRedeemed: true,
+            integrityNoticeSeen: true,
+            bonus5hTokenRedeemed: true,
+            bonus5hNoticeSeen: true,
+            daily: {
+                date: today,
+                units: { physics: 0, chemistry: 0, maths: 0 },
+                effectiveUnits: { physics: 0, chemistry: 0, maths: 0 },
+                morningRawUnits: { physics: 0, chemistry: 0, maths: 0 },
+                incubatedCount: { physics: 0, chemistry: 0, maths: 0 },
+                easyUnits: { physics: 0, chemistry: 0, maths: 0 },
+                recentSolveTs: { physics: [], chemistry: [], maths: [] },
+                recentFastWrongTs: [],
+                sprayLockUntil: 0,
+                pactMins: 0,
+                creditedIds: [],
+                creditedPactHours: 0,
+                creditedSubjHours: { physics: 0, chemistry: 0, maths: 0 },
+            },
+            leash: { epoch: 1, floors: { physics: 20, chemistry: 20, maths: 20 }, pendingDays: [], history: [], lastCalibration: null },
+            mesocycle: { anchorDate: today, resumedCycle: 1, rolloutId: 'deload-launch-v1', rolloutAt: now },
+            sleep: { mode: 'auto', flexSinceNight: null, active: false, startedAt: null, endsAt: null, activeNightKey: null, seals: [] },
+        };
+        localStorage.setItem('jeemax_heartbeat_v1', JSON.stringify(raw));
+        await mod.idbSet('jeemax_heartbeat_v1', raw);
+    });
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#hb-mortality-hud', { timeout: 10000 });
 

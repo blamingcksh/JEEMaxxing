@@ -402,7 +402,19 @@
 // v166 - +5.0H UNIVERSAL BONUS TOKEN FOR ALL USERS:
 //        Add one-time +5.0h reservoir bonus token claimable by all existing
 //        and new users via Void banner and Vitals modal.
-const VERSION = 'jeemax-v166';
+// v167 - 3:1 PERMADEATH MESOCYCLE (70% DELOAD) & FLOATING 8H SLEEP SEAL:
+//        Add 28-day periodized mesocycle (21d Live Fire / 7d Deload at 70%
+//        volume with permadeath suspended at 4.0h floor and Leash paused) plus
+//        floating 8.0h manual Sleep Seal with anti-double-dip & auto-wake.
+// v168 - DELOAD TIMER SUPPRESSION & SLEEP-END FULL-HEALTH RESUME:
+//        Hide all Heartbeat/forecast/timer UI and Sleep button during Deload
+//        Days 22-27; show light "resumes tomorrow at full health" note + re-show
+//        Sleep Seal pill on Day 28; wait for night sleep freeze end on Day 29
+//        before restarting timers at full 18.0h health.
+// v169 - LAUNCH DELOAD WEEK ROLLOUT:
+//        Start all fresh and existing users immediately on Day 1 of Deload Week
+//        upon landing this update (one-time launch migration without wipes).
+const VERSION = 'jeemax-v169';
 
 const SHELL = [
   './',

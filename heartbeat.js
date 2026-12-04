@@ -21,6 +21,7 @@ import {
     idbGet,
     idbSet,
     todayLocalKey,
+    DAY_ROLLOVER_HOUR,
     normSubjKeyStrict,
     getEloBand,
     getDueStatus,
@@ -68,6 +69,14 @@ export const INCUBATE_GLOBAL_DAILY_CAP = 4;             // max 4 credited incuba
 export const INCUBATE_COOLDOWN_MS = 18 * 60 * 60 * 1000; // 18h overnight incubation window
 export const INTEGRITY_BONUS_HOURS = 1.0;               // one-time transition token for existing students
 export const GRANT_5H_BONUS_HOURS = 5.0;                // one-time +5.0h bonus token for all users
+export const MESOCYCLE_LIVE_DAYS = 21;                  // 3 weeks live permadeath
+export const MESOCYCLE_DELOAD_DAYS = 7;                 // 1 week deload recovery
+export const MESOCYCLE_LENGTH_DAYS = 28;                // 28-day 3:1 periodized cycle
+export const MESOCYCLE_DELOAD_LAUNCH_ID = 'deload-launch-v1'; // One-time rollout: start all users on Deload Day 1
+export const DELOAD_VOLUME_RATIO = 0.70;                // 70% daily targets during Week 4 deload
+export const DELOAD_RESERVOIR_FLOOR_HOURS = 4.0;        // permadeath floor during Week 4 deload
+export const SLEEP_SEAL_DURATION_MS = 8 * 3600 * 1000;  // 8.0h floating sleep freeze
+export const SLEEP_NIGHT_ROLLOVER_HOUR = 16;            // 16:00 local sleep-night boundary
 export const EASY_BUDGET_FULL = { physics: 5.0, chemistry: 8.0, maths: 5.0 };
 export const EASY_BUDGET_HARD_CAP = { physics: 6.5, chemistry: 10.0, maths: 6.5 };
 export const EASY_OVER_UNIT = { physics: 0.20, chemistry: 0.25, maths: 0.20 };
@@ -250,7 +259,9 @@ function _freshDaily(dateKey) {
     };
 }
 
-function _freshHeartbeatState(now = Date.now()) {
+function _freshHeartbeatState(now = Date.now(), opts = {}) {
+    const todayKey = _safeTodayKey(now);
+    const startLive = Boolean(opts && opts.startInLiveFire);
     return {
         version: 1,
         reservoirHours: MAX_RESERVOIR_HOURS,
@@ -266,8 +277,23 @@ function _freshHeartbeatState(now = Date.now()) {
         bonus5hTokenRedeemedAt: null,
         bonus5hNoticeSeen: false,
         recentContentHashes: [],
-        daily: _freshDaily(_safeTodayKey(now)),
+        daily: _freshDaily(todayKey),
         leash: _freshLeashState(),
+        mesocycle: {
+            anchorDate: startLive ? todayKey : _addCalendarDays(todayKey, -MESOCYCLE_LIVE_DAYS),
+            resumedCycle: 1,
+            rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID,
+            rolloutAt: now,
+        },
+        sleep: {
+            mode: 'auto',
+            flexSinceNight: null,
+            active: false,
+            startedAt: null,
+            endsAt: null,
+            activeNightKey: null,
+            seals: [],
+        },
     };
 }
 
@@ -288,6 +314,7 @@ let _voidEngine = null;
 let _renderingPaused = false;
 let _vitalsOpen = false;
 let _navMenuOpen = false;
+let _sleepMenuOpen = false;
 let _chronicleOpen = false;
 let _chaptersPortalOpen = false;
 let _chaptersPortalSettled = false;
@@ -384,6 +411,101 @@ function _mergeContentHashes(arrA, arrB, now = Date.now()) {
     return _normalizeContentHashes([...(Array.isArray(arrA) ? arrA : []), ...(Array.isArray(arrB) ? arrB : [])], now);
 }
 
+function _sleepNightKey(nowMs = Date.now()) {
+    const base = Number.isFinite(nowMs) ? nowMs : Date.now();
+    return _formatDateKey(new Date(base - SLEEP_NIGHT_ROLLOVER_HOUR * 3600000));
+}
+
+function _isValidDateKey(k) {
+    return typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
+}
+
+function _normalizeSleepSeals(arr) {
+    if (!Array.isArray(arr)) return [];
+    const byNight = new Map();
+    for (const raw of arr) {
+        if (!raw || typeof raw !== 'object' || !_isValidDateKey(raw.nightKey)) continue;
+        const start = Number(raw.start);
+        const end = Number(raw.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) continue;
+        const clampedEnd = Math.min(end, start + SLEEP_SEAL_DURATION_MS);
+        const prev = byNight.get(raw.nightKey);
+        if (!prev) {
+            byNight.set(raw.nightKey, { nightKey: raw.nightKey, start, end: clampedEnd });
+        } else {
+            const sMin = Math.min(prev.start, start);
+            const eMax = Math.min(sMin + SLEEP_SEAL_DURATION_MS, Math.max(prev.end, clampedEnd));
+            byNight.set(raw.nightKey, { nightKey: raw.nightKey, start: sMin, end: eMax });
+        }
+    }
+    return Array.from(byNight.values())
+        .sort((a, b) => (a.nightKey < b.nightKey ? -1 : a.nightKey > b.nightKey ? 1 : 0))
+        .slice(-14);
+}
+
+function _normalizeSleepState(rawSleep, now = Date.now()) {
+    const src = rawSleep && typeof rawSleep === 'object' ? rawSleep : {};
+    const mode = src.mode === 'flex' ? 'flex' : 'auto';
+    const flexSinceNight = _isValidDateKey(src.flexSinceNight) ? src.flexSinceNight : null;
+    let seals = _normalizeSleepSeals(src.seals);
+    let active = Boolean(src.active);
+    let startedAt = Number.isFinite(Number(src.startedAt)) ? Number(src.startedAt) : null;
+    let endsAt = Number.isFinite(Number(src.endsAt)) ? Number(src.endsAt) : null;
+    let activeNightKey = _isValidDateKey(src.activeNightKey) ? src.activeNightKey : null;
+    if (active && (!startedAt || !endsAt || endsAt <= startedAt)) {
+        active = false;
+        startedAt = null;
+        endsAt = null;
+        activeNightKey = null;
+    }
+    if (active && endsAt <= now) {
+        if (activeNightKey && startedAt) {
+            seals = _normalizeSleepSeals([...seals, { nightKey: activeNightKey, start: startedAt, end: endsAt }]);
+        }
+        active = false;
+        startedAt = null;
+        endsAt = null;
+        activeNightKey = null;
+    }
+    return { mode, flexSinceNight, active, startedAt, endsAt, activeNightKey, seals };
+}
+
+function _normalizeMesocycleState(rawMeso, seededAt, now) {
+    const effNow = Number.isFinite(now) ? now : Date.now();
+    const todayKey = _safeTodayKey(effNow);
+    const hasLaunchRollout = Boolean(
+        rawMeso &&
+        typeof rawMeso === 'object' &&
+        rawMeso.rolloutId === MESOCYCLE_DELOAD_LAUNCH_ID &&
+        _isValidDateKey(rawMeso.anchorDate)
+    );
+    if (!hasLaunchRollout) {
+        return {
+            anchorDate: _addCalendarDays(todayKey, -MESOCYCLE_LIVE_DAYS),
+            resumedCycle: 1,
+            rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID,
+            rolloutAt: effNow,
+            _migratedNow: true,
+        };
+    }
+    const anchor = rawMeso.anchorDate;
+    const elapsedDays = Math.max(0, _daysBetweenKeys(anchor, todayKey));
+    const cycleNumber = Math.floor(elapsedDays / MESOCYCLE_LENGTH_DAYS) + 1;
+    const dayInCycle = (elapsedDays % MESOCYCLE_LENGTH_DAYS) + 1;
+    let resumedCycle;
+    if (rawMeso.resumedCycle !== undefined && rawMeso.resumedCycle !== null && Number.isFinite(Number(rawMeso.resumedCycle))) {
+        resumedCycle = Math.max(1, Math.floor(Number(rawMeso.resumedCycle)));
+    } else {
+        resumedCycle = (cycleNumber > 1 && dayInCycle === 1) ? (cycleNumber - 1) : cycleNumber;
+    }
+    return {
+        anchorDate: anchor,
+        resumedCycle,
+        rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID,
+        rolloutAt: _isValidEpoch(rawMeso.rolloutAt) ? Number(rawMeso.rolloutAt) : effNow,
+    };
+}
+
 function _normalizeLoadedState(raw, now = Date.now()) {
     const base = _freshHeartbeatState(now);
     if (!raw || typeof raw !== 'object') return base;
@@ -448,14 +570,31 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         lastCalibration: _normalizeCalibration(lRaw.lastCalibration),
     };
 
+    const seededAt = _isValidEpoch(raw.seededAt) ? Number(raw.seededAt) : now;
+    const normMeso = _normalizeMesocycleState(raw.mesocycle, seededAt, now);
+    const migratedToDeload = Boolean(normMeso._migratedNow);
+    const mesocycle = {
+        anchorDate: normMeso.anchorDate,
+        resumedCycle: normMeso.resumedCycle,
+        rolloutId: normMeso.rolloutId,
+        rolloutAt: normMeso.rolloutAt,
+    };
+    const isFlatlined = Boolean(raw.flatlined) && safeHrs <= 0;
+    let safeLastTick = _isValidEpoch(raw.lastTickAt) ? Number(raw.lastTickAt) : now;
+    let safeHwm = _isValidEpoch(raw.highWaterMark) ? Number(raw.highWaterMark) : now;
+    if (migratedToDeload && !isFlatlined) {
+        safeLastTick = Math.max(safeLastTick, now);
+        safeHwm = Math.max(safeHwm, now);
+    }
+
     return {
         version: 1,
         reservoirHours: safeHrs,
-        lastTickAt: _isValidEpoch(raw.lastTickAt) ? Number(raw.lastTickAt) : now,
-        highWaterMark: _isValidEpoch(raw.highWaterMark) ? Number(raw.highWaterMark) : now,
-        seededAt: _isValidEpoch(raw.seededAt) ? Number(raw.seededAt) : now,
+        lastTickAt: safeLastTick,
+        highWaterMark: safeHwm,
+        seededAt,
         lastParity: safeParity,
-        flatlined: Boolean(raw.flatlined) && safeHrs <= 0,
+        flatlined: isFlatlined,
         integrityTokenRedeemed: Boolean(raw.integrityTokenRedeemed),
         integrityTokenRedeemedAt: _isValidEpoch(raw.integrityTokenRedeemedAt) ? Number(raw.integrityTokenRedeemedAt) : null,
         integrityNoticeSeen: Boolean(raw.integrityNoticeSeen),
@@ -479,6 +618,8 @@ function _normalizeLoadedState(raw, now = Date.now()) {
             creditedSubjHours: normSubjHrs,
         },
         leash,
+        mesocycle,
+        sleep: _normalizeSleepState(raw.sleep, now),
     };
 }
 
@@ -587,6 +728,38 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
     const reservoirHours = Math.max(effA, effB);
     const ceiling = Math.min(LEGACY_MAX_RESERVOIR_HOURS, Math.max(MAX_RESERVOIR_HOURS, a.reservoirHours, b.reservoirHours));
 
+    const rawAHasRollout = Boolean(localRaw && localRaw.mesocycle && localRaw.mesocycle.rolloutId === MESOCYCLE_DELOAD_LAUNCH_ID && _isValidDateKey(localRaw.mesocycle.anchorDate));
+    const rawBHasRollout = Boolean(remoteRaw && remoteRaw.mesocycle && remoteRaw.mesocycle.rolloutId === MESOCYCLE_DELOAD_LAUNCH_ID && _isValidDateKey(remoteRaw.mesocycle.anchorDate));
+    let mergedMesoAnchor;
+    let mergedRolloutAt = now;
+    if (rawAHasRollout && !rawBHasRollout) {
+        mergedMesoAnchor = a.mesocycle.anchorDate;
+        mergedRolloutAt = _isValidEpoch(a.mesocycle.rolloutAt) ? Number(a.mesocycle.rolloutAt) : now;
+    } else if (rawBHasRollout && !rawAHasRollout) {
+        mergedMesoAnchor = b.mesocycle.anchorDate;
+        mergedRolloutAt = _isValidEpoch(b.mesocycle.rolloutAt) ? Number(b.mesocycle.rolloutAt) : now;
+    } else {
+        mergedMesoAnchor = (a.mesocycle && _isValidDateKey(a.mesocycle.anchorDate) && b.mesocycle && _isValidDateKey(b.mesocycle.anchorDate))
+            ? (a.mesocycle.anchorDate <= b.mesocycle.anchorDate ? a.mesocycle.anchorDate : b.mesocycle.anchorDate)
+            : ((a.mesocycle && _isValidDateKey(a.mesocycle.anchorDate) ? a.mesocycle.anchorDate : null) ||
+               (b.mesocycle && _isValidDateKey(b.mesocycle.anchorDate) ? b.mesocycle.anchorDate : null) ||
+               _safeTodayKey(Math.max(a.seededAt, b.seededAt)));
+        const rA = _isValidEpoch(a.mesocycle && a.mesocycle.rolloutAt) ? Number(a.mesocycle.rolloutAt) : Infinity;
+        const rB = _isValidEpoch(b.mesocycle && b.mesocycle.rolloutAt) ? Number(b.mesocycle.rolloutAt) : Infinity;
+        const rMin = Math.min(rA, rB);
+        mergedRolloutAt = Number.isFinite(rMin) ? rMin : now;
+    }
+
+    const sleepSrc = (b.highWaterMark > a.highWaterMark) ? b.sleep : a.sleep;
+    const mergedSeals = _normalizeSleepSeals([
+        ...((a.sleep && a.sleep.seals) || []),
+        ...((b.sleep && b.sleep.seals) || []),
+    ]);
+    const mergedSleep = _normalizeSleepState({
+        ...(sleepSrc || {}),
+        seals: mergedSeals,
+    }, now);
+
     return {
         version: 1,
         reservoirHours: clamp(reservoirHours, 0, ceiling),
@@ -604,6 +777,13 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
         recentContentHashes: _mergeContentHashes(a.recentContentHashes, b.recentContentHashes, now),
         daily,
         leash,
+        mesocycle: {
+            anchorDate: mergedMesoAnchor,
+            resumedCycle: Math.max((a.mesocycle && a.mesocycle.resumedCycle) || 1, (b.mesocycle && b.mesocycle.resumedCycle) || 1),
+            rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID,
+            rolloutAt: mergedRolloutAt,
+        },
+        sleep: mergedSleep,
     };
 }
 
@@ -659,6 +839,116 @@ function _adoptRemoteState(remoteRaw) {
     _refreshHudAndVitals();
 }
 
+// ── 3:1 Permadeath Mesocycle (21d Live Fire -> 7d Deload @ 70%) ────────────
+function _isDateInDeload(dateKey, anchorDate) {
+    const anchor = _isValidDateKey(anchorDate) ? anchorDate : ((_hb.mesocycle && _hb.mesocycle.anchorDate) || dateKey);
+    const elapsedDays = Math.max(0, _daysBetweenKeys(anchor, dateKey));
+    const dayInCycle = (elapsedDays % MESOCYCLE_LENGTH_DAYS) + 1;
+    return dayInCycle > MESOCYCLE_LIVE_DAYS;
+}
+
+export function getMesocycleStatus(nowMs = Date.now(), opts = {}) {
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const todayKey = _safeTodayKey(effNow);
+    const anchorDate = (opts && _isValidDateKey(opts.anchorDate))
+        ? opts.anchorDate
+        : ((_hb.mesocycle && _isValidDateKey(_hb.mesocycle.anchorDate)) ? _hb.mesocycle.anchorDate : todayKey);
+    const elapsedDays = Math.max(0, _daysBetweenKeys(anchorDate, todayKey));
+    const cycleNumber = Math.floor(elapsedDays / MESOCYCLE_LENGTH_DAYS) + 1;
+    const dayInCycle = (elapsedDays % MESOCYCLE_LENGTH_DAYS) + 1;
+    const isDeload = dayInCycle > MESOCYCLE_LIVE_DAYS;
+    const daysUntilPhaseChange = isDeload
+        ? (MESOCYCLE_LENGTH_DAYS - dayInCycle + 1)
+        : (MESOCYCLE_LIVE_DAYS - dayInCycle + 1);
+
+    const cycleStartDateKey = _addCalendarDays(anchorDate, (cycleNumber - 1) * MESOCYCLE_LENGTH_DAYS);
+    const cycleStartDt = _parseDateKey(cycleStartDateKey);
+    const rolloverHr = Number.isFinite(DAY_ROLLOVER_HOUR) ? DAY_ROLLOVER_HOUR : 4;
+    const cycleStartMidnightMs = cycleStartDt
+        ? new Date(cycleStartDt.getFullYear(), cycleStartDt.getMonth(), cycleStartDt.getDate(), rolloverHr, 0, 0, 0).getTime()
+        : null;
+    const deloadStartDateKey = _addCalendarDays(cycleStartDateKey, MESOCYCLE_LIVE_DAYS);
+    const deloadStartDt = _parseDateKey(deloadStartDateKey);
+    const deloadStartMs = deloadStartDt
+        ? new Date(deloadStartDt.getFullYear(), deloadStartDt.getMonth(), deloadStartDt.getDate(), rolloverHr, 0, 0, 0).getTime()
+        : null;
+
+    let prevDeloadStartMs = null;
+    let resumeAtMs = null;
+    if (cycleNumber >= 2 && cycleStartDt && cycleStartMidnightMs !== null) {
+        const prevDeloadKey = _addCalendarDays(cycleStartDateKey, -MESOCYCLE_DELOAD_DAYS);
+        const prevDeloadDt = _parseDateKey(prevDeloadKey);
+        if (prevDeloadDt) {
+            prevDeloadStartMs = new Date(prevDeloadDt.getFullYear(), prevDeloadDt.getMonth(), prevDeloadDt.getDate(), rolloverHr, 0, 0, 0).getTime();
+        }
+        const resumeNightKey = _addCalendarDays(cycleStartDateKey, -1);
+        const sleepSt = (opts && opts.sleepState) || _hb.sleep;
+        const interval = _getSleepFreezeIntervalForNight(resumeNightKey, sleepSt);
+        if (interval) {
+            resumeAtMs = Math.max(cycleStartMidnightMs, interval[1]);
+        } else {
+            resumeAtMs = Math.max(
+                cycleStartMidnightMs,
+                new Date(cycleStartDt.getFullYear(), cycleStartDt.getMonth(), cycleStartDt.getDate(), SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime()
+            );
+        }
+    }
+
+    const resumedCycle = Math.max(1, Math.floor(Number((opts && opts.resumedCycle !== undefined ? opts.resumedCycle : (_hb.mesocycle && _hb.mesocycle.resumedCycle)) || 1)));
+    const pendingFullHealthResume = !isDeload && cycleNumber > resumedCycle;
+    const awaitingResumeSleepEnd = Boolean(pendingFullHealthResume && resumeAtMs !== null && effNow < resumeAtMs);
+    const timersHidden = Boolean(isDeload || awaitingResumeSleepEnd);
+    const showResumeTomorrowNote = Boolean(isDeload && daysUntilPhaseChange === 1);
+    const showSleepControl = Boolean(!isDeload || daysUntilPhaseChange === 1);
+
+    return {
+        anchorDate,
+        resumedCycle,
+        cycleNumber,
+        dayInCycle,
+        weekInCycle: Math.ceil(dayInCycle / 7),
+        phase: isDeload ? 'deload' : 'live',
+        isDeload,
+        permadeathActive: !timersHidden,
+        timersHidden,
+        showResumeTomorrowNote,
+        showSleepControl,
+        pendingFullHealthResume,
+        awaitingResumeSleepEnd,
+        resumeAtMs,
+        deloadStartMs,
+        prevDeloadStartMs,
+        volumeRatio: isDeload ? DELOAD_VOLUME_RATIO : 1.0,
+        dayInPhase: isDeload ? (dayInCycle - MESOCYCLE_LIVE_DAYS) : dayInCycle,
+        phaseDays: isDeload ? MESOCYCLE_DELOAD_DAYS : MESOCYCLE_LIVE_DAYS,
+        daysUntilPhaseChange,
+    };
+}
+
+function _getEffectiveSubjectFloor(subj, nowMs = Date.now()) {
+    const base = _getSubjectFloor(subj);
+    if (getMesocycleStatus(nowMs).isDeload) {
+        return Math.max(1.0, Math.round(base * DELOAD_VOLUME_RATIO * 2) / 2);
+    }
+    return base;
+}
+
+function _getEffectiveSubjectCap(subj, nowMs = Date.now()) {
+    return round2(_getEffectiveSubjectFloor(subj, nowMs) * OVERFLOW_CAP_RATIO);
+}
+
+function _getEffectivePactTarget(nowMs = Date.now()) {
+    return getMesocycleStatus(nowMs).isDeload
+        ? Math.round(DAILY_PACT_TARGET_MINS * DELOAD_VOLUME_RATIO)
+        : DAILY_PACT_TARGET_MINS;
+}
+
+function _getEffectivePactCap(nowMs = Date.now()) {
+    return getMesocycleStatus(nowMs).isDeload
+        ? Math.round(DAILY_PACT_CAP_MINS * DELOAD_VOLUME_RATIO)
+        : DAILY_PACT_CAP_MINS;
+}
+
 // ── 7-Day Per-Subject Leash Ratchet ─────────────────────────────────────────
 function _getSubjectFloor(subj) {
     const f = _hb.leash && _hb.leash.floors && _hb.leash.floors[subj];
@@ -698,8 +988,11 @@ function _recordCompletedDay(dayEntry) {
     const norm = _normalizeDayRecord(dayEntry);
     if (!norm) return;
     if (!_hb.leash || typeof _hb.leash !== 'object') _hb.leash = _freshLeashState();
+    const isDeloadDay = _isDateInDeload(norm.date);
     _hb.leash.history = _mergeDayArrays(_hb.leash.history, [norm], 28);
-    _hb.leash.pendingDays = _mergeDayArrays(_hb.leash.pendingDays, [norm], 0);
+    if (!isDeloadDay) {
+        _hb.leash.pendingDays = _mergeDayArrays(_hb.leash.pendingDays, [norm], 0);
+    }
 }
 
 function _calibrateLeashIfReady(calDate) {
@@ -733,36 +1026,242 @@ function _calibrateLeashIfReady(calDate) {
     }
 }
 
-// ── Freeze & Real-Time Wall-Clock Drain ─────────────────────────────────────
+// ── Freeze, Floating 8h Sleep Seal & Real-Time Wall-Clock Drain ─────────────
 export function touchActivity(nowMs = Date.now()) {
     if (Number.isFinite(nowMs) && nowMs > 0) _lastActivityAt = nowMs;
 }
 
+function _settleExpiredSleepSeal(nowMs = Date.now()) {
+    if (!_hb.sleep || typeof _hb.sleep !== 'object') {
+        _hb.sleep = _normalizeSleepState(null, nowMs);
+        return false;
+    }
+    if (_hb.sleep.active && Number.isFinite(_hb.sleep.endsAt) && _hb.sleep.endsAt <= nowMs) {
+        if (_hb.sleep.activeNightKey && _hb.sleep.startedAt) {
+            _hb.sleep.seals = _normalizeSleepSeals([
+                ...(_hb.sleep.seals || []),
+                { nightKey: _hb.sleep.activeNightKey, start: _hb.sleep.startedAt, end: _hb.sleep.endsAt },
+            ]);
+        }
+        _hb.sleep.active = false;
+        _hb.sleep.startedAt = null;
+        _hb.sleep.endsAt = null;
+        _hb.sleep.activeNightKey = null;
+        return true;
+    }
+    return false;
+}
+
+function _getSleepFreezeIntervalForNight(nightKey, sleepState, opts = {}) {
+    const st = sleepState || {};
+    const seals = Array.isArray(st.seals) ? st.seals : [];
+    const seal = seals.find(s => s && s.nightKey === nightKey);
+    if (seal) {
+        return [seal.start, Math.min(seal.end, seal.start + SLEEP_SEAL_DURATION_MS)];
+    }
+    if (st.active && st.activeNightKey === nightKey && Number.isFinite(st.startedAt) && Number.isFinite(st.endsAt)) {
+        return [st.startedAt, Math.min(st.endsAt, st.startedAt + SLEEP_SEAL_DURATION_MS)];
+    }
+    const isFlex = st.mode === 'flex' && (!st.flexSinceNight || nightKey >= st.flexSinceNight);
+    if (isFlex && !opts.proxyFutureFlex) {
+        return null;
+    }
+    const dt = _parseDateKey(nightKey);
+    if (!dt) return null;
+    const y = dt.getFullYear();
+    const m = dt.getMonth();
+    const d = dt.getDate();
+    return [
+        new Date(y, m, d + 1, SLEEP_FREEZE_START_HOUR, 0, 0, 0).getTime(),
+        new Date(y, m, d + 1, SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime(),
+    ];
+}
+
 export function isSleepFreezeTime(nowMs = Date.now()) {
-    const dt = Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
-    const h = dt.getHours();
-    return h >= SLEEP_FREEZE_START_HOUR && h < SLEEP_FREEZE_END_HOUR;
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    _settleExpiredSleepSeal(effNow);
+    const nightKey = _sleepNightKey(effNow);
+    const interval = _getSleepFreezeIntervalForNight(nightKey, _hb.sleep);
+    return Boolean(interval && effNow >= interval[0] && effNow < interval[1]);
+}
+
+export function getSleepSealStatus(nowMs = Date.now()) {
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    _settleExpiredSleepSeal(effNow);
+    const st = _hb.sleep || { mode: 'auto', flexSinceNight: null, active: false, startedAt: null, endsAt: null, activeNightKey: null, seals: [] };
+    const nightKey = _sleepNightKey(effNow);
+    const seals = Array.isArray(st.seals) ? st.seals : [];
+    const tonightSeal = seals.find(s => s && s.nightKey === nightKey) || null;
+    const active = Boolean(st.active && Number.isFinite(st.endsAt) && effNow < st.endsAt);
+    const usedTonight = Boolean(tonightSeal && !active);
+    const isFlexTonight = st.mode === 'flex' && (!st.flexSinceNight || nightKey >= st.flexSinceNight);
+
+    let autoUsedTonightMs = 0;
+    if (!isFlexTonight && !tonightSeal && !active) {
+        const dt = _parseDateKey(nightKey);
+        if (dt) {
+            const y = dt.getFullYear();
+            const m = dt.getMonth();
+            const d = dt.getDate();
+            const autoStart = new Date(y, m, d + 1, SLEEP_FREEZE_START_HOUR, 0, 0, 0).getTime();
+            const autoEnd = new Date(y, m, d + 1, SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime();
+            if (effNow > autoStart) {
+                autoUsedTonightMs = Math.max(0, Math.min(effNow, autoEnd) - autoStart);
+            }
+        }
+    }
+
+    const meso = getMesocycleStatus(effNow);
+    const todayKey = _safeTodayKey(effNow);
+    const deloadHidden = Boolean(meso.isDeload && meso.daysUntilPhaseChange > 1);
+    const waitingForTonightRollover = Boolean(meso.isDeload && meso.daysUntilPhaseChange === 1 && nightKey < todayKey);
+    const availableMs = (active || usedTonight)
+        ? 0
+        : Math.max(0, SLEEP_SEAL_DURATION_MS - autoUsedTonightMs);
+    const remainingActiveMs = active ? Math.max(0, st.endsAt - effNow) : 0;
+    const canSeal = Boolean(!deloadHidden && !waitingForTonightRollover && !active && !usedTonight && availableMs >= 15 * 60 * 1000 && !_hb.flatlined && _hb.reservoirHours > 0);
+    const nextDt = _parseDateKey(_addCalendarDays(nightKey, 1));
+    const nextSealOpensAt = nextDt
+        ? new Date(nextDt.getFullYear(), nextDt.getMonth(), nextDt.getDate(), SLEEP_NIGHT_ROLLOVER_HOUR, 0, 0, 0).getTime()
+        : null;
+
+    return {
+        mode: st.mode === 'flex' ? 'flex' : 'auto',
+        isFlexTonight,
+        flexSinceNight: st.flexSinceNight || null,
+        nightKey,
+        active,
+        startedAt: active ? st.startedAt : null,
+        endsAt: active ? st.endsAt : null,
+        remainingActiveMs,
+        usedTonight,
+        autoUsedTonightMs,
+        availableMs,
+        canSeal,
+        deloadHidden,
+        waitingForTonightRollover,
+        nextSealOpensAt,
+    };
+}
+
+export function setSleepMode(mode, nowMs = Date.now()) {
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    _settleExpiredSleepSeal(effNow);
+    const nextMode = mode === 'flex' ? 'flex' : 'auto';
+    if (!_hb.sleep || typeof _hb.sleep !== 'object') {
+        _hb.sleep = _normalizeSleepState(null, effNow);
+    }
+    const statusBefore = getSleepSealStatus(effNow);
+    _hb.sleep.mode = nextMode;
+    if (nextMode === 'flex') {
+        // If auto-freeze already started tonight, flex starts tomorrow night so no double-dip.
+        _hb.sleep.flexSinceNight = statusBefore.autoUsedTonightMs > 0
+            ? _addCalendarDays(statusBefore.nightKey, 1)
+            : statusBefore.nightKey;
+    } else {
+        _hb.sleep.flexSinceNight = null;
+    }
+    _invalidatePaceProfileCache();
+    _saveState();
+    _refreshHudAndVitals();
+    return getSleepSealStatus(effNow);
+}
+
+export function activateSleepSeal(nowMs = Date.now()) {
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    tickClock(effNow);
+    if (_hb.flatlined || _hb.reservoirHours <= 0) {
+        return { sealed: false, reason: 'flatlined' };
+    }
+    const st = getSleepSealStatus(effNow);
+    if (st.deloadHidden) return { sealed: false, reason: 'deload' };
+    if (st.waitingForTonightRollover) return { sealed: false, reason: 'before-rollover' };
+    if (st.active) return { sealed: false, reason: 'already-active' };
+    if (st.usedTonight) return { sealed: false, reason: 'used-tonight' };
+    if (!st.canSeal || st.availableMs <= 0) return { sealed: false, reason: 'no-budget' };
+
+    const endMs = effNow + st.availableMs;
+    let sealStart = effNow;
+    if (st.autoUsedTonightMs > 0) {
+        const dt = _parseDateKey(st.nightKey);
+        if (dt) {
+            sealStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + 1, SLEEP_FREEZE_START_HOUR, 0, 0, 0).getTime();
+        }
+    }
+    _hb.sleep.active = true;
+    _hb.sleep.startedAt = effNow;
+    _hb.sleep.endsAt = endMs;
+    _hb.sleep.activeNightKey = st.nightKey;
+    _hb.sleep.seals = _normalizeSleepSeals([
+        ...(_hb.sleep.seals || []),
+        { nightKey: st.nightKey, start: sealStart, end: endMs },
+    ]);
+    _invalidatePaceProfileCache();
+    try { HeartbeatAudio.playClick(); } catch (_) {}
+    _saveState();
+    _refreshHudAndVitals();
+    return {
+        sealed: true,
+        nightKey: st.nightKey,
+        startedAt: effNow,
+        endsAt: endMs,
+        durationHours: round2((endMs - effNow) / 3600000),
+    };
+}
+
+export function wakeFromSleepSeal(nowMs = Date.now(), opts = {}) {
+    const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
+    if (!_hb.sleep || !_hb.sleep.active) return { woke: false };
+    const startedAt = _hb.sleep.startedAt || effNow;
+    const nightKey = _hb.sleep.activeNightKey || _sleepNightKey(startedAt);
+    const sleptMs = Math.max(0, Math.min(effNow, _hb.sleep.endsAt || effNow) - startedAt);
+    const seals = Array.isArray(_hb.sleep.seals) ? _hb.sleep.seals : [];
+    const nextSeals = seals.map((s) => {
+        if (s && s.nightKey === nightKey) {
+            return { nightKey, start: s.start, end: Math.max(s.start, Math.min(s.end, effNow)) };
+        }
+        return s;
+    });
+    if (!nextSeals.some(s => s && s.nightKey === nightKey)) {
+        nextSeals.push({ nightKey, start: startedAt, end: Math.max(startedAt, effNow) });
+    }
+    _hb.sleep.seals = _normalizeSleepSeals(nextSeals);
+    _hb.sleep.active = false;
+    _hb.sleep.startedAt = null;
+    _hb.sleep.endsAt = null;
+    _hb.sleep.activeNightKey = null;
+    if (!(opts && opts.skipTick)) {
+        tickClock(effNow);
+    }
+    _invalidatePaceProfileCache();
+    _saveState();
+    _refreshHudAndVitals();
+    return { woke: true, sleptHours: round2(sleptMs / 3600000), nightKey };
 }
 
 /**
  * Integrate waking-hour drainable milliseconds across [fromMs, toMs),
- * excluding every local [00:00, 08:00) sleep-freeze window.
+ * excluding each sleep-night's single freeze window (either manual Sleep Seal
+ * or auto 00:00–08:00).
  */
-export function computeDrainableMs(fromMs, toMs) {
+export function computeDrainableMs(fromMs, toMs, opts = {}) {
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return 0;
+    const sleepState = (opts && opts.sleepState) ? opts.sleepState : _hb.sleep;
     const totalMs = toMs - fromMs;
-    const startDt = new Date(fromMs);
-    const y = startDt.getFullYear();
-    const m = startDt.getMonth();
-    const d = startDt.getDate();
+    const startNight = _addCalendarDays(_sleepNightKey(fromMs), -1);
     let frozenMs = 0;
-    for (let i = 0; i <= 400; i++) {
-        const wStart = new Date(y, m, d + i, SLEEP_FREEZE_START_HOUR, 0, 0, 0).getTime();
-        if (wStart >= toMs) break;
-        const wEnd = new Date(y, m, d + i, SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime();
-        const ovStart = Math.max(fromMs, wStart);
-        const ovEnd = Math.min(toMs, wEnd);
-        if (ovEnd > ovStart) frozenMs += (ovEnd - ovStart);
+    for (let i = 0; i <= 405; i++) {
+        const nk = i === 0 ? startNight : _addCalendarDays(startNight, i);
+        const dt = _parseDateKey(nk);
+        if (!dt) break;
+        const nightStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), SLEEP_NIGHT_ROLLOVER_HOUR, 0, 0, 0).getTime();
+        if (nightStart >= toMs) break;
+        const interval = _getSleepFreezeIntervalForNight(nk, sleepState);
+        if (interval) {
+            const ovStart = Math.max(fromMs, interval[0]);
+            const ovEnd = Math.min(toMs, interval[1]);
+            if (ovEnd > ovStart) frozenMs += (ovEnd - ovStart);
+        }
     }
     return Math.max(0, totalMs - frozenMs);
 }
@@ -871,10 +1370,50 @@ export function tickClock(nowMs = Date.now(), opts = {}) {
         return;
     }
 
+    _settleExpiredSleepSeal(effNow);
     const elapsedHours = computeDrainableMs(lastTick, effNow) / 3600000;
-    const nextHours = (!isDecayFrozen(effNow) && elapsedHours > 0)
-        ? Math.max(0, _hb.reservoirHours - elapsedHours)
-        : _hb.reservoirHours;
+    const meso = getMesocycleStatus(effNow);
+    const afkDeloadStartMs = meso.isDeload
+        ? meso.deloadStartMs
+        : (meso.pendingFullHealthResume ? meso.prevDeloadStartMs : null);
+    const skipLaunchAfkGuard = Boolean(_hb.mesocycle && Number.isFinite(_hb.mesocycle.rolloutAt) && afkDeloadStartMs && afkDeloadStartMs <= _hb.mesocycle.rolloutAt);
+    if (afkDeloadStartMs && lastTick < afkDeloadStartMs && !skipLaunchAfkGuard) {
+        const preDeloadDrainHrs = computeDrainableMs(lastTick, afkDeloadStartMs) / 3600000;
+        if (_hb.reservoirHours - preDeloadDrainHrs <= 0) {
+            if (_hbStorageDegraded || isDegradedBoot()) {
+                console.warn('[heartbeat] Storage degraded — refusing destructive flatline wipe.');
+                return;
+            }
+            _flatlinePromise = _enterFlatlineSequence(effNow, { bypassDeloadGuard: true });
+            return;
+        }
+    }
+
+    let nextHours = _hb.reservoirHours;
+    let forceSave = false;
+    if (meso.isDeload) {
+        nextHours = _hb.reservoirHours;
+    } else if (meso.awaitingResumeSleepEnd) {
+        nextHours = Math.max(_hb.reservoirHours, MAX_RESERVOIR_HOURS);
+    } else if (meso.pendingFullHealthResume) {
+        if (!_hb.mesocycle || typeof _hb.mesocycle !== 'object') {
+            _hb.mesocycle = { anchorDate: meso.anchorDate, resumedCycle: meso.cycleNumber, rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID, rolloutAt: effNow };
+        } else {
+            _hb.mesocycle.resumedCycle = meso.cycleNumber;
+            if (!_hb.mesocycle.rolloutId) _hb.mesocycle.rolloutId = MESOCYCLE_DELOAD_LAUNCH_ID;
+        }
+        const startHours = Math.max(_hb.reservoirHours, MAX_RESERVOIR_HOURS);
+        const drainFrom = Number.isFinite(meso.resumeAtMs) ? Math.max(lastTick, meso.resumeAtMs) : lastTick;
+        const postElapsedHours = computeDrainableMs(drainFrom, effNow) / 3600000;
+        nextHours = (!isDecayFrozen(effNow) && postElapsedHours > 0)
+            ? Math.max(0, startHours - postElapsedHours)
+            : startHours;
+        forceSave = true;
+    } else {
+        nextHours = (!isDecayFrozen(effNow) && elapsedHours > 0)
+            ? Math.max(0, _hb.reservoirHours - elapsedHours)
+            : _hb.reservoirHours;
+    }
 
     if (nextHours <= 0) {
         if (_hbStorageDegraded || isDegradedBoot()) {
@@ -892,7 +1431,7 @@ export function tickClock(nowMs = Date.now(), opts = {}) {
     _hb.lastTickAt = effNow;
     _hb.highWaterMark = effNow;
 
-    if (elapsedHours > 0.0002 || (effNow - lastTick) > 60000) {
+    if (forceSave || elapsedHours > 0.0002 || (effNow - lastTick) > 60000) {
         _saveState();
     }
 }
@@ -1043,6 +1582,10 @@ export function getQuestionUnitWeight(q) {
 export function recordFastWrongAttempt(q, activeSecs = 0, opts = {}) {
     const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
     const circNowMs = explicitNow ? opts.nowMs : Date.now();
+    if (_hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
+        wakeFromSleepSeal(circNowMs, { auto: true, skipTick: true });
+        tickClock(circNowMs);
+    }
     _ensureTodayBucket(circNowMs);
     const subj = normSubjKeyStrict((q && q.subject) || (AppState && AppState.currentSubject)) || 'physics';
     const cleanSecs = Math.max(0, Number(activeSecs) || 0);
@@ -1101,12 +1644,12 @@ export function getCircadianContext(nowMs = Date.now(), opts = {}) {
     return { window: 'evening', multiplier: EVENING_MULTIPLIER, label: '17:00–00:30' };
 }
 
-function _applyDailyRechargeDelta() {
+function _applyDailyRechargeDelta(nowMs = Date.now()) {
     let added = 0;
     const d = _hb.daily;
     const maxSubjHours = SUBJECT_TARGET_HOURS * OVERFLOW_CAP_RATIO;
     for (const s of SUBJECTS) {
-        const floor = _getSubjectFloor(s);
+        const floor = _getEffectiveSubjectFloor(s, nowMs);
         const effUnits = (d.effectiveUnits && Number(d.effectiveUnits[s])) || 0;
         const earnedSubjHours = Math.min(maxSubjHours, effUnits * (SUBJECT_TARGET_HOURS / floor));
         const prevCredited = d.creditedSubjHours[s] || 0;
@@ -1116,13 +1659,13 @@ function _applyDailyRechargeDelta() {
         }
     }
 
-    const pP = clamp((d.units.physics || 0) / _getSubjectFloor('physics'), 0, 1);
-    const pC = clamp((d.units.chemistry || 0) / _getSubjectFloor('chemistry'), 0, 1);
-    const pM = clamp((d.units.maths || 0) / _getSubjectFloor('maths'), 0, 1);
+    const pP = clamp((d.units.physics || 0) / _getEffectiveSubjectFloor('physics', nowMs), 0, 1);
+    const pC = clamp((d.units.chemistry || 0) / _getEffectiveSubjectFloor('chemistry', nowMs), 0, 1);
+    const pM = clamp((d.units.maths || 0) / _getEffectiveSubjectFloor('maths', nowMs), 0, 1);
     const minP = Math.min(pP, pC, pM);
 
-    const cappedPactMins = Math.min(DAILY_PACT_CAP_MINS, d.pactMins || 0);
-    const rawPactHours = cappedPactMins * HOURS_PER_PACT_MIN;
+    const cappedPactMins = Math.min(_getEffectivePactCap(nowMs), d.pactMins || 0);
+    const rawPactHours = cappedPactMins * (PACT_TARGET_HOURS / _getEffectivePactTarget(nowMs));
     const effectivePactHours = rawPactHours * (0.25 + 0.75 * minP);
     if (effectivePactHours > (d.creditedPactHours || 0)) {
         added += effectivePactHours - (d.creditedPactHours || 0);
@@ -1153,6 +1696,10 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     const qid = (q && q.id != null && q.id !== '') ? String(q.id) : null;
     const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
     const circNowMs = explicitNow ? opts.nowMs : Date.now();
+    if (_hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
+        wakeFromSleepSeal(circNowMs, { auto: true, skipTick: true });
+        tickClock(circNowMs);
+    }
     _ensureTodayBucket(circNowMs);
     const effNow = Math.max(circNowMs, _hb.highWaterMark || 0);
     const activeSecs = Math.max(0, Number(opts && opts.activeSecs) || 0);
@@ -1428,8 +1975,8 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
         _hb.daily.morningRawUnits = { physics: 0, chemistry: 0, maths: 0 };
     }
 
-    const floor = _getSubjectFloor(subj);
-    const rawCap = _getSubjectCap(subj);
+    const floor = _getEffectiveSubjectFloor(subj, circNowMs);
+    const rawCap = _getEffectiveSubjectCap(subj, circNowMs);
     const morningCap = round2(floor * MORNING_BONUS_FLOOR_RATIO);
     const prevRaw = _hb.daily.units[subj] || 0;
     const billableRaw = Math.max(0, Math.min(weight, rawCap - prevRaw));
@@ -1447,7 +1994,7 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
 
     _hb.daily.units[subj] = round2(prevRaw + weight);
     _hb.daily.effectiveUnits[subj] = round2((_hb.daily.effectiveUnits[subj] || 0) + effectiveWeight);
-    const hoursAdded = _applyDailyRechargeDelta();
+    const hoursAdded = _applyDailyRechargeDelta(circNowMs);
     _invalidatePaceProfileCache();
     _pulseBoost = 1.0;
     _pendingShockwave = true;
@@ -1474,14 +2021,18 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
  * Scaled dynamically by weakest-subject unit progress (minP) so all 3 subjects
  * must advance toward daily target before full Pact escrow releases.
  */
-export function recordPactBlock(mins, subj) {
-    tickClock();
+export function recordPactBlock(mins, subj, opts = {}) {
+    const effNow = (opts && Number.isFinite(opts.nowMs)) ? opts.nowMs : Date.now();
+    if (_hb.sleep && _hb.sleep.active && effNow < (_hb.sleep.endsAt || 0)) {
+        wakeFromSleepSeal(effNow, { auto: true, skipTick: true });
+    }
+    tickClock(effNow);
     if (_hb.flatlined || _hb.reservoirHours <= 0) return { credited: false, reason: 'flatlined' };
     const cleanMins = Math.max(0, Number(mins) || 0);
     if (cleanMins <= 0) return { credited: false, reason: 'zero-mins' };
 
     _hb.daily.pactMins = round2((_hb.daily.pactMins || 0) + cleanMins);
-    const hoursAdded = _applyDailyRechargeDelta();
+    const hoursAdded = _applyDailyRechargeDelta(effNow);
     _invalidatePaceProfileCache();
     _pulseBoost = 1.0;
     _pendingShockwave = true;
@@ -1547,10 +2098,12 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
     const totalUnits = uP + uC + uM;
     const pactMins = daily.pactMins || 0;
 
-    const fP = _getSubjectFloor('physics');
-    const fC = _getSubjectFloor('chemistry');
-    const fM = _getSubjectFloor('maths');
+    const fP = _getEffectiveSubjectFloor('physics', effNow);
+    const fC = _getEffectiveSubjectFloor('chemistry', effNow);
+    const fM = _getEffectiveSubjectFloor('maths', effNow);
     const totalTarget = round2(fP + fC + fM);
+    const pactTargetMins = _getEffectivePactTarget(effNow);
+    const pactCapMins = _getEffectivePactCap(effNow);
 
     const pP = clamp(uP / fP, 0, 1);
     const pC = clamp(uC / fC, 0, 1);
@@ -1579,7 +2132,7 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
 
     // 3. Persistence (0.00..1.00 normalized -> 0.35..0.88 crisp KLSR trail): Deep Pact + Weighted Output
     const rawTodayPers = clamp(
-        0.55 * Math.min(1, pactMins / DAILY_PACT_TARGET_MINS) +
+        0.55 * Math.min(1, pactMins / pactTargetMins) +
         0.45 * Math.min(1, totalUnits / totalTarget),
         0,
         1
@@ -1599,8 +2152,8 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
 
     const spectrum = interpolateSpectrum(reservoirHours);
 
-    const cappedPactMins = Math.min(DAILY_PACT_CAP_MINS, pactMins);
-    const rawPactHours = cappedPactMins * HOURS_PER_PACT_MIN;
+    const cappedPactMins = Math.min(pactCapMins, pactMins);
+    const rawPactHours = cappedPactMins * (PACT_TARGET_HOURS / pactTargetMins);
     const creditedPactHours = daily.creditedPactHours || 0;
     const lockedPactHours = round2(Math.max(0, rawPactHours - creditedPactHours));
     const subjEntries = [
@@ -1613,11 +2166,20 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
     const pending = (_hb.leash && Array.isArray(_hb.leash.pendingDays)) ? _hb.leash.pendingDays : [];
     const pendingCount = pending.length;
     const floors = { physics: fP, chemistry: fC, maths: fM };
-    const caps = { physics: _getSubjectCap('physics'), chemistry: _getSubjectCap('chemistry'), maths: _getSubjectCap('maths') };
+    const baseFloors = {
+        physics: _getSubjectFloor('physics'),
+        chemistry: _getSubjectFloor('chemistry'),
+        maths: _getSubjectFloor('maths'),
+    };
+    const caps = {
+        physics: _getEffectiveSubjectCap('physics', effNow),
+        chemistry: _getEffectiveSubjectCap('chemistry', effNow),
+        maths: _getEffectiveSubjectCap('maths', effNow),
+    };
     const hoursPerUnit = {
-        physics: round3(_getSubjectHoursPerUnit('physics')),
-        chemistry: round3(_getSubjectHoursPerUnit('chemistry')),
-        maths: round3(_getSubjectHoursPerUnit('maths')),
+        physics: round3(SUBJECT_TARGET_HOURS / fP),
+        chemistry: round3(SUBJECT_TARGET_HOURS / fC),
+        maths: round3(SUBJECT_TARGET_HOURS / fM),
     };
     const trailingAvgs = pendingCount > 0
         ? {
@@ -1627,9 +2189,9 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
         }
         : null;
     const projectedFloors = {
-        physics: trailingAvgs ? _computeNextSubjectFloor(fP, trailingAvgs.physics) : fP,
-        chemistry: trailingAvgs ? _computeNextSubjectFloor(fC, trailingAvgs.chemistry) : fC,
-        maths: trailingAvgs ? _computeNextSubjectFloor(fM, trailingAvgs.maths) : fM,
+        physics: trailingAvgs ? _computeNextSubjectFloor(baseFloors.physics, trailingAvgs.physics) : baseFloors.physics,
+        chemistry: trailingAvgs ? _computeNextSubjectFloor(baseFloors.chemistry, trailingAvgs.chemistry) : baseFloors.chemistry,
+        maths: trailingAvgs ? _computeNextSubjectFloor(baseFloors.maths, trailingAvgs.maths) : baseFloors.maths,
     };
     const leash = {
         epoch: (_hb.leash && Number(_hb.leash.epoch)) || 1,
@@ -1637,13 +2199,18 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
         epochDays: LEASH_EPOCH_DAYS,
         pendingCount,
         floors,
+        baseFloors,
         caps,
         hoursPerUnit,
         totalTarget,
+        pactTargetMins,
+        pactCapMins,
         trailingAvgs,
         projectedFloors,
         lastCalibration: (_hb.leash && _hb.leash.lastCalibration) || null,
     };
+    const mesocycle = getMesocycleStatus(effNow);
+    const sleepSeal = getSleepSealStatus(effNow);
 
     const pactFrozen = isDecayFrozen(effNow);
     const sleepFrozen = isSleepFreezeTime(effNow);
@@ -1702,6 +2269,8 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
             (creditedPactHours || 0)
         ),
         leash,
+        mesocycle,
+        sleepSeal,
     };
 }
 
@@ -1721,11 +2290,14 @@ export function getDiagnosticPrescription(v = getVitals()) {
         chemistry: DAILY_UNIT_TARGET,
         maths: DAILY_UNIT_TARGET,
     };
+    const pactTargetMins = (v.leash && v.leash.pactTargetMins) || DAILY_PACT_TARGET_MINS;
+    const isDeload = Boolean(v.mesocycle && v.mesocycle.isDeload);
+    const showResumeTomorrow = Boolean(isDeload && v.mesocycle && v.mesocycle.showResumeTomorrowNote);
     const gaps = {
         physics: Math.max(0, round2(floors.physics - v.units.physics)),
         chemistry: Math.max(0, round2(floors.chemistry - v.units.chemistry)),
         maths: Math.max(0, round2(floors.maths - v.units.maths)),
-        pactMins: Math.max(0, Math.round(DAILY_PACT_TARGET_MINS - v.pactMins)),
+        pactMins: Math.max(0, Math.round(pactTargetMins - v.pactMins)),
     };
 
     const ratios = [
@@ -1739,27 +2311,35 @@ export function getDiagnosticPrescription(v = getVitals()) {
     const lagging = ratios.filter(x => x.gap > 0 && (maxR - x.r > 0.2 || x.r < 0.5)).map(x => x.name);
 
     const multPct = Math.round((v.pactMultiplier ?? (0.25 + 0.75 * (v.minP || 0))) * 100);
-    const lockNote = v.lockedPactHours > 0.05
+    const lockNote = (!isDeload && v.lockedPactHours > 0.05)
         ? ` (+${v.lockedPactHours.toFixed(2)}h LOCKED — feed ${v.weakestSubject} to release)`
         : '';
 
     let verdict = '';
     let critical = false;
-    if (v.reservoirHours < 4.0) {
+    if (v.reservoirHours < 4.0 && !isDeload) {
         critical = true;
         verdict = `CRITICAL RESERVOIR (${v.reservoirHours.toFixed(1)}h left). Complete ${gaps.pactMins > 0 ? gaps.pactMins + 'm Pact + ' : ''}balanced P/C/M solves or Error-Matrix dissections immediately to avert total data wipe.${lockNote}`;
     } else if (maxR - minR > 0.22 && lagging.length > 0) {
-        verdict = `3-SUBJECT IMBALANCE: ${lagging.join(' & ')} lagging. Luminescence & Pact recharge multiplier (${multPct}%) are throttled until all 3 subjects advance.${lockNote}`;
+        verdict = isDeload
+            ? `3-SUBJECT IMBALANCE: ${lagging.join(' & ')} lagging behind 70% recovery targets.${showResumeTomorrow ? ' Live Fire resumes tomorrow at full health.' : ''}`
+            : `3-SUBJECT IMBALANCE: ${lagging.join(' & ')} lagging. Luminescence & Pact recharge multiplier (${multPct}%) are throttled until all 3 subjects advance.${lockNote}`;
     } else if (gaps.pactMins > 0 && v.persistence < 0.7) {
-        verdict = `ENDURANCE DEFICIT: ${gaps.pactMins}m of completed Lock-In Pact blocks remaining today to maximize Persistence and seal the +4.0h focus injection.${lockNote}`;
+        verdict = isDeload
+            ? `ENDURANCE DEFICIT: ${gaps.pactMins}m of Deload Lock-In Pact blocks remaining today.${showResumeTomorrow ? ' Live Fire resumes tomorrow at full health.' : ''}`
+            : `ENDURANCE DEFICIT: ${gaps.pactMins}m of completed Lock-In Pact blocks remaining today to maximize Persistence and seal the +4.0h focus injection.${lockNote}`;
     } else if (gaps.physics > 0 || gaps.chemistry > 0 || gaps.maths > 0) {
         const parts = [];
         if (gaps.physics > 0) parts.push(`${gaps.physics}u Phys`);
         if (gaps.chemistry > 0) parts.push(`${gaps.chemistry}u Chem`);
         if (gaps.maths > 0) parts.push(`${gaps.maths}u Math`);
-        verdict = `DAILY STANDARD INCOMPLETE: Need ${parts.join(', ')}${gaps.pactMins > 0 ? ` + ${gaps.pactMins}m Pact` : ''} to hit +13.0h base.${lockNote}`;
+        verdict = isDeload
+            ? `DELOAD 70% TARGETS: Need ${parts.join(', ')}${gaps.pactMins > 0 ? ` + ${gaps.pactMins}m Pact` : ''} to complete today's recovery volume.${showResumeTomorrow ? ' Live Fire resumes tomorrow at full health.' : ''}`
+            : `DAILY STANDARD INCOMPLETE: Need ${parts.join(', ')}${gaps.pactMins > 0 ? ` + ${gaps.pactMins}m Pact` : ''} to hit +13.0h base.${lockNote}`;
     } else {
-        verdict = `DAILY STANDARD CLEARED (+13.0h base locked). Overflow units & Pact blocks recover lost reservoir life up to +16.4h/day.`;
+        verdict = isDeload
+            ? `DELOAD 70% CLEARED: Recovery volume complete for today.${showResumeTomorrow ? ' Live Fire resumes tomorrow at full health.' : ''}`
+            : `DAILY STANDARD CLEARED (+13.0h base locked). Overflow units & Pact blocks recover lost reservoir life up to +16.4h/day.`;
     }
 
     return { gaps, verdict, critical };
@@ -1807,27 +2387,28 @@ function _formatCountdownShort(ms) {
 
 /**
  * Exact analytical inverse of computeDrainableMs(fromMs, toMs):
- * advances fromMs by `wakingHours` of waking time, skipping every [00:00, 08:00) sleep freeze.
+ * advances fromMs by `wakingHours` of waking time, skipping active/scheduled
+ * sleep-freeze windows (active Sleep Seal, past seals, or 00:00–08:00 proxy).
  */
-export function advanceWakingMs(fromMs, wakingHours) {
+export function advanceWakingMs(fromMs, wakingHours, opts = {}) {
     if (!Number.isFinite(fromMs)) return Date.now();
     if (!Number.isFinite(wakingHours) || wakingHours <= 0) return Math.round(fromMs);
+    const sleepState = (opts && opts.sleepState) ? opts.sleepState : _hb.sleep;
     let remMs = Math.min(wakingHours, 365 * 16) * 3600000;
     let cursor = fromMs;
-    for (let i = 0; i <= 400; i++) {
-        const dt = new Date(cursor);
-        const y = dt.getFullYear();
-        const m = dt.getMonth();
-        const d = dt.getDate();
-        const sleepEnd = new Date(y, m, d, SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime();
-        const nextMidnight = new Date(y, m, d + 1, 0, 0, 0, 0).getTime();
-        if (cursor < sleepEnd) cursor = sleepEnd;
-        const avail = Math.max(0, nextMidnight - cursor);
-        if (remMs <= avail) {
+    const startNight = _addCalendarDays(_sleepNightKey(fromMs), -1);
+    for (let i = 0; i <= 410; i++) {
+        const nk = i === 0 ? startNight : _addCalendarDays(startNight, i);
+        const interval = _getSleepFreezeIntervalForNight(nk, sleepState, { proxyFutureFlex: true });
+        if (!interval) continue;
+        const [fStart, fEnd] = interval;
+        if (fEnd <= cursor) continue;
+        const wakingBeforeFreeze = Math.max(0, fStart - cursor);
+        if (remMs <= wakingBeforeFreeze) {
             return Math.round(cursor + remMs);
         }
-        remMs -= avail;
-        cursor = nextMidnight;
+        remMs -= wakingBeforeFreeze;
+        cursor = Math.max(cursor, fEnd);
     }
     return Math.round(cursor);
 }
@@ -2267,8 +2848,10 @@ function _simulateAddedWork(baseState, addRawUnits, addEffUnits, addPactMins, dr
         const nextU = (baseState.units[s] || 0) + Math.max(0, addRawUnits[s] || 0);
         nextMinP = Math.min(nextMinP, clamp(nextU / floor, 0, 1));
     }
-    const nextPactMins = Math.min(DAILY_PACT_CAP_MINS, (baseState.pactMins || 0) + Math.max(0, addPactMins || 0));
-    const nextPactH = nextPactMins * HOURS_PER_PACT_MIN * (0.25 + 0.75 * nextMinP);
+    const pactTargetMins = baseState.pactTargetMins || DAILY_PACT_TARGET_MINS;
+    const pactCapMins = baseState.pactCapMins || DAILY_PACT_CAP_MINS;
+    const nextPactMins = Math.min(pactCapMins, (baseState.pactMins || 0) + Math.max(0, addPactMins || 0));
+    const nextPactH = nextPactMins * (PACT_TARGET_HOURS / pactTargetMins) * (0.25 + 0.75 * nextMinP);
     const deltaPactH = Math.max(0, nextPactH - (baseState.creditedPact || 0));
     const pactFreezeH = Math.min(Math.max(0, drainHours), Math.max(0, addPactMins || 0) / 60);
     const netDrain = Math.max(0, drainHours - pactFreezeH);
@@ -2291,10 +2874,14 @@ export function getMortalityForecast(nowMs, opts = {}) {
     const v = (opts && opts.vitals) ? opts.vitals : _computeVitalsSnapshot(effNow, { explicitNow, readOnly: true });
     const sched = _getCircadianWindowSchedule(effNow);
     const hist = _getHistoricalPaceProfile(effNow, opts);
+    const meso = v.mesocycle || getMesocycleStatus(effNow);
+    const sleepSeal = v.sleepSeal || getSleepSealStatus(effNow);
 
     const reservoirHours = v.reservoirHours;
     const floors = v.leash.floors;
     const caps = v.leash.caps;
+    const pactTargetMins = (v.leash && v.leash.pactTargetMins) || DAILY_PACT_TARGET_MINS;
+    const pactCapMins = (v.leash && v.leash.pactCapMins) || DAILY_PACT_CAP_MINS;
     const units = v.units;
     const effUnits = v.effectiveUnits || units;
     const mornRaw = v.morningRawUnits || { physics: 0, chemistry: 0, maths: 0 };
@@ -2302,7 +2889,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
     const pactMins = v.pactMins || 0;
     const creditedPact = v.creditedPactHours || 0;
 
-    const baseState = { floors, units, effUnits, creditedSubj, pactMins, creditedPact };
+    const baseState = { floors, pactTargetMins, pactCapMins, units, effUnits, creditedSubj, pactMins, creditedPact };
 
     // 1. Current window remaining quota per subject
     const windowTarget = { physics: 0, chemistry: 0, maths: 0 };
@@ -2329,11 +2916,11 @@ export function getMortalityForecast(nowMs, opts = {}) {
     const rAtWindowEndRaw = round2(reservoirHours - wakingToWindowEnd);
     const flatlinesBeforeWindowEnd = !sched.isPreMorningWait && !windowSecured && wakingToWindowEnd > 0 && rAtWindowEndRaw <= 0;
 
-    // Waking elapsed today (from 08:00 of the current logical day)
+    // Waking elapsed today (from 04:00 rollover of the current logical day — works for auto 00-08 & flex Sleep Seal)
     const dtNow = new Date(effNow);
     const wakingElapsedToday = dtNow.getHours() < 4
         ? 16.0
-        : computeDrainableMs(new Date(dtNow.getFullYear(), dtNow.getMonth(), dtNow.getDate(), SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime(), effNow) / 3600000;
+        : computeDrainableMs(new Date(dtNow.getFullYear(), dtNow.getMonth(), dtNow.getDate(), 4, 0, 0, 0).getTime(), effNow) / 3600000;
 
     // 3. Hard mathematical ceilings if you miss windowEndMs (0 solves before windowEndMs)
     const remRawCap = { physics: 0, chemistry: 0, maths: 0 };
@@ -2374,17 +2961,17 @@ export function getMortalityForecast(nowMs, opts = {}) {
     permanentCapLostHours = round2(permanentCapLostHours);
 
     const remClockMinsAfter = Math.max(0, (sched.eodMs - sched.windowEndMs) / 60000);
-    const maxAddPactAfter = noPostWindowToday ? 0 : Math.max(0, Math.min(DAILY_PACT_CAP_MINS - pactMins, remClockMinsAfter));
+    const maxAddPactAfter = noPostWindowToday ? 0 : Math.max(0, Math.min(pactCapMins - pactMins, remClockMinsAfter));
 
     const maxEodQuestionsOnly = _simulateAddedWork(baseState, maxAfterRaw, maxAfterEff, 0, wakingAfterEnd, rAtWindowEndRaw);
     const maxEodAbsolute = _simulateAddedWork(baseState, maxAfterRaw, maxAfterEff, maxAddPactAfter, wakingAfterEnd, rAtWindowEndRaw);
 
-    const noQuestionsCanSave = !sched.isPreMorningWait && !windowSecured && (
+    let noQuestionsCanSave = !meso.isDeload && !sched.isPreMorningWait && !windowSecured && (
         flatlinesBeforeWindowEnd ||
         (wakingAfterEnd > 0 && maxEodAbsolute.rawEod <= 0) ||
         (noPostWindowToday && wakingToWindowEnd > 0 && rAtWindowEndRaw <= 0)
     );
-    const questionsAloneDoomed = !sched.isPreMorningWait && !windowSecured && !noQuestionsCanSave && (
+    let questionsAloneDoomed = !meso.isDeload && !sched.isPreMorningWait && !windowSecured && !noQuestionsCanSave && (
         (wakingAfterEnd > 0 && maxEodQuestionsOnly.rawEod <= 0)
     );
 
@@ -2424,12 +3011,12 @@ export function getMortalityForecast(nowMs, opts = {}) {
             remEff[s] = round2(remAvg.effUnits[s] * scale * rRatio);
         }
         postPactMins = Math.min(maxAddPactAfter, round2(postAvg.pactMins * scale));
-        remPactMins = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), round2(remAvg.pactMins * scale));
+        remPactMins = Math.min(Math.max(0, pactCapMins - pactMins), round2(remAvg.pactMins * scale));
     } else if (wakingElapsedToday >= 1.0 && (v.totalUnits > 0 || pactMins > 0)) {
         paceSource = 'today-pace';
         const pactRatePerHr = pactMins / wakingElapsedToday;
         postPactMins = noPostWindowToday ? 0 : Math.min(maxAddPactAfter, round2(pactRatePerHr * wakingAfterEnd));
-        remPactMins = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), round2(pactRatePerHr * wakingRemainingToday));
+        remPactMins = Math.min(Math.max(0, pactCapMins - pactMins), round2(pactRatePerHr * wakingRemainingToday));
 
         // Integrate remaining circadian hours smoothly for today-only pace
         const curHr = sched.currentHourFloat;
@@ -2502,7 +3089,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
             compRaw[s] = round2(winU + pU);
             compEff[s] = round2(winEff + pEff);
         }
-        const compPact = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), Math.max(remPactMins, postPactMins));
+        const compPact = Math.min(Math.max(0, pactCapMins - pactMins), Math.max(remPactMins, postPactMins));
         const winOnlyPact = Math.max(0, compPact - postPactMins);
         rAtWindowEndIfDone = _simulateAddedWork(baseState, winOnlyRaw, winOnlyEff, winOnlyPact, wakingToWindowEnd, reservoirHours).clampedEod;
         eodIfWindowCompleted = _simulateAddedWork(baseState, compRaw, compEff, compPact, wakingRemainingToday, reservoirHours);
@@ -2550,25 +3137,30 @@ export function getMortalityForecast(nowMs, opts = {}) {
         missedWindowDeathMs = advanceWakingMs(sched.eodMs, Math.max(0, eodIfMissedPace.clampedEod));
     }
 
-    const paceWipesTonightIfMissed = !sched.isPreMorningWait && !windowSecured && !flatlinesBeforeWindowEnd && (
+    const paceWipesTonightIfMissed = !meso.isDeload && !sched.isPreMorningWait && !windowSecured && !flatlinesBeforeWindowEnd && (
         (eodIfMissedPace.rawEod <= 0 && (wakingAfterEnd > 0 || rAtWindowEndRaw <= 0))
     );
+    const effectiveFlatlinesBeforeEnd = !meso.isDeload && flatlinesBeforeWindowEnd;
 
     // 6. Severity & psychological disclaimer copy
     let rawSeverity = 'calm';
-    if (v.flatlined || noQuestionsCanSave || questionsAloneDoomed || paceWipesTonightIfMissed) {
+    if (meso.isDeload) {
+        rawSeverity = 'deload';
+    } else if (v.flatlined || noQuestionsCanSave || questionsAloneDoomed || paceWipesTonightIfMissed) {
         rawSeverity = 'doomed';
     } else if (reservoirHours < 4.5 || (!isSustaining && paceDeathMs !== null && (paceDeathMs - effNow) < 36 * 3600000)) {
         rawSeverity = 'danger';
     } else if (!windowSecured && !sched.isPreMorningWait && (permanentCapLostHours >= 0.4 || eodIfMissedPace.clampedEod < 6.0 || !isSustaining)) {
         rawSeverity = 'warn';
     }
-    const severity = v.pactFrozen ? 'frozen' : rawSeverity;
+    const severity = (v.pactFrozen || sleepSeal.active) ? 'frozen' : rawSeverity;
 
-    const deathStamp = isSustaining ? 'STABLE' : _formatDeathStamp(paceDeathMs, effNow);
-    const deathLabel = isSustaining
-        ? `STABLE (+${Math.max(0, netDailyHours).toFixed(1)}h/d)`
-        : deathStamp;
+    const deathStamp = meso.isDeload
+        ? 'PERMADEATH OFF'
+        : (isSustaining ? 'STABLE' : _formatDeathStamp(paceDeathMs, effNow));
+    const deathLabel = meso.isDeload
+        ? 'PERMADEATH OFF'
+        : (isSustaining ? `STABLE (+${Math.max(0, netDailyHours).toFixed(1)}h/d)` : deathStamp);
     const idleStamp = _formatDeathStamp(idleDeathMs, effNow);
     const missedStamp = _formatDeathStamp(missedWindowDeathMs, effNow);
     const endHHMM = _formatClockHHMM(sched.windowEndMs);
@@ -2588,7 +3180,9 @@ export function getMortalityForecast(nowMs, opts = {}) {
             : 'No prior completed days — 0u/hr baseline (start solving to bend trajectory)');
 
     let windowLine = '';
-    if (sched.isPreMorningWait) {
+    if (sleepSeal.active) {
+        windowLine = `☾ ${_formatCountdownShort(sleepSeal.remainingActiveMs)} SLEEP LEFT · AUTO-WAKES ON SOLVE`;
+    } else if (sched.isPreMorningWait) {
         windowLine = `×0.50 NIGHT · ×1.20 IN ${windowCountdown}`;
     } else if (windowSecured) {
         windowLine = `×${sched.multiplier.toFixed(2)} SECURED ✓ · ${windowCountdown} → ${sched.nextWindowLabel}`;
@@ -2601,7 +3195,12 @@ export function getMortalityForecast(nowMs, opts = {}) {
     let detailDisclaimer = '';
     let vitalsVerdict = '';
 
-    if (flatlinesBeforeWindowEnd) {
+    if (meso.isDeload) {
+        disclaimerLine = `DELOAD WK 4 (70% VOL) · WIPE SUSPENDED (${meso.daysUntilPhaseChange}d → LIVE)`;
+        shortVerdict = `DELOAD 70% · WIPE OFF (${meso.daysUntilPhaseChange}d → LIVE)`;
+        detailDisclaimer = `WEEK 4 DELOAD (${meso.dayInPhase}/7): Permadeath wipe is suspended (reservoir floors at ${DELOAD_RESERVOIR_FLOOR_HOURS.toFixed(1)}h), targets scale to 70%, and the 7-day Leash ratchet pauses.`;
+        vitalsVerdict = `Week 4 Deload: permadeath suspended (${DELOAD_RESERVOIR_FLOOR_HOURS.toFixed(1)}h floor), 70% targets, Leash paused.`;
+    } else if (effectiveFlatlinesBeforeEnd) {
         disclaimerLine = `MISS THIS WINDOW → WIPE AT ${missedStamp} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
         shortVerdict = `WIPE ${missedStamp} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
         detailDisclaimer = `POINT OF NO RETURN: Reservoir hits 0.0h at ${missedStamp} before ${endHHMM} even arrives. Without immediate Pact/solves now, no amount of questions later today can prevent database wipe.`;
@@ -2635,7 +3234,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         disclaimerLine = `×1.20 MORNING OPENS IN ${windowCountdown} · SLEEP FREEZE ACTIVE`;
         shortVerdict = `×1.20 OPENS IN ${windowCountdown} · SLEEP FREEZE`;
         detailDisclaimer = `Sleep freeze holds until 08:00. Wait until 05:00 for the ×1.20 morning multiplier window (${paceBasisText}).`;
-        vitalsVerdict = `Sleep freeze active until 08:00 · ×1.20 morning window opens in ${windowCountdown}.`;
+        vitalsVerdict = `Sleep freeze active · ×1.20 morning window opens in ${windowCountdown}.`;
     } else if (v.lockedPactHours > 0.05) {
         disclaimerLine = `${v.weakestSubject.toUpperCase()} HOLDING +${v.lockedPactHours.toFixed(2)}h PACT HOSTAGE`;
         shortVerdict = `${v.weakestSubject.toUpperCase()} LOCKING +${v.lockedPactHours.toFixed(2)}h PACT`;
@@ -2651,6 +3250,8 @@ export function getMortalityForecast(nowMs, opts = {}) {
     return {
         nowMs: effNow,
         reservoirHours,
+        mesocycle: meso,
+        sleepSeal,
         circadian: {
             band: sched.band,
             window: sched.window,
@@ -2678,7 +3279,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         rAtWindowEnd: Math.max(0, rAtWindowEndRaw),
         rAtWindowEndRaw,
         rAtWindowEndIfDone,
-        flatlinesBeforeWindowEnd,
+        flatlinesBeforeWindowEnd: effectiveFlatlinesBeforeEnd,
         permanentCapLostHours,
         maxEodQuestionsOnly: maxEodQuestionsOnly.clampedEod,
         maxEodQuestionsOnlyRaw: maxEodQuestionsOnly.rawEod,
@@ -4913,13 +5514,25 @@ function _createVoidEngine(canvas) {
         const pC = hasAnyUnits ? clamp(vitals.units.chemistry / Math.max(1, floors.chemistry), 0, 1) : vitals.luminescence;
         const pM = hasAnyUnits ? clamp(vitals.units.maths / Math.max(1, floors.maths), 0, 1) : vitals.luminescence;
 
+        const isDeloadVisual = Boolean(vitals.mesocycle && vitals.mesocycle.timersHidden);
+        const effSpeed = isDeloadVisual ? 1.0 : vitals.speed;
+        const effKlsrLum = isDeloadVisual ? 1.55 : vitals.klsrLuminescence;
+        const effKlsrPers = isDeloadVisual ? 0.88 : vitals.klsrPersistence;
+        const effSpread = isDeloadVisual ? 0.44 : vitals.spread;
         const peakSpec = SPECTRUM_STOPS[SPECTRUM_STOPS.length - 1];
+        const effSpec = isDeloadVisual
+            ? {
+                core: lerpVec3(SPECTRUM_STOPS[2].core, peakSpec.core, 0.55),
+                edge: lerpVec3(SPECTRUM_STOPS[2].edge, peakSpec.edge, 0.55),
+                accent: lerpVec3(SPECTRUM_STOPS[2].accent, peakSpec.accent, 0.55),
+            }
+            : vitals.spectrum;
         const boost = _pulseBoost * 0.35;
         return {
-            speed: lerp(vitals.speed, 1.0, bootBlend) + boost * 0.25,
-            klsrLuminescence: lerp(vitals.klsrLuminescence, 1.90, bootBlend) + boost,
-            klsrPersistence: lerp(vitals.klsrPersistence, 0.88, bootBlend),
-            spread: lerp(vitals.spread, 0.50, bootBlend),
+            speed: lerp(effSpeed, 1.0, bootBlend) + boost * 0.25,
+            klsrLuminescence: lerp(effKlsrLum, 1.90, bootBlend) + boost,
+            klsrPersistence: lerp(effKlsrPers, 0.88, bootBlend),
+            spread: lerp(effSpread, 0.50, bootBlend),
             ignition,
             sleepFrozen: Boolean(vitals.sleepFrozen),
             pactFrozen: Boolean(vitals.pactFrozen),
@@ -4929,9 +5542,9 @@ function _createVoidEngine(canvas) {
                 lerp(pM, 1.0, bootBlend),
             ],
             spec: {
-                core: lerpVec3(vitals.spectrum.core, peakSpec.core, bootBlend),
-                edge: lerpVec3(vitals.spectrum.edge, peakSpec.edge, bootBlend),
-                accent: lerpVec3(vitals.spectrum.accent, peakSpec.accent, bootBlend),
+                core: lerpVec3(effSpec.core, peakSpec.core, bootBlend),
+                edge: lerpVec3(effSpec.edge, peakSpec.edge, bootBlend),
+                accent: lerpVec3(effSpec.accent, peakSpec.accent, bootBlend),
             },
         };
     }
@@ -5307,6 +5920,15 @@ function _ensureDomContainers() {
         document.body.appendChild(menu);
     }
 
+    if (!document.getElementById('heartbeat-sleep-popover')) {
+        const pop = document.createElement('div');
+        pop.id = 'heartbeat-sleep-popover';
+        pop.className = 'hb-sleep-popover';
+        pop.hidden = true;
+        pop.innerHTML = `<div class="hb-sp-body" id="hb-sp-body"></div>`;
+        document.body.appendChild(pop);
+    }
+
     if (!document.getElementById('heartbeat-flatline-overlay')) {
         const fl = document.createElement('div');
         fl.id = 'heartbeat-flatline-overlay';
@@ -5460,10 +6082,15 @@ function _syncVitalsPfp(v) {
         if (vitalsBtn.classList) vitalsBtn.classList.add('has-pfp');
 
         const vitals = v || getVitals();
-        const pct = Math.round(clamp(vitals.reservoirRatio, 0, 1) * 100) + '%';
-        const ringColor = vitals.frozen
-            ? '#6ee7b7'
-            : ((vitals.spectrum && vitals.spectrum.css) || '#9fd4ff');
+        const isDeloadVisual = Boolean(vitals.mesocycle && vitals.mesocycle.timersHidden);
+        const pct = isDeloadVisual
+            ? '100%'
+            : (Math.round(clamp(vitals.reservoirRatio, 0, 1) * 100) + '%');
+        const ringColor = isDeloadVisual
+            ? '#7dd3fc'
+            : (vitals.frozen
+                ? '#6ee7b7'
+                : ((vitals.spectrum && vitals.spectrum.css) || '#9fd4ff'));
 
         if (_lastVitalsRingPct !== pct && ring.style) {
             _lastVitalsRingPct = pct;
@@ -5489,19 +6116,119 @@ function _syncDocumentTitle(v, forecast) {
     if (_baseDocumentTitle === null) {
         _baseDocumentTitle = document.title || 'JEEMaxxing';
     }
-    let nextTitle = _baseDocumentTitle;
+    const ss = v.sleepSeal || (forecast && forecast.sleepSeal);
+    const meso = v.mesocycle || (forecast && forecast.mesocycle);
+    let prefix = '';
     if (v.flatlined) {
-        nextTitle = `[FLATLINE] ${_baseDocumentTitle}`;
+        prefix = '[FLATLINE]';
+    } else if (meso && meso.isDeload) {
+        prefix = 'DELOAD WEEK';
+    } else if (meso && meso.awaitingResumeSleepEnd) {
+        prefix = '☾ SLEEP FREEZE';
+    } else if (ss && ss.active) {
+        prefix = '☾ SLEEP SEALED';
     } else if (v.pactFrozen) {
-        nextTitle = `● PACT FROZEN · ${_baseDocumentTitle}`;
+        prefix = '● PACT FROZEN';
     } else if (forecast && (forecast.noQuestionsCanSave || forecast.questionsAloneDoomed)) {
-        nextTitle = `[NO RETURN · ${_formatCountdown(v.reservoirHours).slice(0, 5)}] ${_baseDocumentTitle}`;
+        prefix = `[NO RETURN · ${_formatCountdown(v.reservoirHours).slice(0, 5)}]`;
     } else if (v.reservoirHours < 6.0 && !v.sleepFrozen) {
-        nextTitle = `[${_formatCountdown(v.reservoirHours).slice(0, 5)} LEFT] ${_baseDocumentTitle}`;
+        prefix = `[${_formatCountdown(v.reservoirHours).slice(0, 5)} LEFT]`;
     }
+    try {
+        if (typeof window !== 'undefined') window.__hbTitlePrefix = prefix;
+    } catch (_) {}
+    const base = (typeof window !== 'undefined' && window.__hbBaseTitle) || _baseDocumentTitle;
+    const nextTitle = prefix ? `${prefix} · ${base}` : base;
     if (document.title !== nextTitle) {
         document.title = nextTitle;
     }
+}
+
+function _renderSleepControls(v) {
+    if (typeof document === 'undefined') return;
+    const meso = v.mesocycle || getMesocycleStatus();
+    const ss = v.sleepSeal || getSleepSealStatus();
+    const btn = document.getElementById('hb-sleep-btn');
+    const lbl = document.getElementById('hb-sleep-btn-lbl');
+    if (!meso.showSleepControl) {
+        if (btn) btn.hidden = true;
+        if (_sleepMenuOpen) closeSleepMenu();
+        return;
+    }
+    if (btn) btn.hidden = false;
+    if (btn && btn.classList) {
+        btn.classList.toggle('is-sleeping', ss.active);
+        btn.classList.toggle('is-flex', ss.mode === 'flex');
+    }
+    if (lbl) {
+        lbl.textContent = ss.active
+            ? (meso.timersHidden ? 'SEALED' : _formatCountdown(ss.remainingActiveMs / 3600000).slice(0, 5))
+            : (ss.mode === 'flex' ? 'FLEX' : 'SLEEP');
+    }
+
+    if (!_sleepMenuOpen) return;
+    const body = document.getElementById('hb-sp-body');
+    if (!body) return;
+    const popKey = `${ss.mode}|${ss.active}|${ss.usedTonight}|${ss.canSeal}|${Boolean(meso.timersHidden)}|${Boolean(ss.waitingForTonightRollover)}|${meso.timersHidden ? 0 : Math.floor(ss.remainingActiveMs / 60000)}|${Math.floor(ss.availableMs / 60000)}`;
+    if (body.dataset.hbSpKey === popKey) return;
+    body.dataset.hbSpKey = popKey;
+
+    let statusLine = '';
+    if (ss.waitingForTonightRollover) {
+        statusLine = "TONIGHT'S SEAL OPENS 16:00 · LIVE FIRE TOMORROW";
+    } else if (ss.active && meso.timersHidden) {
+        statusLine = 'SLEEP SEAL ACTIVE · LIVE FIRE STARTS WHEN SLEEP ENDS';
+    } else if (ss.active) {
+        statusLine = `SEAL ACTIVE · ${_formatCountdownShort(ss.remainingActiveMs)} left (ends ${_formatClockHHMM(ss.endsAt)})`;
+    } else if (ss.usedTonight) {
+        statusLine = `SEAL USED TONIGHT · Next opens 16:00`;
+    } else if (ss.mode === 'flex') {
+        statusLine = `${(ss.availableMs / 3600000).toFixed(1)}h FLEX SEAL READY`;
+    } else if (ss.autoUsedTonightMs > 0) {
+        const availH = (ss.availableMs / 3600000).toFixed(1);
+        statusLine = ss.canSeal
+            ? `${availH}h remaining of tonight's 8h budget`
+            : `AUTO 00–08 USED TONIGHT · Next opens 16:00`;
+    } else {
+        statusLine = `AUTO 00–08 ARMED · Can early-seal 8.0h`;
+    }
+
+    const ctaDisabledLabel = ss.waitingForTonightRollover ? 'OPENS AT 16:00' : 'SLEEP BUDGET USED TONIGHT';
+    const actionHtml = ss.active
+        ? `<button type="button" class="hb-sp-cta is-wake" id="hb-sp-wake">☀ WAKE UP EARLY</button>`
+        : `<button type="button" class="hb-sp-cta" id="hb-sp-seal" ${ss.canSeal ? '' : 'disabled'}>${ss.canSeal ? `☾ SEAL ${(ss.availableMs / 3600000).toFixed(1)}H SLEEP` : ctaDisabledLabel}</button>`;
+
+    body.innerHTML = `
+        <div class="hb-sp-head">SLEEP SEAL // 8.0H BUDGET</div>
+        <div class="hb-sp-seg" role="group" aria-label="Sleep freeze mode">
+            <button type="button" class="hb-sp-seg-btn${ss.mode === 'auto' ? ' is-active' : ''}" data-sleep-mode="auto">AUTO 00–08</button>
+            <button type="button" class="hb-sp-seg-btn${ss.mode === 'flex' ? ' is-active' : ''}" data-sleep-mode="flex">FLEX 8H SEAL</button>
+        </div>
+        <div class="hb-sp-status">${_escapeHtml(statusLine)}</div>
+        ${actionHtml}
+        <div class="hb-sp-note">1× per night (16:00–16:00) · auto-wakes on solve or Pact</div>
+    `;
+    body.querySelectorAll('[data-sleep-mode]').forEach((mBtn) => {
+        mBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const mode = mBtn.getAttribute('data-sleep-mode');
+            setSleepMode(mode);
+        });
+    });
+    document.getElementById('hb-sp-seal')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = activateSleepSeal();
+        if (r && r.sealed && typeof window.__jmaxAppToast === 'function') {
+            window.__jmaxAppToast(`☾ Sleep sealed for ${r.durationHours.toFixed(1)}h (until ${_formatClockHHMM(r.endsAt)}).`);
+        }
+    });
+    document.getElementById('hb-sp-wake')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = wakeFromSleepSeal();
+        if (r && r.woke && typeof window.__jmaxAppToast === 'function') {
+            window.__jmaxAppToast(`☀ Woke from Sleep Seal (${r.sleptHours.toFixed(2)}h frozen).`);
+        }
+    });
 }
 
 function _resolveSvgLabelPositions(items, minGap, yMin, yMax) {
@@ -5754,7 +6481,31 @@ function _buildVitalsCurveSvg(forecast) {
 function _renderMortalityHud(v, forecast) {
     if (typeof document === 'undefined') return;
     const hud = document.getElementById('hb-mortality-hud');
+    const noteEl = document.getElementById('hb-deload-note');
+    const noteTxt = document.getElementById('hb-deload-note-text');
+    const meso = forecast.mesocycle || v.mesocycle || getMesocycleStatus();
+
+    if (meso.timersHidden) {
+        if (hud) hud.hidden = true;
+        _lastMortHudKey = null;
+        if (noteEl) {
+            if (meso.showResumeTomorrowNote) {
+                noteEl.hidden = false;
+                if (noteTxt) noteTxt.textContent = 'Live Fire resumes tomorrow at full health · Set Sleep Seal tonight';
+            } else if (meso.awaitingResumeSleepEnd) {
+                noteEl.hidden = false;
+                if (noteTxt) noteTxt.textContent = 'Sleep freeze active · Live Fire begins when sleep ends';
+            } else {
+                noteEl.hidden = true;
+            }
+        }
+        return;
+    }
+
+    if (noteEl) noteEl.hidden = true;
     if (!hud) return;
+    hud.hidden = false;
+    const kickerEl = hud.querySelector('.hb-mort-kicker span:last-child');
     const rateEl = document.getElementById('hb-mort-rate');
     const stampEl = document.getElementById('hb-mort-stamp');
     const winEl = document.getElementById('hb-mort-window');
@@ -5762,19 +6513,26 @@ function _renderMortalityHud(v, forecast) {
     const barsEl = document.getElementById('hb-mort-bars');
     const discEl = document.getElementById('hb-mort-disclaimer');
 
+    const ss = forecast.sleepSeal || v.sleepSeal || getSleepSealStatus();
+    const kickerText = meso.isDeload
+        ? `DELOAD · WK 4 (${meso.dayInPhase}/7)`
+        : 'EXPECTED DEATH';
     const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
-    const rateText = v.pactFrozen
-        ? 'FROZEN'
-        : `${netSign}${Math.abs(forecast.netDailyHours).toFixed(1)}h/d`;
-    const stampText = v.pactFrozen ? 'PAUSED · PACT' : forecast.deathLabel;
+    const rateText = ss.active
+        ? 'SLEEP SEAL'
+        : (v.pactFrozen ? 'FROZEN' : (meso.isDeload ? '70% VOL' : `${netSign}${Math.abs(forecast.netDailyHours).toFixed(1)}h/d`));
+    const stampText = ss.active
+        ? 'SLEEP SEALED'
+        : (v.pactFrozen ? 'PAUSED · PACT' : forecast.deathLabel);
     const sev = forecast.severity || 'calm';
 
     const barsKey = SUBJECTS.map(s => `${forecast.windowPct[s]}:${forecast.windowRemUnits[s].toFixed(1)}`).join(',');
-    const renderKey = `${sev}|${rateText}|${stampText}|${forecast.windowLine}|${barsKey}|${forecast.shortVerdict}|${forecast.reservoirHours.toFixed(2)}|${forecast.eodIfWindowCompleted.toFixed(2)}|${forecast.eodIfMissedPace.toFixed(2)}`;
+    const renderKey = `${sev}|${kickerText}|${rateText}|${stampText}|${forecast.windowLine}|${barsKey}|${forecast.shortVerdict}|${forecast.reservoirHours.toFixed(2)}|${forecast.eodIfWindowCompleted.toFixed(2)}|${forecast.eodIfMissedPace.toFixed(2)}`;
     if (_lastMortHudKey === renderKey) return;
     _lastMortHudKey = renderKey;
 
     hud.setAttribute('data-severity', sev);
+    if (kickerEl) kickerEl.textContent = kickerText;
     if (rateEl) rateEl.textContent = rateText;
     if (stampEl) stampEl.textContent = stampText;
     if (winEl) winEl.textContent = forecast.windowLine;
@@ -5807,9 +6565,14 @@ function _renderVitals() {
         document.documentElement.style.setProperty('--hb-spectrum-color', v.spectrum.css);
     } catch (_) {}
 
+    const meso = v.mesocycle || getMesocycleStatus();
+    const ss = v.sleepSeal || getSleepSealStatus();
     const vitalsBtn = document.getElementById('hb-vitals-btn');
-    if (vitalsBtn && vitalsBtn.classList) vitalsBtn.classList.toggle('is-frozen', v.frozen);
+    if (vitalsBtn && vitalsBtn.classList) {
+        vitalsBtn.classList.toggle('is-frozen', v.frozen || Boolean(meso.timersHidden));
+    }
     _syncVitalsPfp(v);
+    _renderSleepControls(v);
     _renderMortalityHud(v, forecast);
     _syncDocumentTitle(v, forecast);
 
@@ -5821,53 +6584,79 @@ function _renderVitals() {
     const forecastEl = document.getElementById('hb-forecast-panel');
     const prescEl = document.getElementById('hb-prescription');
 
-    const lockedSub = v.lockedPactHours > 0.05
-        ? ` · +${v.lockedPactHours.toFixed(2)}h LOCKED (feed ${v.weakestSubject})`
-        : '';
-    const freezeLabel = v.freezeReason === 'pact'
-        ? 'FROZEN IN PACT'
-        : (v.freezeReason === 'sleep' ? 'SLEEP FREEZE (00:00–08:00)' : '−1.0h / HR · 00–08 SLEEP FREEZE');
-    const rateLabel = `RATE ×${v.circadian.multiplier.toFixed(2)} (${v.circadian.label})`;
-    if (clockEl) clockEl.textContent = _formatCountdown(v.reservoirHours);
-    if (subEl) subEl.textContent = `${v.reservoirHours.toFixed(2)}h / ${MAX_RESERVOIR_HOURS.toFixed(1)}h · ${freezeLabel} · ${rateLabel} · +${v.creditedHoursToday.toFixed(2)}h TODAY${lockedSub}`;
-    if (stageEl) {
-        stageEl.textContent = v.spectrum.name;
-        stageEl.style.color = v.spectrum.css;
-        stageEl.style.borderColor = v.spectrum.css;
+    if (meso.timersHidden) {
+        if (clockEl) clockEl.textContent = meso.isDeload ? 'DELOAD WEEK' : 'SLEEP FREEZE';
+        if (subEl) {
+            if (meso.showResumeTomorrowNote) {
+                subEl.textContent = 'FINAL DELOAD DAY (7/7) · LIVE FIRE RESUMES TOMORROW AT FULL HEALTH';
+            } else if (meso.isDeload) {
+                subEl.textContent = `DAY ${meso.dayInPhase} OF ${MESOCYCLE_DELOAD_DAYS} · 70% VOLUME · PERMADEATH OFF`;
+            } else {
+                subEl.textContent = 'FULL HEALTH READY · TIMERS RETURN WHEN SLEEP FREEZE ENDS';
+            }
+        }
+        if (stageEl) {
+            stageEl.textContent = meso.isDeload ? 'DELOAD RECOVERY' : 'SLEEP FREEZE';
+            stageEl.style.color = '#7dd3fc';
+            stageEl.style.borderColor = '#7dd3fc';
+        }
+        if (gridEl) gridEl.hidden = true;
+        if (forecastEl) forecastEl.hidden = true;
+    } else {
+        if (gridEl) gridEl.hidden = false;
+        if (forecastEl) forecastEl.hidden = false;
+        const lockedSub = v.lockedPactHours > 0.05
+            ? ` · +${v.lockedPactHours.toFixed(2)}h LOCKED (feed ${v.weakestSubject})`
+            : '';
+        const freezeLabel = v.freezeReason === 'pact'
+            ? 'FROZEN IN PACT'
+            : (v.freezeReason === 'sleep'
+                ? (ss.active ? `SLEEP SEALED (${_formatCountdownShort(ss.remainingActiveMs)} LEFT)` : 'SLEEP FREEZE (00:00–08:00)')
+                : (ss.mode === 'flex' ? '−1.0h / HR · FLEX 8H SEAL' : '−1.0h / HR · 00–08 SLEEP FREEZE'));
+        const rateLabel = `RATE ×${v.circadian.multiplier.toFixed(2)} (${v.circadian.label})`;
+        if (clockEl) clockEl.textContent = _formatCountdown(v.reservoirHours);
+        if (subEl) subEl.textContent = `${v.reservoirHours.toFixed(2)}h / ${MAX_RESERVOIR_HOURS.toFixed(1)}h · ${freezeLabel} · ${rateLabel} · +${v.creditedHoursToday.toFixed(2)}h TODAY${lockedSub}`;
+        if (stageEl) {
+            stageEl.textContent = v.spectrum.name;
+            stageEl.style.color = v.spectrum.css;
+            stageEl.style.borderColor = v.spectrum.css;
+        }
+
+        if (gridEl) {
+            const multPct = Math.round((v.pactMultiplier ?? (0.25 + 0.75 * (v.minP || 0))) * 100);
+            gridEl.innerHTML = `
+                <div class="hb-vital-box">
+                    <div class="hb-vital-top"><span>SPEED</span><span class="hb-vital-val">${v.speed.toFixed(2)} / 1.00</span></div>
+                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.speed * 100)}%"></div></div>
+                    <div class="hb-vital-desc">18h reservoir life remaining (${Math.round(v.reservoirRatio * 100)}%). Decays toward 0.05 stutter.</div>
+                </div>
+                <div class="hb-vital-box">
+                    <div class="hb-vital-top"><span>LUMINESCENCE</span><span class="hb-vital-val">${v.luminescence.toFixed(2)} / 1.00</span></div>
+                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.luminescence * 100)}%"></div></div>
+                    <div class="hb-vital-desc">3-subject balance (${Math.round(v.parity * 100)}% parity · ${multPct}% Pact pay). Full release at weakest subject floor.</div>
+                </div>
+                <div class="hb-vital-box">
+                    <div class="hb-vital-top"><span>PERSISTENCE</span><span class="hb-vital-val">${v.persistence.toFixed(2)} / 1.00</span></div>
+                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.persistence * 100)}%"></div></div>
+                    <div class="hb-vital-desc">Deep Pact endurance + difficulty-weighted solves &amp; Vault dissections.</div>
+                </div>
+                <div class="hb-vital-box">
+                    <div class="hb-vital-top"><span>SPREAD</span><span class="hb-vital-val">${v.spread.toFixed(2)} / 0.50</span></div>
+                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round((v.spread / 0.50) * 100)}%"></div></div>
+                    <div class="hb-vital-desc">Aizawa volume (${v.spread.toFixed(2)} max 0.50). Collapses inward toward 0.00 as health dies.</div>
+                </div>
+            `;
+        }
     }
 
-    if (gridEl) {
-        const multPct = Math.round((v.pactMultiplier ?? (0.25 + 0.75 * (v.minP || 0))) * 100);
-        gridEl.innerHTML = `
-            <div class="hb-vital-box">
-                <div class="hb-vital-top"><span>SPEED</span><span class="hb-vital-val">${v.speed.toFixed(2)} / 1.00</span></div>
-                <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.speed * 100)}%"></div></div>
-                <div class="hb-vital-desc">18h reservoir life remaining (${Math.round(v.reservoirRatio * 100)}%). Decays toward 0.05 stutter.</div>
-            </div>
-            <div class="hb-vital-box">
-                <div class="hb-vital-top"><span>LUMINESCENCE</span><span class="hb-vital-val">${v.luminescence.toFixed(2)} / 1.00</span></div>
-                <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.luminescence * 100)}%"></div></div>
-                <div class="hb-vital-desc">3-subject balance (${Math.round(v.parity * 100)}% parity · ${multPct}% Pact pay). Full release at weakest subject floor.</div>
-            </div>
-            <div class="hb-vital-box">
-                <div class="hb-vital-top"><span>PERSISTENCE</span><span class="hb-vital-val">${v.persistence.toFixed(2)} / 1.00</span></div>
-                <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.persistence * 100)}%"></div></div>
-                <div class="hb-vital-desc">Deep Pact endurance + difficulty-weighted solves &amp; Vault dissections.</div>
-            </div>
-            <div class="hb-vital-box">
-                <div class="hb-vital-top"><span>SPREAD</span><span class="hb-vital-val">${v.spread.toFixed(2)} / 0.50</span></div>
-                <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round((v.spread / 0.50) * 100)}%"></div></div>
-                <div class="hb-vital-desc">Aizawa volume (${v.spread.toFixed(2)} max 0.50). Collapses inward toward 0.00 as health dies.</div>
-            </div>
-        `;
-    }
-
-    if (forecastEl) {
+    if (forecastEl && !meso.timersHidden) {
         const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
         const netAbs = Math.abs(forecast.netDailyHours).toFixed(1);
-        const sevCls = forecast.rawSeverity === 'doomed'
-            ? 'is-doomed'
-            : (forecast.rawSeverity === 'danger' ? 'is-danger' : (forecast.rawSeverity === 'warn' ? 'is-warn' : ''));
+        const sevCls = forecast.rawSeverity === 'deload'
+            ? 'is-deload'
+            : (forecast.rawSeverity === 'doomed'
+                ? 'is-doomed'
+                : (forecast.rawSeverity === 'danger' ? 'is-danger' : (forecast.rawSeverity === 'warn' ? 'is-warn' : '')));
         const scaleMax = Math.max(MAX_RESERVOIR_HOURS, forecast.reservoirHours, forecast.eodIfWindowCompleted, forecast.maxEodAbsolute, 18);
         const barPct = (h) => clamp(Math.round(((Number.isFinite(h) ? h : 0) / scaleMax) * 100), 0, 100);
 
@@ -5960,7 +6749,7 @@ function _renderVitals() {
         };
         const pct = (val, tgt) => clamp(Math.round((val / tgt) * 100), 0, 100);
         const cls = (val, tgt) => val >= tgt ? 'is-complete' : (val < tgt * 0.4 ? 'is-lagging' : '');
-        const lockedRow = v.lockedPactHours > 0.05
+        const lockedRow = (!meso.timersHidden && v.lockedPactHours > 0.05)
             ? `<div class="hb-presc-locked">+${v.lockedPactHours.toFixed(2)}h LOCKED — feed ${v.weakestSubject} to release</div>`
             : '';
         const subjRowsHtml = SUBJECTS.map(s => {
@@ -5986,13 +6775,16 @@ function _renderVitals() {
                     ? `<div class="hb-leash-trend is-rising">AVG ${avg.toFixed(1)}u → ↑ ${proj.toFixed(1)}u</div>`
                     : `<div class="hb-leash-trend">AVG ${avg.toFixed(1)}u → HOLD</div>`;
             }
+            const yieldLine = meso.timersHidden
+                ? '70% DELOAD TARGET'
+                : `${hpu.toFixed(2)}h / u · +${SUBJECT_TARGET_HOURS.toFixed(1)}h floor`;
             return `
                 <div class="hb-leash-cell${tightenedCls}">
                     <div class="hb-leash-top">
                         <span class="hb-leash-subj">${SUBJ_META[s].short}</span>
                         <span class="hb-leash-floor">${fl.toFixed(1)}u</span>
                     </div>
-                    <div class="hb-leash-yield">${hpu.toFixed(2)}h / u · +${SUBJECT_TARGET_HOURS.toFixed(1)}h floor</div>
+                    <div class="hb-leash-yield">${yieldLine}</div>
                     ${trendHtml}
                 </div>`;
         }).join('');
@@ -6002,9 +6794,51 @@ function _renderVitals() {
             : '';
         const bonus5hStatus = getBonus5hStatus();
         const intStatus = getIntegrityStatus();
-        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${bonus5hStatus.redeemed}|${intStatus.redeemed}`;
+        const pactTargetMins = (L && L.pactTargetMins) || DAILY_PACT_TARGET_MINS;
+        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${meso.timersHidden ? 0 : v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${bonus5hStatus.redeemed}|${intStatus.redeemed}|${meso.dayInCycle}|${meso.cycleNumber}|${Boolean(meso.timersHidden)}|${Boolean(meso.showSleepControl)}|${Boolean(meso.showResumeTomorrowNote)}|${Boolean(ss.waitingForTonightRollover)}|${ss.mode}|${ss.active}|${ss.usedTonight}|${ss.canSeal}`;
         if (_lastPrescKey !== prescKey) {
             _lastPrescKey = prescKey;
+            const mesoWeeksHtml = [1, 2, 3, 4].map((wk) => {
+                const isDeloadWk = wk === 4;
+                const isCurr = meso.weekInCycle === wk;
+                const isPast = meso.weekInCycle > wk;
+                const lbl = isDeloadWk ? 'W4 DELOAD 70%' : `W${wk} LIVE`;
+                return `<div class="hb-meso-wk${isDeloadWk ? ' is-deload' : ''}${isCurr ? ' is-current' : ''}${isPast ? ' is-past' : ''}">${lbl}</div>`;
+            }).join('');
+            const mesoBadge = meso.showResumeTomorrowNote
+                ? 'RESUMES TOMORROW · FULL HEALTH'
+                : (meso.isDeload ? 'PERMADEATH OFF · 70% VOL' : `LIVE FIRE · ${meso.daysUntilPhaseChange}D TO DELOAD`);
+            const mesoTitle = meso.isDeload
+                ? `3:1 MESOCYCLE // DELOAD DAY ${meso.dayInPhase}/${MESOCYCLE_DELOAD_DAYS}`
+                : `3:1 MESOCYCLE // CYCLE ${String(meso.cycleNumber).padStart(2, '0')} · DAY ${meso.dayInCycle}/${MESOCYCLE_LENGTH_DAYS}`;
+            const mesoHtml = `
+                <div class="hb-meso-panel">
+                    <div class="hb-meso-head">
+                        <span class="hb-presc-title">${mesoTitle}</span>
+                        <span class="hb-leash-badge">${mesoBadge}</span>
+                    </div>
+                    <div class="hb-meso-bar">${mesoWeeksHtml}</div>
+                </div>
+            `;
+            const sleepVitalsSub = ss.waitingForTonightRollover
+                ? "Tonight's seal opens 16:00 · Live Fire tomorrow"
+                : (ss.active
+                    ? (meso.timersHidden ? 'Sleep Seal active · Live Fire begins when sleep ends' : `Sealed (${_formatCountdownShort(ss.remainingActiveMs)} left)`)
+                    : (ss.usedTonight ? 'Used tonight · next opens 16:00' : (ss.canSeal ? `${(ss.availableMs / 3600000).toFixed(1)}h ready tonight` : '00–08 budget used tonight')));
+            const sleepRowHtml = meso.showSleepControl ? `
+                <div class="hb-sleep-card">
+                    <div>
+                        <div class="hb-presc-title">SLEEP SEAL // ${ss.mode === 'flex' ? 'FLEX 8H SEAL' : 'AUTO 00–08'}</div>
+                        <div class="hb-int-sub">${sleepVitalsSub}</div>
+                    </div>
+                    <div class="hb-integrity-banner-btns">
+                        <button type="button" class="hb-int-btn" id="hb-vitals-sleep-mode-btn">${ss.mode === 'flex' ? 'SWITCH AUTO' : 'USE FLEX 8H'}</button>
+                        ${ss.active
+                            ? '<button type="button" class="hb-int-btn is-primary" id="hb-vitals-sleep-wake-btn">WAKE EARLY</button>'
+                            : `<button type="button" class="hb-int-btn is-primary" id="hb-vitals-sleep-seal-btn" ${ss.canSeal ? '' : 'disabled'}>${ss.waitingForTonightRollover ? 'OPENS 16:00' : 'SEAL 8H'}</button>`}
+                    </div>
+                </div>
+            ` : '';
             const bonus5hHtml = bonus5hStatus.redeemed
                 ? `<div class="hb-integrity-card is-claimed">
                         <span class="hb-presc-title">BONUS TOKEN // +${GRANT_5H_BONUS_HOURS.toFixed(1)}H CLAIMED ✓</span>
@@ -6034,22 +6868,27 @@ function _renderVitals() {
                         </div>
                    </div>`;
 
+            const stdTitle = meso.timersHidden
+                ? 'DELOAD VOLUME TARGETS (70% · PERMADEATH OFF)'
+                : 'DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · SLEEP SEAL)';
             prescEl.innerHTML = `
-                <div class="hb-presc-title">DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · 00–08 FREEZE)</div>
+                <div class="hb-presc-title">${stdTitle}</div>
                 <div class="hb-presc-rows">
                     ${subjRowsHtml}
                     <div class="hb-presc-row">
                         <span class="hb-presc-lbl">DEEP PACT</span>
-                        <div class="hb-presc-track"><div class="hb-presc-fill ${cls(v.pactMins, DAILY_PACT_TARGET_MINS)}" style="width:${pct(v.pactMins, DAILY_PACT_TARGET_MINS)}%"></div></div>
-                        <span class="hb-presc-num">${Math.round(v.pactMins)} / 240m${gaps.pactMins > 0 ? ` (−${gaps.pactMins}m)` : ' ✓'}</span>
+                        <div class="hb-presc-track"><div class="hb-presc-fill ${cls(v.pactMins, pactTargetMins)}" style="width:${pct(v.pactMins, pactTargetMins)}%"></div></div>
+                        <span class="hb-presc-num">${Math.round(v.pactMins)} / ${pactTargetMins}m${gaps.pactMins > 0 ? ` (−${gaps.pactMins}m)` : ' ✓'}</span>
                     </div>
                     ${lockedRow}
                 </div>
                 <div class="hb-presc-verdict ${critical ? 'is-critical' : ''}">${verdict}</div>
+                ${mesoHtml}
+                ${sleepRowHtml}
                 <div class="hb-leash-panel">
                     <div class="hb-leash-head">
                         <span class="hb-presc-title">7-DAY LEASH // EPOCH ${String(L.epoch).padStart(2, '0')} · DAY ${L.dayInEpoch}/${L.epochDays}</span>
-                        <span class="hb-leash-badge">ONE-WAY RATCHET</span>
+                        <span class="hb-leash-badge">${meso.isDeload ? 'PAUSED IN DELOAD' : 'ONE-WAY RATCHET'}</span>
                     </div>
                     <div class="hb-leash-grid">${leashCellsHtml}</div>
                     ${calLogHtml}
@@ -6057,6 +6896,21 @@ function _renderVitals() {
                 ${bonus5hHtml}
                 ${intHtml}
             `;
+            document.getElementById('hb-vitals-sleep-mode-btn')?.addEventListener('click', () => {
+                setSleepMode(ss.mode === 'flex' ? 'auto' : 'flex');
+            });
+            document.getElementById('hb-vitals-sleep-seal-btn')?.addEventListener('click', () => {
+                const r = activateSleepSeal();
+                if (r && r.sealed && typeof window.__jmaxAppToast === 'function') {
+                    window.__jmaxAppToast(`☾ Sleep sealed for ${r.durationHours.toFixed(1)}h.`);
+                }
+            });
+            document.getElementById('hb-vitals-sleep-wake-btn')?.addEventListener('click', () => {
+                const r = wakeFromSleepSeal();
+                if (r && r.woke && typeof window.__jmaxAppToast === 'function') {
+                    window.__jmaxAppToast(`☀ Woke from Sleep Seal (${r.sleptHours.toFixed(2)}h frozen).`);
+                }
+            });
             document.getElementById('hb-vitals-b5h-claim-btn')?.addEventListener('click', () => {
                 const r = redeemBonus5hToken();
                 if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
@@ -6216,6 +7070,7 @@ function _refreshHudAndVitals() {
 
 export function openVitals() {
     closeNavMenu();
+    closeSleepMenu();
     if (_chronicleOpen) closeChronicle({ silent: true });
     _ensureDomContainers();
     _vitalsOpen = true;
@@ -6301,6 +7156,7 @@ export function closeVitals() {
 
 export function toggleNavMenu() {
     _ensureDomContainers();
+    closeSleepMenu();
     _navMenuOpen = !_navMenuOpen;
     const menu = document.getElementById('heartbeat-nav-menu');
     if (menu) menu.hidden = !_navMenuOpen;
@@ -6310,6 +7166,21 @@ export function closeNavMenu() {
     _navMenuOpen = false;
     const menu = document.getElementById('heartbeat-nav-menu');
     if (menu) menu.hidden = true;
+}
+
+export function toggleSleepMenu() {
+    _ensureDomContainers();
+    closeNavMenu();
+    _sleepMenuOpen = !_sleepMenuOpen;
+    const pop = document.getElementById('heartbeat-sleep-popover');
+    if (pop) pop.hidden = !_sleepMenuOpen;
+    if (_sleepMenuOpen) _renderSleepControls(getVitals());
+}
+
+export function closeSleepMenu() {
+    _sleepMenuOpen = false;
+    const pop = document.getElementById('heartbeat-sleep-popover');
+    if (pop) pop.hidden = true;
 }
 
 function _startBootIntro() {
@@ -6327,8 +7198,9 @@ function _startBootIntro() {
     }, BOOT_TOTAL_MS);
 }
 
-async function _enterFlatlineSequence(checkNowMs = Date.now()) {
+async function _enterFlatlineSequence(checkNowMs = Date.now(), opts = {}) {
     if (_flatlineActive) return _flatlinePromise;
+    if (!(opts && opts.bypassDeloadGuard) && getMesocycleStatus(checkNowMs).isDeload) return false;
     if (_hbStorageDegraded || isDegradedBoot()) {
         console.warn('[heartbeat] Storage degraded — flatline wipe aborted.');
         return false;
@@ -6393,7 +7265,7 @@ async function _enterFlatlineSequence(checkNowMs = Date.now()) {
         await wipeAllAppData();
         // Re-persist ONLY the flatline flag so refreshing mid-death screen cannot dodge the wipe.
         _hb = {
-            ..._freshHeartbeatState(Date.now()),
+            ..._freshHeartbeatState(Date.now(), { startInLiveFire: true }),
             reservoirHours: 0,
             flatlined: true,
         };
@@ -6417,10 +7289,13 @@ export async function resetFromFlatline() {
     if (!_flatlineWipeDone && _flatlineActive) return;
     const now = Date.now();
     const prevSeeded = Number(_hb && _hb.seededAt) || 0;
+    const prevSleepMode = (_hb && _hb.sleep && _hb.sleep.mode === 'flex') ? 'flex' : 'auto';
     _flatlineActive = false;
     _flatlineWipeDone = false;
     _flatlinePromise = null;
-    _hb = _freshHeartbeatState(now);
+    _hb = _freshHeartbeatState(now, { startInLiveFire: true });
+    _hb.sleep.mode = prevSleepMode;
+    _hb.sleep.flexSinceNight = prevSleepMode === 'flex' ? _sleepNightKey(now) : null;
     _invalidatePaceProfileCache();
     // Guarantee strictly newer life epoch (>500ms) so an immediate reload can never merge back into the dead flatline record.
     _hb.seededAt = Math.max(now, prevSeeded + 1000);
@@ -6637,6 +7512,20 @@ export async function initHeartbeat() {
                 openVitals();
             });
         }
+        const deloadNote = document.getElementById('hb-deload-note');
+        if (deloadNote && !deloadNote.dataset.hbBound) {
+            deloadNote.dataset.hbBound = '1';
+            deloadNote.addEventListener('click', (e) => {
+                e.stopPropagation();
+                try { HeartbeatAudio.playClick(); } catch (_) {}
+                openVitals();
+            });
+        }
+        const sleepBtn = document.getElementById('hb-sleep-btn');
+        if (sleepBtn && !sleepBtn.dataset.hbBound) {
+            sleepBtn.dataset.hbBound = '1';
+            sleepBtn.addEventListener('click', (e) => { e.stopPropagation(); try { HeartbeatAudio.playClick(); } catch (_) {} toggleSleepMenu(); });
+        }
         const vitalsBtn = document.getElementById('hb-vitals-btn');
         if (vitalsBtn && !vitalsBtn.dataset.hbBound) {
             vitalsBtn.dataset.hbBound = '1';
@@ -6668,11 +7557,19 @@ export async function initHeartbeat() {
         });
         try { HeartbeatAudio.init(); } catch (_) {}
         document.addEventListener('click', (e) => {
-            if (!_navMenuOpen) return;
-            const menu = document.getElementById('heartbeat-nav-menu');
-            const btn = document.getElementById('hb-nav-btn');
-            if (menu && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
-                closeNavMenu();
+            if (_navMenuOpen) {
+                const menu = document.getElementById('heartbeat-nav-menu');
+                const btn = document.getElementById('hb-nav-btn');
+                if (menu && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+                    closeNavMenu();
+                }
+            }
+            if (_sleepMenuOpen) {
+                const pop = document.getElementById('heartbeat-sleep-popover');
+                const btn = document.getElementById('hb-sleep-btn');
+                if (pop && !pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
+                    closeSleepMenu();
+                }
             }
         });
         document.addEventListener('jeemax:mediaupdate', () => { _syncVitalsPfp(); });
@@ -6754,6 +7651,13 @@ export const Heartbeat = {
     getDiagnosticPrescription,
     getMortalityForecast,
     advanceWakingMs,
+    getMesocycleStatus,
+    getSleepSealStatus,
+    setSleepMode,
+    activateSleepSeal,
+    wakeFromSleepSeal,
+    toggleSleepMenu,
+    closeSleepMenu,
     getQuestionUnitWeight,
     recordProblemUnit,
     recordPactBlock,
@@ -6799,6 +7703,13 @@ export const Heartbeat = {
     INCUBATE_COOLDOWN_MS,
     INTEGRITY_BONUS_HOURS,
     GRANT_5H_BONUS_HOURS,
+    MESOCYCLE_LIVE_DAYS,
+    MESOCYCLE_DELOAD_DAYS,
+    MESOCYCLE_LENGTH_DAYS,
+    MESOCYCLE_DELOAD_LAUNCH_ID,
+    DELOAD_VOLUME_RATIO,
+    DELOAD_RESERVOIR_FLOOR_HOURS,
+    SLEEP_SEAL_DURATION_MS,
 };
 
 try {
