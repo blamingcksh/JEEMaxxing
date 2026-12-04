@@ -390,7 +390,12 @@
 //        cap, MCQ spray lock, easy-tier daily budget, 7d content-hash dedupe,
 //        dissection entropy + blitz-fail guard, manual Vault 12h maturation,
 //        peeked-answer caps, zero-touch existing hours + 1.0h transition token.
-const VERSION = 'jeemax-v163';
+// v164 - EXPECTED DEATH & CIRCADIAN WINDOW DISCLAIMER ENGINE:
+//        Add real-time pace-based mortality projection (skipping 00:00-08:00
+//        sleep freeze), time-of-day historical record counterfactuals, and hard
+//        point-of-no-return disclaimers ("miss this window -> no amount of
+//        questions can prevent data loss") to Void HUD, Vitals & tab title.
+const VERSION = 'jeemax-v164';
 
 const SHELL = [
   './',

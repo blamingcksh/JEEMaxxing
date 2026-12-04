@@ -298,6 +298,13 @@ let _lastLiveWallMs = null;
 let _lastVitalsPfpSrc = null;
 let _lastVitalsRingPct = null;
 let _lastVitalsRingColor = null;
+let _paceProfileCache = { key: null, builtAt: 0, data: null };
+let _lastMortHudKey = null;
+let _baseDocumentTitle = null;
+
+function _invalidatePaceProfileCache() {
+    _paceProfileCache = { key: null, builtAt: 0, data: null };
+}
 const _hbTabId = (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID()
     : 'hb-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -632,6 +639,7 @@ function _adoptRemoteState(remoteRaw) {
     const merged = _mergeHeartbeatRecords(_hb, remoteRaw, now);
     _hb = merged;
     _calibrateLeashIfReady(_safeTodayKey(now));
+    _invalidatePaceProfileCache();
     if (!_hb.flatlined && _hb.reservoirHours > 0 && _flatlineActive && !_flatlineWipeDone) {
         _flatlineActive = false;
         const fl = typeof document !== 'undefined' ? document.getElementById('heartbeat-flatline-overlay') : null;
@@ -808,6 +816,7 @@ function _ensureTodayBucket(nowMs) {
         }
     }
     _hb.daily = _freshDaily(targetKey);
+    _invalidatePaceProfileCache();
     if (_initialized) _saveState({ silentBroadcast: true });
 }
 
@@ -1428,6 +1437,7 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     _hb.daily.units[subj] = round2(prevRaw + weight);
     _hb.daily.effectiveUnits[subj] = round2((_hb.daily.effectiveUnits[subj] || 0) + effectiveWeight);
     const hoursAdded = _applyDailyRechargeDelta();
+    _invalidatePaceProfileCache();
     _pulseBoost = 1.0;
     _pendingShockwave = true;
     try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
@@ -1461,6 +1471,7 @@ export function recordPactBlock(mins, subj) {
 
     _hb.daily.pactMins = round2((_hb.daily.pactMins || 0) + cleanMins);
     const hoursAdded = _applyDailyRechargeDelta();
+    _invalidatePaceProfileCache();
     _pulseBoost = 1.0;
     _pendingShockwave = true;
     try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
@@ -1504,18 +1515,26 @@ export function interpolateSpectrum(reservoirHours) {
     };
 }
 
-export function getVitals(nowMs) {
-    const explicitNow = nowMs !== undefined && Number.isFinite(nowMs);
-    const effNow = explicitNow ? nowMs : Date.now();
-    _ensureTodayBucket(effNow);
+function _computeVitalsSnapshot(effNow, opts = {}) {
+    const explicitNow = Boolean(opts.explicitNow);
+    const readOnly = Boolean(opts.readOnly);
+    const targetKey = _safeTodayKey(effNow);
+    let daily = _hb.daily;
+    if (!readOnly) {
+        _ensureTodayBucket(effNow);
+        daily = _hb.daily;
+    } else if (!daily || daily.date !== targetKey) {
+        daily = _freshDaily(targetKey);
+    }
+
     const reservoirHours = clamp(_hb.reservoirHours, 0, LEGACY_MAX_RESERVOIR_HOURS);
     const reservoirRatio = clamp(reservoirHours / MAX_RESERVOIR_HOURS, 0, 1);
 
-    const uP = _hb.daily.units.physics || 0;
-    const uC = _hb.daily.units.chemistry || 0;
-    const uM = _hb.daily.units.maths || 0;
+    const uP = (daily.units && daily.units.physics) || 0;
+    const uC = (daily.units && daily.units.chemistry) || 0;
+    const uM = (daily.units && daily.units.maths) || 0;
     const totalUnits = uP + uC + uM;
-    const pactMins = _hb.daily.pactMins || 0;
+    const pactMins = daily.pactMins || 0;
 
     const fP = _getSubjectFloor('physics');
     const fC = _getSubjectFloor('chemistry');
@@ -1571,7 +1590,7 @@ export function getVitals(nowMs) {
 
     const cappedPactMins = Math.min(DAILY_PACT_CAP_MINS, pactMins);
     const rawPactHours = cappedPactMins * HOURS_PER_PACT_MIN;
-    const creditedPactHours = _hb.daily.creditedPactHours || 0;
+    const creditedPactHours = daily.creditedPactHours || 0;
     const lockedPactHours = round2(Math.max(0, rawPactHours - creditedPactHours));
     const subjEntries = [
         { key: 'physics', label: 'Physics', u: uP, r: pP },
@@ -1620,7 +1639,9 @@ export function getVitals(nowMs) {
     const frozen = pactFrozen || sleepFrozen;
     const freezeReason = pactFrozen ? 'pact' : (sleepFrozen ? 'sleep' : null);
     const circadian = getCircadianContext(effNow, { fromExplicitNow: explicitNow });
-    const mornRaw = (_hb.daily && _hb.daily.morningRawUnits) || { physics: 0, chemistry: 0, maths: 0 };
+    const mornRaw = (daily && daily.morningRawUnits) || { physics: 0, chemistry: 0, maths: 0 };
+    const effUnitsObj = (daily && daily.effectiveUnits) || { physics: uP, chemistry: uC, maths: uM };
+    const creditedSubjObj = (daily && daily.creditedSubjHours) || { physics: 0, chemistry: 0, maths: 0 };
 
     return {
         reservoirHours,
@@ -1645,6 +1666,11 @@ export function getVitals(nowMs) {
         lockedPactHours,
         weakestSubject,
         units: { physics: round2(uP), chemistry: round2(uC), maths: round2(uM) },
+        effectiveUnits: {
+            physics: round2(effUnitsObj.physics || 0),
+            chemistry: round2(effUnitsObj.chemistry || 0),
+            maths: round2(effUnitsObj.maths || 0),
+        },
         morningRawUnits: {
             physics: round2(mornRaw.physics || 0),
             chemistry: round2(mornRaw.chemistry || 0),
@@ -1652,14 +1678,26 @@ export function getVitals(nowMs) {
         },
         totalUnits: round2(totalUnits),
         pactMins: round2(pactMins),
+        creditedPactHours: round2(creditedPactHours),
+        creditedSubjHours: {
+            physics: round2(creditedSubjObj.physics || 0),
+            chemistry: round2(creditedSubjObj.chemistry || 0),
+            maths: round2(creditedSubjObj.maths || 0),
+        },
         creditedHoursToday: round2(
-            (_hb.daily.creditedSubjHours.physics || 0) +
-            (_hb.daily.creditedSubjHours.chemistry || 0) +
-            (_hb.daily.creditedSubjHours.maths || 0) +
-            (_hb.daily.creditedPactHours || 0)
+            (creditedSubjObj.physics || 0) +
+            (creditedSubjObj.chemistry || 0) +
+            (creditedSubjObj.maths || 0) +
+            (creditedPactHours || 0)
         ),
         leash,
     };
+}
+
+export function getVitals(nowMs) {
+    const explicitNow = nowMs !== undefined && Number.isFinite(nowMs);
+    const effNow = explicitNow ? nowMs : Date.now();
+    return _computeVitalsSnapshot(effNow, { explicitNow, readOnly: false });
 }
 
 export function getLeashStatus() {
@@ -1714,6 +1752,906 @@ export function getDiagnosticPrescription(v = getVitals()) {
     }
 
     return { gaps, verdict, critical };
+}
+
+// ── Mortality Forecast & Circadian Window Disclaimer Engine ─────────────────
+const SHORT_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const SHORT_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+function _escapeHtml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function _formatClockHHMM(ms) {
+    if (!Number.isFinite(ms)) return '--:--';
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function _formatDeathStamp(ms, nowMs) {
+    if (ms == null || !Number.isFinite(ms)) return 'STABLE';
+    const d = new Date(ms);
+    const n = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+    const hhmm = _formatClockHHMM(ms);
+    const dayDiff = Math.round(
+        (new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).getTime() -
+         new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12).getTime()) / 86400000
+    );
+    if (dayDiff <= 0) return `TODAY ${hhmm}`;
+    if (dayDiff === 1) return `TOMORROW ${hhmm}`;
+    if (dayDiff <= 6) return `${SHORT_DAYS[d.getDay()]} ${hhmm}`;
+    return `${String(d.getDate()).padStart(2, '0')} ${SHORT_MONTHS[d.getMonth()]} ${hhmm}`;
+}
+
+function _formatCountdownShort(ms) {
+    const totalMins = Math.max(0, Math.floor((Number(ms) || 0) / 60000));
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+/**
+ * Exact analytical inverse of computeDrainableMs(fromMs, toMs):
+ * advances fromMs by `wakingHours` of waking time, skipping every [00:00, 08:00) sleep freeze.
+ */
+export function advanceWakingMs(fromMs, wakingHours) {
+    if (!Number.isFinite(fromMs)) return Date.now();
+    if (!Number.isFinite(wakingHours) || wakingHours <= 0) return Math.round(fromMs);
+    let remMs = Math.min(wakingHours, 365 * 16) * 3600000;
+    let cursor = fromMs;
+    for (let i = 0; i <= 400; i++) {
+        const dt = new Date(cursor);
+        const y = dt.getFullYear();
+        const m = dt.getMonth();
+        const d = dt.getDate();
+        const sleepEnd = new Date(y, m, d, SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime();
+        const nextMidnight = new Date(y, m, d + 1, 0, 0, 0, 0).getTime();
+        if (cursor < sleepEnd) cursor = sleepEnd;
+        const avail = Math.max(0, nextMidnight - cursor);
+        if (remMs <= avail) {
+            return Math.round(cursor + remMs);
+        }
+        remMs -= avail;
+        cursor = nextMidnight;
+    }
+    return Math.round(cursor);
+}
+
+function _getCircadianWindowSchedule(nowMs) {
+    const dt = Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+    const y = dt.getFullYear();
+    const m = dt.getMonth();
+    const d = dt.getDate();
+    const h = dt.getHours();
+    const mins = h * 60 + dt.getMinutes();
+
+    if (h === 4) {
+        return {
+            band: 'pre-morning',
+            window: 'night',
+            multiplier: LATE_NIGHT_MULTIPLIER,
+            label: '04:00–05:00',
+            isPreMorningWait: true,
+            windowStartMs: new Date(y, m, d, 4, 0, 0, 0).getTime(),
+            windowEndMs: new Date(y, m, d, 5, 0, 0, 0).getTime(),
+            eodMs: new Date(y, m, d + 1, 0, 0, 0, 0).getTime(),
+            afterFreshMult: MORNING_MULTIPLIER,
+            nextWindowLabel: '×1.20 MORNING',
+            quotaMode: 'wait-morning',
+            afterClockRangeLabel: '05:00–24:00',
+            afterStartHour: 5,
+            currentHourFloat: h + dt.getMinutes() / 60,
+        };
+    }
+    if (h >= MORNING_BONUS_START_HOUR && h < MORNING_BONUS_END_HOUR) {
+        return {
+            band: 'morning',
+            window: 'morning',
+            multiplier: MORNING_MULTIPLIER,
+            label: '05:00–14:00',
+            isPreMorningWait: false,
+            windowStartMs: new Date(y, m, d, 5, 0, 0, 0).getTime(),
+            windowEndMs: new Date(y, m, d, 14, 0, 0, 0).getTime(),
+            eodMs: new Date(y, m, d + 1, 0, 0, 0, 0).getTime(),
+            afterFreshMult: 1.00,
+            nextWindowLabel: '×1.00 NEUTRAL',
+            quotaMode: 'morning-cap',
+            afterClockRangeLabel: '14:00–24:00',
+            afterStartHour: 14,
+            currentHourFloat: h + dt.getMinutes() / 60,
+        };
+    }
+    if (h >= MORNING_BONUS_END_HOUR && h < EVENING_DRAG_START_HOUR) {
+        return {
+            band: 'neutral',
+            window: 'neutral',
+            multiplier: 1.00,
+            label: '14:00–17:00',
+            isPreMorningWait: false,
+            windowStartMs: new Date(y, m, d, 14, 0, 0, 0).getTime(),
+            windowEndMs: new Date(y, m, d, 17, 0, 0, 0).getTime(),
+            eodMs: new Date(y, m, d + 1, 0, 0, 0, 0).getTime(),
+            afterFreshMult: EVENING_MULTIPLIER,
+            nextWindowLabel: '×0.70 EVENING',
+            quotaMode: 'floor',
+            afterClockRangeLabel: '17:00–24:00',
+            afterStartHour: 17,
+            currentHourFloat: h + dt.getMinutes() / 60,
+        };
+    }
+    if (h >= EVENING_DRAG_START_HOUR) {
+        const endMs = new Date(y, m, d + 1, 0, 0, 0, 0).getTime();
+        return {
+            band: 'evening',
+            window: 'evening',
+            multiplier: EVENING_MULTIPLIER,
+            label: '17:00–00:00',
+            isPreMorningWait: false,
+            windowStartMs: new Date(y, m, d, 17, 0, 0, 0).getTime(),
+            windowEndMs: endMs,
+            eodMs: endMs,
+            afterFreshMult: LATE_NIGHT_MULTIPLIER,
+            nextWindowLabel: '00:00 SLEEP',
+            quotaMode: 'floor',
+            afterClockRangeLabel: '17:00–24:00',
+            afterStartHour: 24,
+            currentHourFloat: h + dt.getMinutes() / 60,
+        };
+    }
+    if (h === 0 && mins < LATE_NIGHT_START_MIN) {
+        return {
+            band: 'evening-late',
+            window: 'evening',
+            multiplier: EVENING_MULTIPLIER,
+            label: '00:00–00:30',
+            isPreMorningWait: false,
+            windowStartMs: new Date(y, m, d, 0, 0, 0, 0).getTime(),
+            windowEndMs: new Date(y, m, d, 0, 30, 0, 0).getTime(),
+            eodMs: new Date(y, m, d, 4, 0, 0, 0).getTime(),
+            afterFreshMult: LATE_NIGHT_MULTIPLIER,
+            nextWindowLabel: '×0.50 NIGHT',
+            quotaMode: 'floor',
+            afterClockRangeLabel: '00:30–04:00',
+            afterStartHour: 24,
+            currentHourFloat: 24,
+        };
+    }
+    const rolloverEndMs = new Date(y, m, d, 4, 0, 0, 0).getTime();
+    return {
+        band: 'night-rollover',
+        window: 'night',
+        multiplier: LATE_NIGHT_MULTIPLIER,
+        label: '00:30–04:00',
+        isPreMorningWait: false,
+        windowStartMs: new Date(y, m, d, 0, 30, 0, 0).getTime(),
+        windowEndMs: rolloverEndMs,
+        eodMs: rolloverEndMs,
+        afterFreshMult: LATE_NIGHT_MULTIPLIER,
+        nextWindowLabel: '04:00 RESET',
+        quotaMode: 'floor',
+        afterClockRangeLabel: '00:30–04:00',
+        afterStartHour: 24,
+        currentHourFloat: 24,
+    };
+}
+
+function _hourCircadianMultiplier(h) {
+    if (h >= MORNING_BONUS_START_HOUR && h < MORNING_BONUS_END_HOUR) return MORNING_MULTIPLIER;
+    if (h >= MORNING_BONUS_END_HOUR && h < EVENING_DRAG_START_HOUR) return 1.00;
+    if (h >= EVENING_DRAG_START_HOUR || h === 0) return EVENING_MULTIPLIER;
+    return LATE_NIGHT_MULTIPLIER;
+}
+
+function _emptyHourlyBins() {
+    const out = [];
+    for (let h = 0; h < 24; h++) out.push({ physics: 0, chemistry: 0, maths: 0 });
+    return out;
+}
+
+function _getHistoricalPaceProfile(effNow, opts = {}) {
+    const todayKey = _safeTodayKey(effNow);
+    const hasCustomInputs = Boolean(opts && (opts.questionBank !== undefined || opts.leashHistory !== undefined));
+    if (!hasCustomInputs && _paceProfileCache.key === todayKey && (Date.now() - _paceProfileCache.builtAt) < 60000 && _paceProfileCache.data) {
+        return _paceProfileCache.data;
+    }
+
+    const rawLeash = (opts && Array.isArray(opts.leashHistory))
+        ? _mergeDayArrays(opts.leashHistory, [], 28)
+        : _mergeDayArrays(_hb.leash && _hb.leash.history, _hb.leash && _hb.leash.pendingDays, 28);
+    const leashByDate = new Map();
+    for (const rec of rawLeash) {
+        if (rec && rec.date < todayKey && _daysBetweenKeys(rec.date, todayKey) <= 14) {
+            leashByDate.set(rec.date, rec);
+        }
+    }
+
+    const bank = (opts && Array.isArray(opts.questionBank))
+        ? opts.questionBank
+        : (AppState && Array.isArray(AppState.questionBank) ? AppState.questionBank : []);
+
+    const vaultDueUnits = { physics: 0, chemistry: 0, maths: 0 };
+    const byDay = new Map();
+    const aggHourly = _emptyHourlyBins();
+
+    const ensureDay = (dk) => {
+        let entry = byDay.get(dk);
+        if (!entry) {
+            entry = {
+                hourly: _emptyHourlyBins(),
+                loggedSubj: { physics: 0, chemistry: 0, maths: 0 },
+                hasEvents: false,
+            };
+            byDay.set(dk, entry);
+        }
+        return entry;
+    };
+
+    for (let i = 0; i < bank.length; i++) {
+        const q = bank[i];
+        if (!q || typeof q !== 'object') continue;
+        const s = normSubjKeyStrict(q.subject);
+        if (!s) continue;
+
+        const w = getQuestionUnitWeight(q);
+
+        // Count due prior-day Vault items that get x1.00 evening exemption
+        let isReadyVault = Boolean(q._hbVaultLocked30);
+        if (!isReadyVault && q.status && q.status !== 'unsolved' && q.status !== 'unexecuted') {
+            try {
+                isReadyVault = Boolean(q.nextReviewAt && getDueStatus(q).status === 'ready');
+            } catch (_) {
+                isReadyVault = false;
+            }
+        }
+        if (isReadyVault) {
+            const createdMs = q.createdAt ? Date.parse(q.createdAt) : NaN;
+            const createdBeforeToday = !Number.isFinite(createdMs) || _safeTodayKey(createdMs) < todayKey;
+            if (createdBeforeToday) {
+                vaultDueUnits[s] = round2(vaultDueUnits[s] + w * (q._hbVaultLocked30 ? 0.30 : 0.50));
+            }
+        }
+
+        // Scan timestamped solve events over the last 14 completed days
+        const logs = Array.isArray(q.historyLogs) ? q.historyLogs : [];
+        let matchedLog = false;
+        for (let j = 0; j < logs.length; j++) {
+            const log = logs[j];
+            if (!log || log.result !== 'correct' || !log.timestamp) continue;
+            const tMs = typeof log.timestamp === 'number' ? log.timestamp : Date.parse(log.timestamp);
+            if (!Number.isFinite(tMs)) continue;
+            const dk = _safeTodayKey(tMs);
+            if (dk >= todayKey) continue;
+            const ageDays = _daysBetweenKeys(dk, todayKey);
+            if (ageDays < 1 || ageDays > 14) continue;
+            const dt = new Date(tMs);
+            const hr = dt.getHours();
+            const entry = ensureDay(dk);
+            entry.hourly[hr][s] += w;
+            entry.loggedSubj[s] += w;
+            entry.hasEvents = true;
+            aggHourly[hr][s] += w;
+            matchedLog = true;
+        }
+        if (!matchedLog && q.lastSolvedAt) {
+            const tMs = typeof q.lastSolvedAt === 'number' ? q.lastSolvedAt : Date.parse(q.lastSolvedAt);
+            if (Number.isFinite(tMs)) {
+                const dk = _safeTodayKey(tMs);
+                const ageDays = _daysBetweenKeys(dk, todayKey);
+                if (dk < todayKey && ageDays >= 1 && ageDays <= 14) {
+                    const hr = new Date(tMs).getHours();
+                    const entry = ensureDay(dk);
+                    entry.hourly[hr][s] += w;
+                    entry.loggedSubj[s] += w;
+                    entry.hasEvents = true;
+                    aggHourly[hr][s] += w;
+                }
+            }
+        }
+    }
+
+    const dayKeySet = new Set(leashByDate.keys());
+    if (dayKeySet.size === 0) {
+        for (const dk of byDay.keys()) dayKeySet.add(dk);
+    }
+    const recordDays = Array.from(dayKeySet).sort().slice(-7);
+    const numRecordDays = recordDays.length;
+
+    const aggTotalBySubj = { physics: 0, chemistry: 0, maths: 0 };
+    for (let h = 0; h < 24; h++) {
+        for (const s of SUBJECTS) aggTotalBySubj[s] += aggHourly[h][s];
+    }
+
+    const _wakingShare = (startHour, endHour) => {
+        const lo = Math.max(SLEEP_FREEZE_END_HOUR, startHour);
+        const hi = Math.min(24, endHour);
+        return hi > lo ? (hi - lo) / 16 : 0;
+    };
+
+    const _intervalClockHours = (startHour, endHour) => {
+        const a = Math.floor(clamp(startHour, 0, 24));
+        const b = Math.ceil(clamp(endHour, 0, 24));
+        if (b <= a) return [];
+        const list = [];
+        for (let h = a; h < b; h++) {
+            const lo = Math.max(h, startHour);
+            const hi = Math.min(h + 1, endHour);
+            const frac = clamp(hi - lo, 0, 1);
+            if (frac > 0) list.push({ h, frac });
+        }
+        return list;
+    };
+
+    const avgForHourInterval = (startHour, endHour) => {
+        const units = { physics: 0, chemistry: 0, maths: 0 };
+        const effUnits = { physics: 0, chemistry: 0, maths: 0 };
+        let pactMins = 0;
+        if (numRecordDays === 0 || startHour >= endHour) {
+            return { units, effUnits, pactMins };
+        }
+        const slices = _intervalClockHours(startHour, endHour);
+        const wakingFallback = _wakingShare(startHour, endHour);
+
+        for (const dk of recordDays) {
+            const lRec = leashByDate.get(dk);
+            const dRec = byDay.get(dk);
+            const floorMap = (lRec && lRec.floors) || {
+                physics: _getSubjectFloor('physics'),
+                chemistry: _getSubjectFloor('chemistry'),
+                maths: _getSubjectFloor('maths'),
+            };
+            let dayTotalUnits = 0;
+            let dayIntervalUnits = 0;
+
+            for (const s of SUBJECTS) {
+                const lUnits = lRec && lRec.units ? (lRec.units[s] || 0) : 0;
+                const loggedTot = dRec ? (dRec.loggedSubj[s] || 0) : 0;
+                const morningCap = floorMap[s] * MORNING_BONUS_FLOOR_RATIO;
+                let morningUsedBefore = 0;
+                if (dRec && dRec.hasEvents && loggedTot > 0) {
+                    const cal = lRec ? clamp(lUnits / loggedTot, 0.5, 1.5) : 1.0;
+                    for (let hr = MORNING_BONUS_START_HOUR; hr < Math.min(MORNING_BONUS_END_HOUR, Math.floor(startHour)); hr++) {
+                        morningUsedBefore += (dRec.hourly[hr][s] || 0) * cal;
+                    }
+                    let uSum = 0;
+                    let eSum = 0;
+                    for (const sl of slices) {
+                        const rawH = (dRec.hourly[sl.h][s] || 0) * sl.frac * cal;
+                        uSum += rawH;
+                        if (sl.h >= MORNING_BONUS_START_HOUR && sl.h < MORNING_BONUS_END_HOUR) {
+                            const bonusRoom = Math.max(0, morningCap - morningUsedBefore);
+                            const bonusPart = Math.min(rawH, bonusRoom);
+                            const normalPart = Math.max(0, rawH - bonusPart);
+                            morningUsedBefore += rawH;
+                            eSum += bonusPart * MORNING_MULTIPLIER + normalPart;
+                        } else {
+                            eSum += rawH * _hourCircadianMultiplier(sl.h);
+                        }
+                    }
+                    units[s] += uSum;
+                    effUnits[s] += eSum;
+                    dayTotalUnits += Math.max(lUnits, loggedTot);
+                    dayIntervalUnits += uSum;
+                } else if (lUnits > 0) {
+                    let share = 0;
+                    if (aggTotalBySubj[s] > 0) {
+                        let aggSlice = 0;
+                        for (const sl of slices) aggSlice += (aggHourly[sl.h][s] || 0) * sl.frac;
+                        share = aggSlice / aggTotalBySubj[s];
+                    } else {
+                        share = wakingFallback;
+                    }
+                    const uSum = lUnits * share;
+                    let eSum = 0;
+                    if (slices.length > 0 && share > 0) {
+                        if (aggTotalBySubj[s] > 0) {
+                            for (const sl of slices) {
+                                const partShare = ((aggHourly[sl.h][s] || 0) * sl.frac) / aggTotalBySubj[s];
+                                const uPart = lUnits * partShare;
+                                eSum += uPart * _hourCircadianMultiplier(sl.h);
+                            }
+                        } else {
+                            let wSum = 0;
+                            let wCount = 0;
+                            for (const sl of slices) {
+                                if (sl.h >= SLEEP_FREEZE_END_HOUR) {
+                                    wSum += sl.frac * _hourCircadianMultiplier(sl.h);
+                                    wCount += sl.frac;
+                                }
+                            }
+                            eSum = uSum * (wCount > 0 ? wSum / wCount : 1.0);
+                        }
+                    }
+                    units[s] += uSum;
+                    effUnits[s] += eSum;
+                    dayTotalUnits += lUnits;
+                    dayIntervalUnits += uSum;
+                }
+            }
+
+            if (lRec && lRec.pactMins > 0) {
+                const pShare = dayTotalUnits > 0 ? clamp(dayIntervalUnits / dayTotalUnits, 0, 1) : wakingFallback;
+                pactMins += lRec.pactMins * pShare;
+            }
+        }
+
+        for (const s of SUBJECTS) {
+            units[s] = round2(units[s] / numRecordDays);
+            effUnits[s] = round2(effUnits[s] / numRecordDays);
+        }
+        pactMins = round2(pactMins / numRecordDays);
+        return { units, effUnits, pactMins };
+    };
+
+    let trailingNetDailyHours = 0;
+    if (numRecordDays > 0) {
+        let netSum = 0;
+        for (const dk of recordDays) {
+            const lRec = leashByDate.get(dk);
+            const dRec = byDay.get(dk);
+            const floorMap = (lRec && lRec.floors) || {
+                physics: _getSubjectFloor('physics'),
+                chemistry: _getSubjectFloor('chemistry'),
+                maths: _getSubjectFloor('maths'),
+            };
+            let subjH = 0;
+            let minP = 1;
+            for (const s of SUBJECTS) {
+                const rawU = lRec && lRec.units ? (lRec.units[s] || 0) : (dRec ? dRec.loggedSubj[s] : 0);
+                minP = Math.min(minP, clamp(rawU / floorMap[s], 0, 1));
+                let dayEff = 0;
+                if (dRec && dRec.hasEvents && dRec.loggedSubj[s] > 0) {
+                    const cal = lRec ? clamp(rawU / dRec.loggedSubj[s], 0.5, 1.5) : 1.0;
+                    const morningCap = floorMap[s] * MORNING_BONUS_FLOOR_RATIO;
+                    let mUsed = 0;
+                    for (let h = 0; h < 24; h++) {
+                        const uH = (dRec.hourly[h][s] || 0) * cal;
+                        if (h >= MORNING_BONUS_START_HOUR && h < MORNING_BONUS_END_HOUR) {
+                            const b = Math.min(uH, Math.max(0, morningCap - mUsed));
+                            dayEff += b * MORNING_MULTIPLIER + Math.max(0, uH - b);
+                            mUsed += uH;
+                        } else {
+                            dayEff += uH * _hourCircadianMultiplier(h);
+                        }
+                    }
+                } else {
+                    dayEff = rawU;
+                }
+                const sH = Math.min(SUBJECT_TARGET_HOURS * OVERFLOW_CAP_RATIO, dayEff * (SUBJECT_TARGET_HOURS / floorMap[s]));
+                subjH += sH;
+            }
+            const pMins = lRec ? (lRec.pactMins || 0) : 0;
+            const pactCredit = Math.min(DAILY_PACT_CAP_MINS, pMins) * HOURS_PER_PACT_MIN * (0.25 + 0.75 * minP);
+            const pactFreeze = Math.min(16, pMins / 60);
+            netSum += (subjH + pactCredit) - (16.0 - pactFreeze);
+        }
+        trailingNetDailyHours = round2(netSum / numRecordDays);
+    }
+
+    const result = {
+        todayKey,
+        numRecordDays,
+        vaultDueUnits,
+        trailingNetDailyHours,
+        avgForHourInterval,
+    };
+    if (!hasCustomInputs) {
+        _paceProfileCache = { key: todayKey, builtAt: Date.now(), data: result };
+    }
+    return result;
+}
+
+function _simulateAddedWork(baseState, addRawUnits, addEffUnits, addPactMins, drainHours, startingReservoir) {
+    const maxSubjH = SUBJECT_TARGET_HOURS * OVERFLOW_CAP_RATIO;
+    let deltaSubjH = 0;
+    let nextMinP = 1;
+    for (const s of SUBJECTS) {
+        const floor = baseState.floors[s];
+        const nextEff = (baseState.effUnits[s] || 0) + Math.max(0, addEffUnits[s] || 0);
+        const nextSubjH = Math.min(maxSubjH, nextEff * (SUBJECT_TARGET_HOURS / floor));
+        deltaSubjH += Math.max(0, nextSubjH - (baseState.creditedSubj[s] || 0));
+        const nextU = (baseState.units[s] || 0) + Math.max(0, addRawUnits[s] || 0);
+        nextMinP = Math.min(nextMinP, clamp(nextU / floor, 0, 1));
+    }
+    const nextPactMins = Math.min(DAILY_PACT_CAP_MINS, (baseState.pactMins || 0) + Math.max(0, addPactMins || 0));
+    const nextPactH = nextPactMins * HOURS_PER_PACT_MIN * (0.25 + 0.75 * nextMinP);
+    const deltaPactH = Math.max(0, nextPactH - (baseState.creditedPact || 0));
+    const pactFreezeH = Math.min(Math.max(0, drainHours), Math.max(0, addPactMins || 0) / 60);
+    const netDrain = Math.max(0, drainHours - pactFreezeH);
+    const rawResult = startingReservoir + deltaSubjH + deltaPactH - netDrain;
+    return {
+        rawEod: round2(rawResult),
+        clampedEod: round2(clamp(rawResult, 0, Math.max(MAX_RESERVOIR_HOURS, startingReservoir))),
+        gain: round2(deltaSubjH + deltaPactH),
+        netDrain: round2(netDrain),
+    };
+}
+
+/**
+ * Compute read-only mortality & circadian multiplier window forecast.
+ * Strictly pure/non-mutating: never mutates _hb.daily or persists storage.
+ */
+export function getMortalityForecast(nowMs, opts = {}) {
+    const explicitNow = nowMs !== undefined && Number.isFinite(nowMs);
+    const effNow = explicitNow ? nowMs : Date.now();
+    const v = (opts && opts.vitals) ? opts.vitals : _computeVitalsSnapshot(effNow, { explicitNow, readOnly: true });
+    const sched = _getCircadianWindowSchedule(effNow);
+    const hist = _getHistoricalPaceProfile(effNow, opts);
+
+    const reservoirHours = v.reservoirHours;
+    const floors = v.leash.floors;
+    const caps = v.leash.caps;
+    const units = v.units;
+    const effUnits = v.effectiveUnits || units;
+    const mornRaw = v.morningRawUnits || { physics: 0, chemistry: 0, maths: 0 };
+    const creditedSubj = v.creditedSubjHours || { physics: 0, chemistry: 0, maths: 0 };
+    const pactMins = v.pactMins || 0;
+    const creditedPact = v.creditedPactHours || 0;
+
+    const baseState = { floors, units, effUnits, creditedSubj, pactMins, creditedPact };
+
+    // 1. Current window remaining quota per subject
+    const windowTarget = { physics: 0, chemistry: 0, maths: 0 };
+    const windowRemUnits = { physics: 0, chemistry: 0, maths: 0 };
+    for (const s of SUBJECTS) {
+        if (sched.quotaMode === 'morning-cap') {
+            windowTarget[s] = round2(floors[s] * MORNING_BONUS_FLOOR_RATIO);
+            windowRemUnits[s] = Math.max(0, round2(windowTarget[s] - (mornRaw[s] || 0)));
+        } else if (sched.quotaMode === 'floor') {
+            windowTarget[s] = round2(floors[s]);
+            windowRemUnits[s] = Math.max(0, round2(floors[s] - (units[s] || 0)));
+        } else {
+            windowTarget[s] = round2(floors[s] * MORNING_BONUS_FLOOR_RATIO);
+            windowRemUnits[s] = 0;
+        }
+    }
+    const windowQuotaRemainingTotal = round2(windowRemUnits.physics + windowRemUnits.chemistry + windowRemUnits.maths);
+    const windowSecured = !sched.isPreMorningWait && windowQuotaRemainingTotal <= 0.05;
+
+    // 2. Waking drain segments
+    const wakingToWindowEnd = computeDrainableMs(effNow, sched.windowEndMs) / 3600000;
+    const wakingAfterEnd = computeDrainableMs(sched.windowEndMs, sched.eodMs) / 3600000;
+    const wakingRemainingToday = computeDrainableMs(effNow, sched.eodMs) / 3600000;
+    const rAtWindowEndRaw = round2(reservoirHours - wakingToWindowEnd);
+    const flatlinesBeforeWindowEnd = !sched.isPreMorningWait && !windowSecured && wakingToWindowEnd > 0 && rAtWindowEndRaw <= 0;
+
+    // Waking elapsed today (from 08:00 of the current logical day)
+    const dtNow = new Date(effNow);
+    const wakingElapsedToday = dtNow.getHours() < 4
+        ? 16.0
+        : computeDrainableMs(new Date(dtNow.getFullYear(), dtNow.getMonth(), dtNow.getDate(), SLEEP_FREEZE_END_HOUR, 0, 0, 0).getTime(), effNow) / 3600000;
+
+    // 3. Hard mathematical ceilings if you miss windowEndMs (0 solves before windowEndMs)
+    const remRawCap = { physics: 0, chemistry: 0, maths: 0 };
+    const maxAfterRaw = { physics: 0, chemistry: 0, maths: 0 };
+    const maxAfterEff = { physics: 0, chemistry: 0, maths: 0 };
+    const maxInWindowEff = { physics: 0, chemistry: 0, maths: 0 };
+    const maxSubjH = SUBJECT_TARGET_HOURS * OVERFLOW_CAP_RATIO;
+    let permanentCapLostHours = 0;
+    const noPostWindowToday = sched.afterStartHour >= 24;
+
+    for (const s of SUBJECTS) {
+        remRawCap[s] = Math.max(0, round2(caps[s] - (units[s] || 0)));
+        if (!noPostWindowToday) {
+            maxAfterRaw[s] = remRawCap[s];
+            const vaultBonus = (sched.afterFreshMult === EVENING_MULTIPLIER)
+                ? Math.min(remRawCap[s], hist.vaultDueUnits[s] || 0)
+                : 0;
+            maxAfterEff[s] = round2(remRawCap[s] * sched.afterFreshMult + vaultBonus * (1.0 - sched.afterFreshMult));
+        }
+        if (sched.quotaMode === 'morning-cap') {
+            const mornRoom = Math.max(0, round2(floors[s] * MORNING_BONUS_FLOOR_RATIO - (mornRaw[s] || 0)));
+            const bonusPart = Math.min(remRawCap[s], mornRoom);
+            const normalPart = Math.max(0, remRawCap[s] - bonusPart);
+            maxInWindowEff[s] = round2(bonusPart * MORNING_MULTIPLIER + normalPart * 1.00);
+        } else if (sched.window === 'neutral') {
+            maxInWindowEff[s] = round2(remRawCap[s] * 1.00);
+        } else {
+            const vaultBonus = (sched.multiplier === EVENING_MULTIPLIER)
+                ? Math.min(remRawCap[s], hist.vaultDueUnits[s] || 0)
+                : 0;
+            maxInWindowEff[s] = round2(remRawCap[s] * sched.multiplier + vaultBonus * (1.0 - sched.multiplier));
+        }
+        const hpu = SUBJECT_TARGET_HOURS / floors[s];
+        const maxHNow = Math.min(maxSubjH, (effUnits[s] + maxInWindowEff[s]) * hpu);
+        const maxHAfter = Math.min(maxSubjH, (effUnits[s] + maxAfterEff[s]) * hpu);
+        permanentCapLostHours += Math.max(0, maxHNow - maxHAfter);
+    }
+    permanentCapLostHours = round2(permanentCapLostHours);
+
+    const remClockMinsAfter = Math.max(0, (sched.eodMs - sched.windowEndMs) / 60000);
+    const maxAddPactAfter = noPostWindowToday ? 0 : Math.max(0, Math.min(DAILY_PACT_CAP_MINS - pactMins, remClockMinsAfter));
+
+    const maxEodQuestionsOnly = _simulateAddedWork(baseState, maxAfterRaw, maxAfterEff, 0, wakingAfterEnd, rAtWindowEndRaw);
+    const maxEodAbsolute = _simulateAddedWork(baseState, maxAfterRaw, maxAfterEff, maxAddPactAfter, wakingAfterEnd, rAtWindowEndRaw);
+
+    const noQuestionsCanSave = !sched.isPreMorningWait && !windowSecured && (
+        flatlinesBeforeWindowEnd ||
+        (wakingAfterEnd > 0 && maxEodAbsolute.rawEod <= 0) ||
+        (noPostWindowToday && wakingToWindowEnd > 0 && rAtWindowEndRaw <= 0)
+    );
+    const questionsAloneDoomed = !sched.isPreMorningWait && !windowSecured && !noQuestionsCanSave && (
+        (wakingAfterEnd > 0 && maxEodQuestionsOnly.rawEod <= 0)
+    );
+
+    // 4. Pace-based EOD projections
+    let paceSource = 'baseline';
+    const postRaw = { physics: 0, chemistry: 0, maths: 0 };
+    const postEff = { physics: 0, chemistry: 0, maths: 0 };
+    let postPactMins = 0;
+
+    const remRaw = { physics: 0, chemistry: 0, maths: 0 };
+    const remEff = { physics: 0, chemistry: 0, maths: 0 };
+    let remPactMins = 0;
+
+    if (hist.numRecordDays >= 1) {
+        paceSource = 'records';
+        const postAvg = hist.avgForHourInterval(sched.afterStartHour, 24);
+        const remAvg = hist.avgForHourInterval(sched.currentHourFloat, 24);
+
+        let scale = 1.0;
+        if (wakingElapsedToday >= 3.0) {
+            const beforeNow = hist.avgForHourInterval(0, sched.currentHourFloat);
+            const histBeforeTotal = beforeNow.units.physics + beforeNow.units.chemistry + beforeNow.units.maths;
+            if (histBeforeTotal > 1.0) {
+                const ratio = clamp(v.totalUnits / histBeforeTotal, 0.35, 1.15);
+                scale = 0.70 + 0.30 * ratio;
+            }
+        }
+        for (const s of SUBJECTS) {
+            const pU = postAvg.units[s] * scale;
+            postRaw[s] = Math.min(remRawCap[s], round2(pU));
+            const pRatio = pU > 0 ? clamp(postRaw[s] / pU, 0, 1) : 0;
+            postEff[s] = round2(postAvg.effUnits[s] * scale * pRatio);
+
+            const rU = remAvg.units[s] * scale;
+            remRaw[s] = Math.min(remRawCap[s], round2(rU));
+            const rRatio = rU > 0 ? clamp(remRaw[s] / rU, 0, 1) : 0;
+            remEff[s] = round2(remAvg.effUnits[s] * scale * rRatio);
+        }
+        postPactMins = Math.min(maxAddPactAfter, round2(postAvg.pactMins * scale));
+        remPactMins = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), round2(remAvg.pactMins * scale));
+    } else if (wakingElapsedToday >= 1.0 && (v.totalUnits > 0 || pactMins > 0)) {
+        paceSource = 'today-pace';
+        const pactRatePerHr = pactMins / wakingElapsedToday;
+        postPactMins = noPostWindowToday ? 0 : Math.min(maxAddPactAfter, round2(pactRatePerHr * wakingAfterEnd));
+        remPactMins = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), round2(pactRatePerHr * wakingRemainingToday));
+
+        // Integrate remaining circadian hours smoothly for today-only pace
+        const curHr = sched.currentHourFloat;
+        const hrsMorningRem = Math.max(0, Math.min(MORNING_BONUS_END_HOUR, 24) - Math.max(MORNING_BONUS_START_HOUR, curHr));
+        const hrsNeutralRem = Math.max(0, Math.min(EVENING_DRAG_START_HOUR, 24) - Math.max(MORNING_BONUS_END_HOUR, curHr));
+        const hrsEveningRem = Math.max(0, 24 - Math.max(EVENING_DRAG_START_HOUR, curHr));
+
+        for (const s of SUBJECTS) {
+            const rate = (units[s] || 0) / wakingElapsedToday;
+            if (!noPostWindowToday) {
+                const pU = Math.min(remRawCap[s], round2(rate * wakingAfterEnd));
+                postRaw[s] = pU;
+                postEff[s] = round2(pU * sched.afterFreshMult);
+            }
+            const rU = Math.min(remRawCap[s], round2(rate * wakingRemainingToday));
+            remRaw[s] = rU;
+            if (wakingRemainingToday > 0 && rU > 0) {
+                const effM = Math.min(rate * hrsMorningRem, Math.max(0, floors[s] * MORNING_BONUS_FLOOR_RATIO - (mornRaw[s] || 0)));
+                const normM = Math.max(0, rate * hrsMorningRem - effM);
+                const rawSum = rate * (hrsMorningRem + hrsNeutralRem + hrsEveningRem);
+                const effSum = effM * MORNING_MULTIPLIER + normM + rate * hrsNeutralRem + rate * hrsEveningRem * EVENING_MULTIPLIER;
+                const avgMult = rawSum > 0 ? effSum / rawSum : sched.multiplier;
+                remEff[s] = round2(rU * avgMult);
+            }
+        }
+    }
+
+    const eodIfMissedPace = _simulateAddedWork(baseState, postRaw, postEff, postPactMins, wakingAfterEnd, rAtWindowEndRaw);
+    const eodAtCurrentPace = _simulateAddedWork(baseState, remRaw, remEff, remPactMins, wakingRemainingToday, reservoirHours);
+
+    let eodIfWindowCompleted;
+    if (windowSecured) {
+        eodIfWindowCompleted = eodAtCurrentPace;
+    } else {
+        const compRaw = { physics: 0, chemistry: 0, maths: 0 };
+        const compEff = { physics: 0, chemistry: 0, maths: 0 };
+        for (const s of SUBJECTS) {
+            const winU = Math.min(remRawCap[s], windowRemUnits[s]);
+            let winEff = 0;
+            let winVaultUsed = 0;
+            if (sched.quotaMode === 'morning-cap') {
+                winEff = winU * MORNING_MULTIPLIER;
+            } else if (sched.window === 'neutral') {
+                winEff = winU * 1.00;
+            } else {
+                winVaultUsed = Math.min(winU, hist.vaultDueUnits[s] || 0);
+                winEff = winU * sched.multiplier + winVaultUsed * (1.0 - sched.multiplier);
+            }
+            const postRoom = Math.max(0, remRawCap[s] - winU);
+            const pU = noPostWindowToday ? 0 : Math.min(postRoom, postRaw[s]);
+            const pRatio = postRaw[s] > 0 ? clamp(pU / postRaw[s], 0, 1) : 0;
+            const pEff = postEff[s] * pRatio;
+            compRaw[s] = round2(winU + pU);
+            compEff[s] = round2(winEff + pEff);
+        }
+        const compPact = Math.min(Math.max(0, DAILY_PACT_CAP_MINS - pactMins), Math.max(remPactMins, postPactMins));
+        eodIfWindowCompleted = _simulateAddedWork(baseState, compRaw, compEff, compPact, wakingRemainingToday, reservoirHours);
+    }
+
+    // 5. Net daily burn rate & EXPECTED DEATH timestamps
+    const rStartToday = reservoirHours + Math.max(0, wakingElapsedToday - pactMins / 60) - v.creditedHoursToday;
+    const todayProjectedNet = eodAtCurrentPace.rawEod - rStartToday;
+    let netDailyHours;
+    if (hist.numRecordDays >= 1) {
+        const todayWeight = 0.25 * clamp(wakingElapsedToday / 6.0, 0, 1);
+        netDailyHours = round2(hist.trailingNetDailyHours * (1 - todayWeight) + todayProjectedNet * todayWeight);
+    } else {
+        netDailyHours = round2(todayProjectedNet);
+    }
+
+    const idleDeathMs = advanceWakingMs(effNow, reservoirHours);
+    let paceDeathMs = null;
+    if (eodAtCurrentPace.rawEod <= 0 && wakingRemainingToday > 0) {
+        const rate = Math.max(0.05, (reservoirHours - eodAtCurrentPace.rawEod) / wakingRemainingToday);
+        paceDeathMs = advanceWakingMs(effNow, reservoirHours / rate);
+    } else if (netDailyHours < -0.05) {
+        const daysAfterEod = Math.max(0, eodAtCurrentPace.clampedEod) / Math.abs(netDailyHours);
+        paceDeathMs = advanceWakingMs(sched.eodMs, daysAfterEod * 16.0);
+    }
+    const isSustaining = paceDeathMs === null;
+
+    let missedWindowDeathMs = null;
+    if (flatlinesBeforeWindowEnd) {
+        missedWindowDeathMs = advanceWakingMs(effNow, reservoirHours);
+    } else if (eodIfMissedPace.rawEod <= 0 && wakingAfterEnd > 0) {
+        const rate = Math.max(0.05, (rAtWindowEndRaw - eodIfMissedPace.rawEod) / wakingAfterEnd);
+        missedWindowDeathMs = advanceWakingMs(sched.windowEndMs, rAtWindowEndRaw / rate);
+    } else if (netDailyHours < -0.05) {
+        const daysAfterEod = Math.max(0, eodIfMissedPace.clampedEod) / Math.abs(netDailyHours);
+        missedWindowDeathMs = advanceWakingMs(sched.eodMs, daysAfterEod * 16.0);
+    } else {
+        missedWindowDeathMs = advanceWakingMs(sched.eodMs, Math.max(0, eodIfMissedPace.clampedEod));
+    }
+
+    const paceWipesTonightIfMissed = !sched.isPreMorningWait && !windowSecured && !flatlinesBeforeWindowEnd && (
+        (eodIfMissedPace.rawEod <= 0 && (wakingAfterEnd > 0 || rAtWindowEndRaw <= 0))
+    );
+
+    // 6. Severity & psychological disclaimer copy
+    let rawSeverity = 'calm';
+    if (v.flatlined || noQuestionsCanSave || questionsAloneDoomed || paceWipesTonightIfMissed) {
+        rawSeverity = 'doomed';
+    } else if (reservoirHours < 4.5 || (!isSustaining && paceDeathMs !== null && (paceDeathMs - effNow) < 36 * 3600000)) {
+        rawSeverity = 'danger';
+    } else if (!windowSecured && !sched.isPreMorningWait && (permanentCapLostHours >= 0.4 || eodIfMissedPace.clampedEod < 6.0 || !isSustaining)) {
+        rawSeverity = 'warn';
+    }
+    const severity = v.pactFrozen ? 'frozen' : rawSeverity;
+
+    const deathStamp = isSustaining ? 'STABLE' : _formatDeathStamp(paceDeathMs, effNow);
+    const deathLabel = isSustaining
+        ? `STABLE (+${Math.max(0, netDailyHours).toFixed(1)}h/d)`
+        : deathStamp;
+    const idleStamp = _formatDeathStamp(idleDeathMs, effNow);
+    const missedStamp = _formatDeathStamp(missedWindowDeathMs, effNow);
+    const endHHMM = _formatClockHHMM(sched.windowEndMs);
+    const msUntilWindowEnd = Math.max(0, sched.windowEndMs - effNow);
+    const windowCountdown = _formatCountdownShort(msUntilWindowEnd);
+
+    const paceTag = paceSource === 'records'
+        ? `${hist.numRecordDays}D REC`
+        : (paceSource === 'today-pace' ? 'LIVE PACE' : 'IDLE PACE');
+    const paceBasisText = paceSource === 'records'
+        ? `Based on ${hist.numRecordDays} prior day${hist.numRecordDays > 1 ? 's' : ''}' ${sched.afterClockRangeLabel} records + today's pace`
+        : (paceSource === 'today-pace'
+            ? 'No prior completed days — extrapolating today\'s hourly pace'
+            : 'No prior completed days — 0u/hr baseline (start solving to bend trajectory)');
+
+    const remParts = [];
+    if (windowRemUnits.physics > 0) remParts.push(`${Math.ceil(windowRemUnits.physics)}u P`);
+    if (windowRemUnits.chemistry > 0) remParts.push(`${Math.ceil(windowRemUnits.chemistry)}u C`);
+    if (windowRemUnits.maths > 0) remParts.push(`${Math.ceil(windowRemUnits.maths)}u M`);
+
+    let windowLine = '';
+    if (sched.isPreMorningWait) {
+        windowLine = `×0.50 NIGHT · ×1.20 IN ${windowCountdown}`;
+    } else if (windowSecured) {
+        windowLine = `×${sched.multiplier.toFixed(2)} SECURED ✓ · ${windowCountdown} TO ${sched.nextWindowLabel}`;
+    } else {
+        windowLine = `×${sched.multiplier.toFixed(2)} ENDS ${endHHMM} (${windowCountdown}) · NEED ${remParts.join(' · ')}`;
+    }
+
+    let disclaimerLine = '';
+    let detailDisclaimer = '';
+
+    if (flatlinesBeforeWindowEnd) {
+        disclaimerLine = `MISS THIS WINDOW → WIPE AT ${missedStamp} · NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS`;
+        detailDisclaimer = `POINT OF NO RETURN: Reservoir hits 0.0h at ${missedStamp} before ${endHHMM} even arrives. Without immediate Pact/solves now, no amount of questions later today can prevent database wipe.`;
+    } else if (noQuestionsCanSave) {
+        disclaimerLine = `MISS ${endHHMM} → NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS TODAY`;
+        detailDisclaimer = `HARD MATHEMATICAL CEILING: If you miss ${endHHMM} (${sched.label}), even maxing out every remaining overflow question AND maximum Pact blocks afterward only reaches ${maxEodAbsolute.rawEod.toFixed(2)}h — no amount of questions can prevent data wipe tonight.`;
+    } else if (questionsAloneDoomed) {
+        disclaimerLine = `MISS ${endHHMM} → NO AMOUNT OF QUESTIONS ALONE PREVENTS WIPE TODAY (PACT REQUIRED)`;
+        detailDisclaimer = `MULTIPLIER CLIFF: Missing ${endHHMM} permanently slashes max question yield to ${maxEodQuestionsOnly.rawEod.toFixed(2)}h at EOD — no amount of questions alone can save your database tonight without deep Pact freeze hours (max w/ Pact: ${maxEodAbsolute.clampedEod.toFixed(2)}h).`;
+    } else if (paceWipesTonightIfMissed) {
+        disclaimerLine = `MISS ${endHHMM} → AT ${paceTag} YOU FLATLINE AT ${missedStamp}`;
+        detailDisclaimer = `${paceBasisText}: skipping this ×${sched.multiplier.toFixed(2)} quota leaves ${rAtWindowEndRaw.toFixed(2)}h at ${endHHMM} and flatlines your database at ${missedStamp} (absolute hard max if you grind everything afterward: ${maxEodAbsolute.clampedEod.toFixed(2)}h).`;
+    } else if (!windowSecured && !sched.isPreMorningWait && permanentCapLostHours >= 0.4) {
+        disclaimerLine = `MISS ${endHHMM} → −${permanentCapLostHours.toFixed(1)}h CAP GONE · EOD ${eodIfMissedPace.clampedEod.toFixed(1)}h (${paceTag}) · WIPE ${missedStamp}`;
+        detailDisclaimer = `${paceBasisText}: missing ${endHHMM} permanently erases ${permanentCapLostHours.toFixed(2)}h of today's cap and leaves ${eodIfMissedPace.clampedEod.toFixed(2)}h at EOD (vs ${eodIfWindowCompleted.clampedEod.toFixed(2)}h if secured; absolute max afterward ${maxEodAbsolute.clampedEod.toFixed(2)}h). Next projected wipe: ${missedStamp}.`;
+    } else if (!windowSecured && !sched.isPreMorningWait) {
+        disclaimerLine = `MISS ${endHHMM} → ${eodIfMissedPace.clampedEod.toFixed(1)}h LEFT AT EOD (${paceTag}) · WIPE ${missedStamp}`;
+        detailDisclaimer = `${paceBasisText}: missing ${endHHMM} leaves ${eodIfMissedPace.clampedEod.toFixed(2)}h at EOD (vs ${eodIfWindowCompleted.clampedEod.toFixed(2)}h if secured) and puts wipe at ${missedStamp}.`;
+    } else if (sched.isPreMorningWait) {
+        disclaimerLine = `×1.20 MORNING OPENS IN ${windowCountdown} · SLEEP FREEZE ACTIVE`;
+        detailDisclaimer = `Sleep freeze holds until 08:00. Wait until 05:00 for the ×1.20 morning multiplier window (${paceBasisText}).`;
+    } else if (v.lockedPactHours > 0.05) {
+        disclaimerLine = `${v.weakestSubject.toUpperCase()} HOLDING +${v.lockedPactHours.toFixed(2)}h PACT HOSTAGE`;
+        detailDisclaimer = `Window secured ✓. EOD projection: ${eodAtCurrentPace.clampedEod.toFixed(2)}h (${paceTag}). ${v.weakestSubject} is locking +${v.lockedPactHours.toFixed(2)}h Pact recharge — feed ${v.weakestSubject} to release. Idle runway: ${idleStamp}.`;
+    } else {
+        disclaimerLine = `WINDOW SECURED ✓ · EOD PROJ ${eodAtCurrentPace.clampedEod.toFixed(1)}h · IDLE RUNWAY ${idleStamp}`;
+        detailDisclaimer = `Current window secured ✓. Projected EOD reservoir: ${eodAtCurrentPace.clampedEod.toFixed(2)}h (${paceBasisText}). If you go completely idle from now: flatline at ${idleStamp}.`;
+    }
+
+    return {
+        nowMs: effNow,
+        reservoirHours,
+        circadian: {
+            band: sched.band,
+            window: sched.window,
+            multiplier: sched.multiplier,
+            label: sched.label,
+            isPreMorningWait: sched.isPreMorningWait,
+            windowEndMs: sched.windowEndMs,
+            endHHMM,
+            msUntilWindowEnd,
+            windowCountdown,
+            afterFreshMult: sched.afterFreshMult,
+            nextWindowLabel: sched.nextWindowLabel,
+            afterClockRangeLabel: sched.afterClockRangeLabel,
+        },
+        windowTarget,
+        windowRemUnits,
+        windowQuotaRemainingTotal,
+        windowSecured,
+        wakingToWindowEnd: round2(wakingToWindowEnd),
+        wakingAfterEnd: round2(wakingAfterEnd),
+        wakingRemainingToday: round2(wakingRemainingToday),
+        rAtWindowEnd: Math.max(0, rAtWindowEndRaw),
+        rAtWindowEndRaw,
+        flatlinesBeforeWindowEnd,
+        permanentCapLostHours,
+        maxEodQuestionsOnly: maxEodQuestionsOnly.clampedEod,
+        maxEodQuestionsOnlyRaw: maxEodQuestionsOnly.rawEod,
+        maxEodAbsolute: maxEodAbsolute.clampedEod,
+        maxEodAbsoluteRaw: maxEodAbsolute.rawEod,
+        noQuestionsCanSave,
+        questionsAloneDoomed,
+        paceSource,
+        recordDaysCount: hist.numRecordDays,
+        paceBasisText,
+        eodIfMissedPace: eodIfMissedPace.clampedEod,
+        eodIfMissedPaceRaw: eodIfMissedPace.rawEod,
+        eodAtCurrentPace: eodAtCurrentPace.clampedEod,
+        eodAtCurrentPaceRaw: eodAtCurrentPace.rawEod,
+        eodIfWindowCompleted: eodIfWindowCompleted.clampedEod,
+        eodIfWindowCompletedRaw: eodIfWindowCompleted.rawEod,
+        netDailyHours,
+        isSustaining,
+        idleDeathMs,
+        paceDeathMs,
+        missedWindowDeathMs,
+        paceWipesTonightIfMissed,
+        deathStamp,
+        deathLabel,
+        idleStamp,
+        missedStamp,
+        rawSeverity,
+        severity,
+        windowLine,
+        disclaimerLine,
+        detailDisclaimer,
+    };
 }
 
 export function getState() {
@@ -4278,6 +5216,7 @@ function _ensureDomContainers() {
                 </div>
             </div>
             <div class="hb-vitals-grid" id="hb-vitals-grid"></div>
+            <div class="hb-forecast-panel" id="hb-forecast-panel"></div>
             <div class="hb-prescription" id="hb-prescription"></div>
         </div>`;
         vitals.addEventListener('click', (e) => { if (e.target === vitals) closeVitals(); });
@@ -4457,9 +5396,50 @@ function _syncVitalsPfp(v) {
     }
 }
 
+function _syncDocumentTitle(v, forecast) {
+    if (typeof document === 'undefined') return;
+    if (_baseDocumentTitle === null) {
+        _baseDocumentTitle = document.title || 'JEEMaxxing';
+    }
+    let nextTitle = _baseDocumentTitle;
+    if (v.flatlined) {
+        nextTitle = `[FLATLINE] ${_baseDocumentTitle}`;
+    } else if (v.pactFrozen) {
+        nextTitle = `● PACT FROZEN · ${_baseDocumentTitle}`;
+    } else if (forecast && (forecast.noQuestionsCanSave || forecast.questionsAloneDoomed)) {
+        nextTitle = `[NO RETURN · ${_formatCountdown(v.reservoirHours).slice(0, 5)}] ${_baseDocumentTitle}`;
+    } else if (v.reservoirHours < 6.0 && !v.sleepFrozen) {
+        nextTitle = `[${_formatCountdown(v.reservoirHours).slice(0, 5)} LEFT] ${_baseDocumentTitle}`;
+    }
+    if (document.title !== nextTitle) {
+        document.title = nextTitle;
+    }
+}
+
+function _renderMortalityHud(v, forecast) {
+    if (typeof document === 'undefined') return;
+    const hud = document.getElementById('hb-mortality-hud');
+    if (!hud) return;
+    const stampEl = document.getElementById('hb-mort-stamp');
+    const winEl = document.getElementById('hb-mort-window');
+    const discEl = document.getElementById('hb-mort-disclaimer');
+
+    const stampText = v.pactFrozen ? 'PAUSED · PACT' : forecast.deathLabel;
+    const sev = forecast.severity || 'calm';
+    const renderKey = `${sev}|${stampText}|${forecast.windowLine}|${forecast.disclaimerLine}`;
+    if (_lastMortHudKey === renderKey) return;
+    _lastMortHudKey = renderKey;
+
+    hud.setAttribute('data-severity', sev);
+    if (stampEl) stampEl.textContent = stampText;
+    if (winEl) winEl.textContent = forecast.windowLine;
+    if (discEl) discEl.textContent = forecast.disclaimerLine;
+}
+
 function _renderVitals() {
     if (typeof document === 'undefined') return;
     const v = getVitals();
+    const forecast = getMortalityForecast(undefined, { vitals: v });
     const { gaps, verdict, critical } = getDiagnosticPrescription(v);
     try {
         document.documentElement.style.setProperty('--hb-spectrum-color', v.spectrum.css);
@@ -4468,12 +5448,15 @@ function _renderVitals() {
     const vitalsBtn = document.getElementById('hb-vitals-btn');
     if (vitalsBtn && vitalsBtn.classList) vitalsBtn.classList.toggle('is-frozen', v.frozen);
     _syncVitalsPfp(v);
+    _renderMortalityHud(v, forecast);
+    _syncDocumentTitle(v, forecast);
 
     if (!_vitalsOpen) return;
     const clockEl = document.getElementById('hb-vitals-clock');
     const subEl = document.getElementById('hb-vitals-sub');
     const stageEl = document.getElementById('hb-vitals-stage');
     const gridEl = document.getElementById('hb-vitals-grid');
+    const forecastEl = document.getElementById('hb-forecast-panel');
     const prescEl = document.getElementById('hb-prescription');
 
     const lockedSub = v.lockedPactHours > 0.05
@@ -4514,6 +5497,65 @@ function _renderVitals() {
                 <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round((v.spread / 0.50) * 100)}%"></div></div>
                 <div class="hb-vital-desc">Aizawa volume (${v.spread.toFixed(2)} max 0.50). Collapses inward toward 0.00 as health dies.</div>
             </div>
+        `;
+    }
+
+    if (forecastEl) {
+        const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
+        const netAbs = Math.abs(forecast.netDailyHours).toFixed(1);
+        const quotaChips = SUBJECTS.map((s) => {
+            const short = s === 'physics' ? 'PHYS' : (s === 'chemistry' ? 'CHEM' : 'MATH');
+            const rem = forecast.windowRemUnits[s] || 0;
+            const target = forecast.windowTarget[s] || 0;
+            if (forecast.circadian.isPreMorningWait) {
+                return `<span class="hb-fc-chip"><span>${short}</span><span>WAIT 05:00 (${target.toFixed(0)}u)</span></span>`;
+            }
+            if (rem <= 0.05) {
+                return `<span class="hb-fc-chip is-done"><span>${short}</span><span>✓ SECURED</span></span>`;
+            }
+            return `<span class="hb-fc-chip"><span>${short}</span><span>${rem.toFixed(1)}u (~${Math.ceil(rem)}Q)</span></span>`;
+        }).join('');
+        const sevCls = forecast.rawSeverity === 'doomed'
+            ? 'is-doomed'
+            : (forecast.rawSeverity === 'danger' ? 'is-danger' : (forecast.rawSeverity === 'warn' ? 'is-warn' : ''));
+        const windowTitle = forecast.circadian.isPreMorningWait
+            ? `PRE-MORNING HOLD · ×1.20 OPENS IN ${_escapeHtml(forecast.circadian.windowCountdown)}`
+            : `×${forecast.circadian.multiplier.toFixed(2)} WINDOW (${_escapeHtml(forecast.circadian.label)}) · ${_escapeHtml(forecast.circadian.windowCountdown)} LEFT`;
+
+        forecastEl.innerHTML = `
+            <div class="hb-fc-head">
+                <div>
+                    <div class="hb-fc-kicker">EXPECTED DEATH // PACE MODEL</div>
+                    <div class="hb-fc-death ${sevCls}">${_escapeHtml(forecast.deathLabel)}</div>
+                </div>
+                <div class="hb-fc-meta">
+                    <div>IF IDLE NOW: <b>${_escapeHtml(forecast.idleStamp)}</b></div>
+                    <div>NET PACE: <b>${netSign}${netAbs}h/d</b> · ${_escapeHtml(forecast.paceSource.toUpperCase())}</div>
+                </div>
+            </div>
+            <div class="hb-fc-win-bar">
+                <span>${windowTitle}</span>
+                <span class="hb-fc-basis">${_escapeHtml(forecast.paceBasisText)}</span>
+            </div>
+            <div class="hb-fc-chips">${quotaChips}</div>
+            <div class="hb-fc-cols">
+                <div class="hb-fc-col">
+                    <div class="hb-fc-col-lbl">IF WINDOW DONE</div>
+                    <div class="hb-fc-col-val">${forecast.eodIfWindowCompleted.toFixed(2)}h</div>
+                    <div class="hb-fc-col-sub">projected EOD</div>
+                </div>
+                <div class="hb-fc-col">
+                    <div class="hb-fc-col-lbl">IF MISSED (PACE)</div>
+                    <div class="hb-fc-col-val ${forecast.paceWipesTonightIfMissed ? 'is-zero' : ''}">${forecast.eodIfMissedPace.toFixed(2)}h</div>
+                    <div class="hb-fc-col-sub">wipe ${_escapeHtml(forecast.missedStamp)}</div>
+                </div>
+                <div class="hb-fc-col">
+                    <div class="hb-fc-col-lbl">HARD MAX IF MISSED</div>
+                    <div class="hb-fc-col-val ${forecast.noQuestionsCanSave ? 'is-zero' : ''}">${forecast.maxEodAbsolute.toFixed(2)}h</div>
+                    <div class="hb-fc-col-sub">Q-only: ${forecast.maxEodQuestionsOnly.toFixed(2)}h</div>
+                </div>
+            </div>
+            <div class="hb-forecast-disclaimer ${sevCls}">${_escapeHtml(forecast.detailDisclaimer)}</div>
         `;
     }
 
@@ -4918,6 +5960,7 @@ export async function resetFromFlatline() {
     _flatlineWipeDone = false;
     _flatlinePromise = null;
     _hb = _freshHeartbeatState(now);
+    _invalidatePaceProfileCache();
     // Guarantee strictly newer life epoch (>500ms) so an immediate reload can never merge back into the dead flatline record.
     _hb.seededAt = Math.max(now, prevSeeded + 1000);
     _hb.integrityTokenRedeemed = true;
@@ -5115,9 +6158,21 @@ export async function initHeartbeat() {
     tickClock();
 
     if (typeof document !== 'undefined') {
+        if (_baseDocumentTitle === null) {
+            _baseDocumentTitle = document.title || 'JEEMaxxing';
+        }
         const canvas = document.getElementById('heartbeat-canvas');
         if (canvas && !_voidEngine) {
             _voidEngine = _createVoidEngine(canvas);
+        }
+        const mortHud = document.getElementById('hb-mortality-hud');
+        if (mortHud && !mortHud.dataset.hbBound) {
+            mortHud.dataset.hbBound = '1';
+            mortHud.addEventListener('click', (e) => {
+                e.stopPropagation();
+                try { HeartbeatAudio.playClick(); } catch (_) {}
+                openVitals();
+            });
         }
         const vitalsBtn = document.getElementById('hb-vitals-btn');
         if (vitalsBtn && !vitalsBtn.dataset.hbBound) {
@@ -5234,6 +6289,8 @@ export const Heartbeat = {
     getVitals,
     getLeashStatus,
     getDiagnosticPrescription,
+    getMortalityForecast,
+    advanceWakingMs,
     getQuestionUnitWeight,
     recordProblemUnit,
     recordPactBlock,
