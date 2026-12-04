@@ -6782,10 +6782,11 @@ export function startPracticeWithQuestion(questions, index, opts = null) {
     window._pendingSolveConfidence = null;
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     AppState.practiceDisplayOffset = (opts && opts.displayOffsetSecs) ? Math.max(0, opts.displayOffsetSecs | 0) : 0;
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
-        AppState.practiceSeconds++;
+        _tickPracticeTimerSecond();
         updatePracticeTimerDisplay();
     }, 1000);
     renderPracticeQuestionModal();
@@ -6871,9 +6872,10 @@ export function tryAssignDailyBounty(questionId) {
     AppState.practiceSubmittedFlags = [false];
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
-        AppState.practiceSeconds++;
+        _tickPracticeTimerSecond();
         updatePracticeTimerDisplay();
         if (AppState.bountyMode && AppState.practiceSeconds >= AppState.bounty.timeLimit && !AppState.practiceSubmittedFlags[0]) {
             AppState.currentQ = q;
@@ -7031,9 +7033,10 @@ function _armBountySession(q) {
     AppState.practiceSubmittedFlags = [false];
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
-        AppState.practiceSeconds++;
+        _tickPracticeTimerSecond();
         updatePracticeTimerDisplay();
         if (AppState.bountyMode && AppState.practiceSeconds >= AppState.bounty.timeLimit && !AppState.practiceSubmittedFlags[0]) {
             AppState.currentQ = q;
@@ -7052,6 +7055,13 @@ function _armBountySession(q) {
             evaluateBountyOutcome(false);
         }
     }, 1000);
+}
+
+function _tickPracticeTimerSecond() {
+    AppState.practiceSeconds++;
+    if (typeof document === 'undefined' || !document.hidden) {
+        AppState.practiceActiveSeconds = (AppState.practiceActiveSeconds || 0) + 1;
+    }
 }
 
 export function updatePracticeTimerDisplay() {
@@ -7795,7 +7805,13 @@ function _pqRenderDiag() {
     const submitted = !!(q && AppState.practiceSubmittedFlags && AppState.practiceSubmittedFlags[idx]);
     if (!q || !submitted) {
         el.classList.remove('has-duel-split');
-        el.innerHTML = (q && _pqIsActiveRematch(q, idx)) ? '<div class="pq-rematch-cue">Rematch</div>' : '';
+        if (q && _pqIsActiveRematch(q, idx)) {
+            el.innerHTML = '<div class="pq-rematch-cue">Rematch</div>';
+        } else if (q && (_isIncubateReady(q) || Number(q._hbIncubateAdvanceRatio) > 0)) {
+            el.innerHTML = '<div class="pq-rematch-cue">Second Look · Fresh Eyes</div>';
+        } else {
+            el.innerHTML = '';
+        }
         return;
     }
     const time = Math.max(0, Number(q.timeTaken) || 0);
@@ -9852,6 +9868,28 @@ function _isUnexecutedModeQuestion(q) {
         && !q.errorReason;
 }
 
+function _isIncubatingCoolingDown(q, now = Date.now()) {
+    const t = q && q.incubateUntil ? Date.parse(q.incubateUntil) : NaN;
+    return Number.isFinite(t) && t > now;
+}
+
+function _isIncubateReady(q, now = Date.now()) {
+    const t = q && q.incubateUntil ? Date.parse(q.incubateUntil) : NaN;
+    return Number.isFinite(t) && t <= now;
+}
+
+function _canFreshIncubate(q, activeSecs) {
+    return Boolean(
+        q &&
+        activeSecs >= Heartbeat.INCUBATE_MIN_ACTIVE_SECS &&
+        _isUnexecutedModeQuestion(q) &&
+        !q._hbEverSolved &&
+        !q._hbVaultLocked30 &&
+        !(Number(q._hbIncubateAdvanceRatio) > 0) &&
+        !q.incubatedAt
+    );
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 //  FLOW INTENSITY ENGINE
 // ════════════════════════════════════════════════════════════════════════════
@@ -9868,12 +9906,14 @@ const _FLOW_SRS_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 function _flowScopePool(subject, chapter) {
     const sel = AppState.currentChapterSelection;
+    const now = Date.now();
     return (AppState.questionBank || []).filter(q =>
         q && q.subject === subject &&
         (Array.isArray(sel) && sel.length
             ? sel.some(ch => _chaptersMatch(q.chapter, ch))
             : _chaptersMatch(q.chapter, chapter)) &&
         _isUnexecutedModeQuestion(q) &&
+        !_isIncubatingCoolingDown(q, now) &&
         typeof q.qElo === 'number' && isFinite(q.qElo) &&
         !q.isAnomaly &&
         !q.modeRetired
@@ -9944,6 +9984,7 @@ function _pickFlowQuestionInfinite(subject, chapter, value, seenSet) {
         s *= 1 / (1 + Math.max(0, Number(q.solveCount) || 0) * 0.35);
         s *= 1 / (1 + Math.max(0, Number(q.skips) || 0) * 0.55);
         s *= _flowCooldownWeight(q, now);
+        if (_isIncubateReady(q, now)) s *= 1.35;
         return s;
     };
     const lastTs = (q) => {
@@ -10072,16 +10113,19 @@ function _pickQuestionForMode(subject, chapter, mode, seenSet) {
     // the mode buttons look dead. Both current assignment sites already pass
     // normalized keys, so this is a no-op for valid input.
     subject = _normalizeSubjectKey(subject);
+    const now = Date.now();
     let bank = AppState.questionBank.filter(q =>
         q.subject === subject && (Array.isArray(AppState.currentChapterSelection) && AppState.currentChapterSelection.length
             ? AppState.currentChapterSelection.some(ch => _chaptersMatch(q.chapter, ch))
             : _chaptersMatch(q.chapter, chapter)) &&
         _isUnexecutedModeQuestion(q) &&
+        !_isIncubatingCoolingDown(q, now) &&
         (!seenSet || !seenSet.has(q)) &&
         typeof q.qElo === 'number' && isFinite(q.qElo) &&
         !q.isAnomaly &&
         !q.modeRetired
     );
+    const _incReadyRank = (a, b) => (_isIncubateReady(b, now) ? 1 : 0) - (_isIncubateReady(a, now) ? 1 : 0);
     // ── Hardcore floor enforcement ────────────────────────────────────────
     // The closest-elo bridge (scanBestEffort) used to ignore minQeloFloor, so
     // a low-rated user clicking Hardcore whose chapter band never reached the
@@ -10099,6 +10143,8 @@ function _pickQuestionForMode(subject, chapter, mode, seenSet) {
             const highestFirst = bank.slice().sort((a, b) => {
                 const ra = _skipRankFallback(a) - _skipRankFallback(b);
                 if (ra !== 0) return ra;
+                const ir = _incReadyRank(a, b);
+                if (ir !== 0) return ir;
                 if (b.qElo !== a.qElo) return b.qElo - a.qElo;
                 const sa = (a.solveCount || 0) - (b.solveCount || 0);
                 if (sa !== 0) return sa;
@@ -10122,10 +10168,12 @@ function _pickQuestionForMode(subject, chapter, mode, seenSet) {
             return P >= lo && P <= hi && (!requireFloor || hasMin(q));
         });
         if (!candidates.length) return null;
-        // Sort by fewest skips, then smallest solveCount, then most-stale.
+        // Sort by fewest skips, ready incubations, smallest solveCount, then most-stale.
         candidates.sort((a, b) => {
             const ra = _skipRank(a) - _skipRank(b);
             if (ra !== 0) return ra;
+            const ir = _incReadyRank(a, b);
+            if (ir !== 0) return ir;
             const sa = (a.solveCount || 0) - (b.solveCount || 0);
             if (sa !== 0) return sa;
             const ta = a.lastSolvedAt ? new Date(a.lastSolvedAt).getTime() : 0;
@@ -10145,6 +10193,8 @@ function _pickQuestionForMode(subject, chapter, mode, seenSet) {
         const sorted = bank.slice().sort((a, b) => {
             const ra = _skipRank(a) - _skipRank(b);
             if (ra !== 0) return ra;
+            const ir = _incReadyRank(a, b);
+            if (ir !== 0) return ir;
             const ga = Math.abs(a.qElo - idealQElo);
             const gb = Math.abs(b.qElo - idealQElo);
             if (ga !== gb) return ga - gb;        // smallest gap to ideal wins
@@ -10406,12 +10456,24 @@ function openSkipPopover() {
     }
     _dismissSkipPopover();
     const btn = document.getElementById('practice-skip-btn');
+    const curQ = AppState.practiceQuestions && AppState.practiceQuestions[AppState.currentPracticeIndex];
+    const activeSecs = AppState.practiceActiveSeconds || 0;
+    let tooHardLabel = '📈 Too hard';
+    if (_canFreshIncubate(curQ, activeSecs)) {
+        const subj = normSubjKeyStrict(curQ.subject || AppState.currentSubject);
+        const hbSt = Heartbeat.getState && Heartbeat.getState();
+        const used = (hbSt && hbSt.daily && hbSt.daily.incubatedCount && subj) ? (hbSt.daily.incubatedCount[subj] || 0) : 0;
+        const adv = (Heartbeat.getQuestionUnitWeight(curQ) * Heartbeat.INCUBATE_ADVANCE_RATIO).toFixed(2);
+        tooHardLabel = used < Heartbeat.INCUBATE_DAILY_CAP
+            ? `📈 Too hard · Incubate (+${adv}u)`
+            : '📈 Too hard · Incubate tomorrow';
+    }
     const pop = document.createElement('div');
     pop.id = 'skip-popover';
     pop.className = 'skip-popover';
     pop.innerHTML =
         '<div class="skip-popover-title">Skip — why?</div>' +
-        '<button data-reason="too hard" type="button">📈 Too hard</button>' +
+        `<button data-reason="too hard" type="button">${tooHardLabel}</button>` +
         '<button data-reason="too easy" type="button">📉 Too easy</button>' +
         '<button data-reason="already know" type="button">✅ Already know it</button>' +
         '<button data-reason="not now" type="button">⏳ Not now</button>';
@@ -10478,42 +10540,90 @@ function skipQuestion(reason) {
         }
         return;
     }
-    const before = {
-        skips: q.skips || 0,
-        lastSkippedAt: q.lastSkippedAt,
-        skipReasons: (q.skipReasons || []).slice(),
-        modeRetired: q.modeRetired || false,
-    };
-    q.skips = (q.skips || 0) + 1;
-    q.lastSkippedAt = new Date().toISOString();
-    q.skipReasons = q.skipReasons || [];
-    q.skipReasons.push(reason || 'not now');
-    if (q.skipReasons.length > 3) q.skipReasons = q.skipReasons.slice(-3);
-    if (reason === 'already know' || q.skips >= 3) q.modeRetired = true;
+    const activeSecs = AppState.practiceActiveSeconds || 0;
+    const wasPreviouslyIncubated = Number(q._hbIncubateAdvanceRatio) > 0 || Boolean(q.incubatedAt);
+    const isFreshIncubateSkip = reason === 'too hard' && _canFreshIncubate(q, activeSecs);
 
-    _modeAdjustTargetForSkip(reason);
-    _modeSeenIds.add(q);
-    _noteSessionSkip(q);
-    try {
-        const duel = _getActiveDuel();
-        if (duel) {
-            resolveDuelQuestion(duel, q, {
-                isSkip: true,
-                userSecs: AppState.practiceSeconds,
-                ctx: _duelCtxForQuestion(q),
-            });
-            _syncPracticeDuelPill();
-        }
-    } catch (_) {}
-    saveAllAsync().catch(console.error);
+    if (isFreshIncubateSkip) {
+        q.lastSkippedAt = new Date().toISOString();
+        q.skipReasons = q.skipReasons || [];
+        q.skipReasons.push('too hard');
+        if (q.skipReasons.length > 3) q.skipReasons = q.skipReasons.slice(-3);
 
-    _showSkipUndoToast(() => {
-        q.skips = before.skips;
-        q.lastSkippedAt = before.lastSkippedAt;
-        q.skipReasons = before.skipReasons;
-        q.modeRetired = before.modeRetired;
+        let incRes = null;
+        try { incRes = Heartbeat.recordProblemUnit(q, 'incubate', { activeSecs }); } catch (_) {}
+        if (!q.incubatedAt) q.incubatedAt = new Date().toISOString();
+        if (!q.incubateUntil) q.incubateUntil = new Date(Date.now() + Heartbeat.INCUBATE_COOLDOWN_MS).toISOString();
+
+        _modeAdjustTargetForSkip(reason);
+        _modeSeenIds.add(q);
+        _noteSessionSkip(q);
+        try {
+            const duel = _getActiveDuel();
+            if (duel) {
+                resolveDuelQuestion(duel, q, {
+                    isSkip: true,
+                    userSecs: AppState.practiceSeconds,
+                    ctx: _duelCtxForQuestion(q),
+                });
+                _syncPracticeDuelPill();
+            }
+        } catch (_) {}
         saveAllAsync().catch(console.error);
-    });
+
+        if (incRes && incRes.credited) {
+            const remPct = Math.round((1 - Heartbeat.INCUBATE_ADVANCE_RATIO) * 100);
+            _appToast(`🧪 Incubating for tomorrow (+${incRes.weight.toFixed(2)}u advance · remaining ${remPct}% unlocks on solve)`);
+        } else if (incRes && incRes.reason === 'daily-cap') {
+            _appToast('🧪 Incubating for tomorrow (daily struggle-advance cap reached — full credit on solve).');
+        } else {
+            _appToast('🧪 Incubating for tomorrow — fresh eyes next session.');
+        }
+    } else {
+        const before = {
+            skips: q.skips || 0,
+            lastSkippedAt: q.lastSkippedAt,
+            skipReasons: (q.skipReasons || []).slice(),
+            modeRetired: q.modeRetired || false,
+            incubateUntil: q.incubateUntil || null,
+        };
+        q.skips = (q.skips || 0) + 1;
+        q.lastSkippedAt = new Date().toISOString();
+        q.skipReasons = q.skipReasons || [];
+        q.skipReasons.push(reason || 'not now');
+        if (q.skipReasons.length > 3) q.skipReasons = q.skipReasons.slice(-3);
+        if (reason === 'already know' || q.skips >= 3) q.modeRetired = true;
+        const isSecondStall = wasPreviouslyIncubated && reason === 'too hard';
+        if (isSecondStall) q.incubateUntil = null;
+
+        _modeAdjustTargetForSkip(reason);
+        _modeSeenIds.add(q);
+        _noteSessionSkip(q);
+        try {
+            const duel = _getActiveDuel();
+            if (duel) {
+                resolveDuelQuestion(duel, q, {
+                    isSkip: true,
+                    userSecs: AppState.practiceSeconds,
+                    ctx: _duelCtxForQuestion(q),
+                });
+                _syncPracticeDuelPill();
+            }
+        } catch (_) {}
+        saveAllAsync().catch(console.error);
+
+        _showSkipUndoToast(() => {
+            q.skips = before.skips;
+            q.lastSkippedAt = before.lastSkippedAt;
+            q.skipReasons = before.skipReasons;
+            q.modeRetired = before.modeRetired;
+            q.incubateUntil = before.incubateUntil;
+            saveAllAsync().catch(console.error);
+        });
+        if (isSecondStall) {
+            _appToast('Second stall on this problem — consider checking the solution & dissecting it to the Vault.');
+        }
+    }
 
     const rebuildRes = _rebuildPracticeQuestionsForMode(_modeSeenIds, { fromSkip: true });
     if (AppState.practiceQuestions.length > 0) {
@@ -10647,6 +10757,7 @@ function _serveModeEntry(entry) {
     AppState.practiceSubmittedFlags = [!!entry.submitted];
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     // The question keeps the mode it was SERVED under. If the dial was eased
     // down mid-question, the reward/recap gate honours this stamp, and the
     // next refill adopts the new dial.
@@ -10655,7 +10766,7 @@ function _serveModeEntry(entry) {
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     if (!entry.submitted) {
         AppState.practiceTimer = setInterval(() => {
-            AppState.practiceSeconds++;
+            _tickPracticeTimerSecond();
             updatePracticeTimerDisplay();
         }, 1000);
         try {
@@ -10750,6 +10861,7 @@ function _clearFlowModeUiOnly() {
     AppState.practiceSubmittedFlags = [];
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     _clearModeHistory();
     _renderModeBadge();
     _renderModeFooter();
@@ -10993,6 +11105,7 @@ function _setPracticeMode(mode, opts) {
     if (AppState.practiceQuestions.length > 0 &&
         typeof renderPracticeQuestionModal === 'function') {
         AppState.practiceSeconds = 0;
+        AppState.practiceActiveSeconds = 0;
         try {
             const duel = _getActiveDuel();
             if (duel) preRollGhostAttempt(duel, AppState.practiceQuestions[0], _duelCtxForQuestion(AppState.practiceQuestions[0]));
@@ -11007,7 +11120,7 @@ function _setPracticeMode(mode, opts) {
         _mountLiveFlowSlider();
         if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
         AppState.practiceTimer = setInterval(() => {
-            AppState.practiceSeconds++;
+            _tickPracticeTimerSecond();
             if (typeof updatePracticeTimerDisplay === 'function') {
                 updatePracticeTimerDisplay();
             }
@@ -11030,6 +11143,7 @@ function _exitPracticeMode() {
     _destroyLiveFlowSlider();
     if (AppState.practiceTimer) { clearInterval(AppState.practiceTimer); AppState.practiceTimer = null; }
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     AppState.practiceQuestions = [];
     AppState.practiceSubmittedFlags = [];
     AppState.currentPracticeIndex = 0;
@@ -11072,6 +11186,7 @@ function _rebuildPracticeQuestionsForMode(seenSet, opts) {
                     AppState.practiceSubmittedFlags = [];
                     AppState.currentPracticeIndex = 0;
                     AppState.practiceSeconds = 0;
+                    AppState.practiceActiveSeconds = 0;
                     return 'refill';
                 }
                 _clearFlowModeUiOnly();
@@ -11095,6 +11210,7 @@ function _rebuildPracticeQuestionsForMode(seenSet, opts) {
         AppState.practiceSubmittedFlags = [];
         AppState.currentPracticeIndex = 0;
         AppState.practiceSeconds = 0;
+        AppState.practiceActiveSeconds = 0;
         _clearModeHistory();
         if (typeof renderPracticeQuestionModal === 'function') renderPracticeQuestionModal();
         return 'exited';
@@ -11106,6 +11222,7 @@ function _rebuildPracticeQuestionsForMode(seenSet, opts) {
     AppState.practiceSubmittedFlags = AppState.practiceQuestions.map(() => false);
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     AppState._pqAttemptSnapByIdx = {};
     AppState._pqKeyUpdatedByIdx = {};
     return 'served';
@@ -13139,13 +13256,14 @@ export function practiceNext() {
     if (AppState.currentPracticeIndex + 1 < AppState.practiceQuestions.length) {
         AppState.currentPracticeIndex++;
         AppState.practiceSeconds = 0;
+        AppState.practiceActiveSeconds = 0;
         updatePracticeTimerDisplay();
         
         // FIX: Re-initialize the background interval loop if it was killed by a text question reveal
         if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
         if (!AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]) {
             AppState.practiceTimer = setInterval(() => {
-                AppState.practiceSeconds++;
+                _tickPracticeTimerSecond();
                 updatePracticeTimerDisplay();
             }, 1000);
         } else {
@@ -13178,13 +13296,14 @@ export function practicePrev() {
         }
         AppState.currentPracticeIndex--;
         AppState.practiceSeconds = 0;
+        AppState.practiceActiveSeconds = 0;
         updatePracticeTimerDisplay();
 
         // FIX: Re-initialize the background interval loop if it was killed by a text question reveal
         if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
         if (!AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]) {
             AppState.practiceTimer = setInterval(() => {
-                AppState.practiceSeconds++;
+                _tickPracticeTimerSecond();
                 updatePracticeTimerDisplay();
             }, 1000);
         } else {

@@ -127,6 +127,7 @@ function seedBank(n, subject, chapter, baseElo, userElo) {
     AppState.practiceSubmittedFlags = [];
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
     AppState.practiceTimer = null;
 }
 
@@ -361,6 +362,109 @@ console.log('── Flow/Hardcore: top-left Skip advances after answer, Continue
     ok(document.getElementById('practice-skip-btn').style.display === '', '#practice-skip-btn stays visible after graded MCQ in Flow');
     globalThis.continuePractice();
     ok(currentId() !== secondId, 'continuePractice() advances after graded MCQ in Flow');
+}
+
+console.log('── 7m+ Overnight Incubation Skip: active-time gate, cooldown, Day-2 resurfacing & escrow ──');
+{
+    // Verify active timer only increments when document.hidden is false
+    seedBank(0, 'physics', 'Thermo', 0, 1200);
+    AppState.questionBank = [mk('inc0', 1200), mk('inc1', 1250)];
+    let capturedTick = null;
+    const origSetInterval = globalThis.setInterval;
+    globalThis.setInterval = (fn) => { capturedTick = fn; return Symbol('iv'); };
+    globalThis.startFlowPractice();
+    globalThis.setInterval = origSetInterval;
+
+    globalThis.document.hidden = true;
+    capturedTick();
+    capturedTick();
+    ok(AppState.practiceSeconds === 2 && AppState.practiceActiveSeconds === 0,
+        'practiceActiveSeconds pauses when document.hidden is true');
+    globalThis.document.hidden = false;
+    capturedTick();
+    ok(AppState.practiceSeconds === 3 && AppState.practiceActiveSeconds === 1,
+        'practiceActiveSeconds increments when document.hidden is false');
+
+    // Quick skip (<7m active) behaves as normal skip: increments skips, no incubateUntil
+    const qQuick = AppState.practiceQuestions[0];
+    AppState.practiceSeconds = 120;
+    AppState.practiceActiveSeconds = 120;
+    globalThis.skipQuestion('too hard');
+    ok((qQuick.skips || 0) === 1 && !qQuick.incubateUntil,
+        'Quick <7m "too hard" skip increments skips and does not incubate');
+
+    // Fresh question with >=7m (420s) active time shows Incubate preview and incubates cleanly
+    const qHard = AppState.practiceQuestions[0];
+    AppState.practiceSeconds = 425;
+    AppState.practiceActiveSeconds = 425;
+    globalThis.openSkipPopover();
+    const popEl = (document.body.children || []).slice().reverse().find(c => c && c.id === 'skip-popover');
+    const popHtml = (popEl && popEl.innerHTML) || '';
+    ok(popHtml.includes('Incubate (+0.30u)'),
+        'Skip popover previews 40% incubate advance after 7m+ active time');
+    globalThis.skipQuestion('too hard');
+    ok((qHard.skips || 0) === 0 && !qHard.modeRetired && qHard._hbIncubateAdvanceRatio === 0.40 && !!qHard.incubateUntil,
+        '7m+ "too hard" skip incubates without incrementing skips or retiring question');
+
+    // During cooldown, qHard is excluded from Flow picks (pool exhausts once inc0 is skipped/seen or retired)
+    seedBank(0, 'physics', 'Thermo', 0, 1200);
+    qQuick.modeRetired = true;
+    AppState.questionBank = [qQuick, qHard];
+    const startedDuringCooldown = globalThis.startFlowPractice();
+    ok(startedDuringCooldown === false,
+        'Incubating question is excluded from Flow picks during 18h cooldown');
+
+    // Once incubateUntil passes (Day 2), qHard resurfaces with Second Look cue
+    qHard.incubateUntil = new Date(Date.now() - 60 * 1000).toISOString();
+    const startedAfterCooldown = globalThis.startFlowPractice();
+    ok(startedAfterCooldown === true && currentId() === qHard.id,
+        'Incubated question resurfaces cleanly once incubateUntil has elapsed');
+    const diagCue = document.getElementById('pq-diag')?.innerHTML || '';
+    ok(diagCue.includes('Second Look'),
+        'Resurfaced incubated question displays Second Look cue before submission');
+
+    // Heartbeat unit-level escrow checks (too-short, 40% advance, cap=3, Day-2 solve 60%, Day-2 dissect+Vault)
+    const hb = globalThis.Heartbeat;
+    const neutralTs = new Date().setHours(15, 0, 0, 0);
+    const shortQ = { id: 'hb-inc-short', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped' };
+    const rShort = hb.recordProblemUnit(shortQ, 'incubate', { activeSecs: 300, nowMs: neutralTs });
+    ok(!rShort.credited && rShort.reason === 'too-short',
+        'Heartbeat incubate rejects <7m active time (300s)');
+
+    const incT5 = { id: 'hb-inc-t5', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped' };
+    const rIncT5 = hb.recordProblemUnit(incT5, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    ok(rIncT5.credited && rIncT5.weight === 0.54 && incT5._hbIncubateAdvanceRatio === 0.40,
+        'Heartbeat T5 incubate pays 40% advance (0.54u)');
+
+    const rReInc = hb.recordProblemUnit(incT5, 'incubate', { activeSecs: 500, nowMs: neutralTs + 3600000 });
+    ok(!rReInc.credited && rReInc.reason === 'already-incubated',
+        'Heartbeat blocks re-incubating an already-incubated question');
+
+    const cap2 = hb.recordProblemUnit({ id: 'hb-inc-c2', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    const cap3 = hb.recordProblemUnit({ id: 'hb-inc-c3', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    const cap4 = hb.recordProblemUnit({ id: 'hb-inc-c4', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    ok(cap2.credited && cap3.credited && !cap4.credited && cap4.reason === 'daily-cap',
+        'Heartbeat enforces per-subject daily incubation cap (3/day)');
+
+    const day2Ts = neutralTs + 24 * 3600 * 1000;
+    const rSolveT5 = hb.recordProblemUnit(incT5, 'solve', { nowMs: day2Ts });
+    ok(rSolveT5.credited && rSolveT5.weight === 0.81 && incT5._hbIncubateAdvanceRatio === 0 && incT5.incubateUntil === null,
+        'Day-2 cold solve on incubated T5 pays remaining 60% (0.81u) and clears escrow');
+
+    const incT7 = { id: 'hb-inc-t7', subject: 'chemistry', qElo: 2350, qEloSource: 'gem-stamped' };
+    const rIncT7 = hb.recordProblemUnit(incT7, 'incubate', { activeSecs: 480, nowMs: day2Ts });
+    incT7.errorReason = 'conceptual';
+    const rDissectInc = hb.recordProblemUnit(incT7, 'dissection', {
+        reason: 'conceptual',
+        note: 'Missed boundary condition when separating variables on second look.',
+        nowMs: day2Ts + 19 * 3600 * 1000,
+    });
+    const rVaultUnlockInc = hb.recordProblemUnit(incT7, 'solve', {
+        isDue: true,
+        nowMs: day2Ts + 48 * 3600 * 1000,
+    });
+    ok(rIncT7.credited && rIncT7.weight === 0.70 && rDissectInc.credited && rDissectInc.weight === 0.53 && rVaultUnlockInc.credited && rVaultUnlockInc.weight === 0.53,
+        'Incubated T7 -> Day-2 dissection -> Vault due solve pays exact escrow split (0.70u + 0.53u + 0.53u)');
 }
 
 console.log('\nAll practice-nav assertions passed (' + passed + ' checks).');

@@ -835,6 +835,79 @@ try {
         `Legacy mid-day credits untouched (${legacyAudit.physCredited.toFixed(2)}h) and post-solve balance kept grandfathered (${legacyAudit.hrsAfter.toFixed(2)}h)`);
     await sleepAndCircPage.close();
 
+    console.log('── [4c] 7m+ Overnight Incubation + Escrow Credit & No Double-Dipping ──');
+    const incAudit = await page.evaluate(() => {
+        const hb = window.Heartbeat;
+        const neutralTs = new Date().setHours(15, 0, 0, 0);
+
+        // 1) <7m active time rejected
+        const shortQ = { id: 'hb-inc-short', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped' };
+        const rShort = hb.recordProblemUnit(shortQ, 'incubate', { activeSecs: 300, nowMs: neutralTs });
+
+        // 2) >=7m (420s) on T5 (1.35u) -> pays 40% = 0.54u and sets 18h cooldown
+        const incQ = { id: 'hb-inc-t5', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped' };
+        const rInc1 = hb.recordProblemUnit(incQ, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+        const cooldownMs = incQ.incubateUntil ? (Date.parse(incQ.incubateUntil) - neutralTs) : 0;
+
+        // 3) Re-incubating same question rejected
+        const rReInc = hb.recordProblemUnit(incQ, 'incubate', { activeSecs: 500, nowMs: neutralTs + 3600000 });
+
+        // 4) Daily cap: 2 more physics incubations succeed (total 3), 4th rejected as daily-cap
+        const incQ2 = { id: 'hb-inc-cap2', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
+        const incQ3 = { id: 'hb-inc-cap3', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
+        const incQ4 = { id: 'hb-inc-cap4', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
+        const rInc2 = hb.recordProblemUnit(incQ2, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+        const rInc3 = hb.recordProblemUnit(incQ3, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+        const rInc4 = hb.recordProblemUnit(incQ4, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+
+        // 5) Cold solve on incQ on Day 2 unlocks exact remaining 60% (0.81u) and clears incubation fields
+        const day2Ts = neutralTs + 24 * 3600 * 1000;
+        const rSolveInc = hb.recordProblemUnit(incQ, 'solve', { nowMs: day2Ts });
+
+        // 6) Incubated T7 (1.75u -> 0.70u advance) -> Day 2 dissection pays remaining 30% up to 70% (0.53u) -> Vault due solve unlocks final 30% (0.53u)
+        const incT7 = { id: 'hb-inc-t7', subject: 'maths', qElo: 2350, qEloSource: 'gem-stamped' };
+        const rIncT7 = hb.recordProblemUnit(incT7, 'incubate', { activeSecs: 480, nowMs: day2Ts });
+        incT7.errorReason = 'conceptual';
+        const rDissectAfterInc = hb.recordProblemUnit(incT7, 'dissection', {
+            reason: 'conceptual',
+            note: 'Missed boundary condition when separating variables on second look.',
+            nowMs: day2Ts + 19 * 3600 * 1000,
+        });
+        const rVaultUnlockAfterInc = hb.recordProblemUnit(incT7, 'solve', {
+            isDue: true,
+            nowMs: day2Ts + 48 * 3600 * 1000,
+        });
+
+        return {
+            rShort,
+            rInc1,
+            incRatioAfter: incQ._hbIncubateAdvanceRatio,
+            cooldownMs,
+            rReInc,
+            rInc2,
+            rInc3,
+            rInc4,
+            rSolveInc,
+            incRatioCleared: incQ._hbIncubateAdvanceRatio,
+            incUntilCleared: incQ.incubateUntil,
+            rIncT7,
+            rDissectAfterInc,
+            rVaultUnlockAfterInc,
+        };
+    });
+    check(!incAudit.rShort.credited && incAudit.rShort.reason === 'too-short',
+        'Incubation <7m active time (300s) is rejected (0u)');
+    check(incAudit.rInc1.credited && incAudit.rInc1.weight === 0.54 && incAudit.incRatioAfter === 0.40 && Math.abs(incAudit.cooldownMs - 18 * 3600 * 1000) < 1000,
+        `7m+ T5 incubation pays 40% advance (${incAudit.rInc1.weight}u) and sets 18h cooldown`);
+    check(!incAudit.rReInc.credited && incAudit.rReInc.reason === 'already-incubated',
+        'Re-incubating an already-incubated question is blocked');
+    check(incAudit.rInc2.credited && incAudit.rInc3.credited && !incAudit.rInc4.credited && incAudit.rInc4.reason === 'daily-cap',
+        'Per-subject daily incubation cap enforces max 3 credited incubations/day');
+    check(incAudit.rSolveInc.credited && incAudit.rSolveInc.weight === 0.81 && incAudit.incRatioCleared === 0 && incAudit.incUntilCleared === null,
+        `Day 2 cold solve on incubated T5 unlocks remaining 60% (${incAudit.rSolveInc.weight}u, total 1.35u) and clears cooldown`);
+    check(incAudit.rIncT7.credited && incAudit.rIncT7.weight === 0.70 && incAudit.rDissectAfterInc.credited && incAudit.rDissectAfterInc.weight === 0.53 && incAudit.rVaultUnlockAfterInc.credited && incAudit.rVaultUnlockAfterInc.weight === 0.53,
+        `Incubated T7 -> Dissection -> Vault due solve pays exact escrow split (${incAudit.rIncT7.weight}u + ${incAudit.rDissectAfterInc.weight}u + ${incAudit.rVaultUnlockAfterInc.weight}u)`);
+
     // Re-seed clean 16.0h living state in main page before section [5] flatline test
     await page.goto(`http://127.0.0.1:${PORT}/__offline_gap`, { waitUntil: 'domcontentloaded' });
     await page.evaluate(async () => {

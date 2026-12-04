@@ -238,8 +238,11 @@ const SR_MERGE_FIELDS = [
     'firstAttemptResult', // locked first attempt (accuracy is immutable)
     'dissectionNote',     // >=30c written error dissection note
     'lastWrongPick',      // last wrong choice for repeated-trap callout
-    '_hbVaultLocked30',   // Heartbeat 30% Vault unlock escrow flag
-    '_hbEverSolved',      // Heartbeat cross-day repeat-solve guard
+    '_hbVaultLocked30',        // Heartbeat 30% Vault unlock escrow flag
+    '_hbEverSolved',           // Heartbeat cross-day repeat-solve guard
+    '_hbIncubateAdvanceRatio', // Heartbeat 7m+ overnight incubation escrow advance
+    'incubatedAt',             // ISO timestamp of overnight incubation start
+    'incubateUntil',           // ISO timestamp when overnight incubation unlocks
 ];
 
 /**
@@ -288,6 +291,9 @@ function _healAdoptedQ(q) {
         if (q.lastSkippedAt === undefined) q.lastSkippedAt = null;
         if (!Array.isArray(q.skipReasons)) q.skipReasons = [];
         if (q.modeRetired === undefined) q.modeRetired = false;
+        if (q.incubatedAt === undefined) q.incubatedAt = null;
+        if (q.incubateUntil === undefined) q.incubateUntil = null;
+        if (typeof q._hbIncubateAdvanceRatio !== 'number' || !isFinite(q._hbIncubateAdvanceRatio)) q._hbIncubateAdvanceRatio = 0;
         _repairQuestionLatexFields(q);
         backfillMemoryFields(q);
         migrateCortexFields(q);
@@ -1199,6 +1205,7 @@ export const AppState = {
     practiceQuestions: [],
     currentPracticeIndex: 0,
     practiceSeconds: 0,
+    practiceActiveSeconds: 0,
     selectedMcq: null,
     currentQ: null,
     pendingWrongQ: null,
@@ -1936,6 +1943,9 @@ export function migrateQuestionBankSR() {
         if (q.lastSkippedAt === undefined) { q.lastSkippedAt = null; dirty = true; }
         if (!Array.isArray(q.skipReasons)) { q.skipReasons = []; dirty = true; }
         if (q.modeRetired === undefined) { q.modeRetired = false; dirty = true; }
+        if (q.incubatedAt === undefined) { q.incubatedAt = null; dirty = true; }
+        if (q.incubateUntil === undefined) { q.incubateUntil = null; dirty = true; }
+        if (typeof q._hbIncubateAdvanceRatio !== 'number' || !isFinite(q._hbIncubateAdvanceRatio)) { q._hbIncubateAdvanceRatio = 0; dirty = true; }
         // Anti-cheat flags populated by processGemTextDump on ingest.
         if (q.stampBatchSuspiciousDistribution === undefined) { q.stampBatchSuspiciousDistribution = false; dirty = true; }
         if (q.stampBatchSuspiciousStdev === undefined) { q.stampBatchSuspiciousStdev = false; dirty = true; }

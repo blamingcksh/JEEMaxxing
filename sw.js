@@ -381,7 +381,11 @@
 //        Replace full-screen overlay with non-blocking top-center NES SMB1
 //        diorama featuring time-of-day biomes (1-1 Day, Sunset Dusk, 3-1 Night,
 //        1-4 Castle), Warp Pipe iris entrance, brick shatter, and Flagpole finale.
-const VERSION = 'jeemax-v161';
+// v162 - 7M+ OVERNIGHT INCUBATION SKIP & HEARTBEAT ESCROW:
+//        Active visible-tab timer gates a 40% Heartbeat advance (max 3/subj/day)
+//        on >=7m "Too hard" skips with an 18h overnight cooldown, Day-2 fresh-eyes
+//        resurfacing, and exact escrow deduction on solve or Vault dissection.
+const VERSION = 'jeemax-v162';
 
 const SHELL = [
   './',

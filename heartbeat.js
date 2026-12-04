@@ -61,6 +61,10 @@ export const LATE_NIGHT_END_HOUR = 5;           // 05:00 local
 export const LATE_NIGHT_MULTIPLIER = 0.50;      // x0.50 during 00:30–05:00 to block freeze-farming
 export const FREEZE_IDLE_LIMIT_MS = 35 * 60 * 1000;     // 35m max without solve/interaction
 export const STOPWATCH_MAX_FREEZE_MS = 3 * 3600 * 1000; // 3h continuous freeze cap
+export const INCUBATE_MIN_ACTIVE_SECS = 420;            // 7m active visible time before incubate-skip pays advance
+export const INCUBATE_ADVANCE_RATIO = 0.40;             // 40% advance (strictly below Dissection's 70%)
+export const INCUBATE_DAILY_CAP = 3;                    // max 3 credited incubations per subject per day
+export const INCUBATE_COOLDOWN_MS = 18 * 60 * 60 * 1000; // 18h overnight incubation window
 
 const STORAGE_KEY = 'jeemax_heartbeat_v1';
 const HB_SYNC_CHANNEL = 'jmax-hb-sync';
@@ -216,6 +220,7 @@ function _freshDaily(dateKey) {
         units: { physics: 0, chemistry: 0, maths: 0 },
         effectiveUnits: { physics: 0, chemistry: 0, maths: 0 },
         morningRawUnits: { physics: 0, chemistry: 0, maths: 0 },
+        incubatedCount: { physics: 0, chemistry: 0, maths: 0 },
         pactMins: 0,
         creditedIds: [],
         creditedPactHours: 0,
@@ -319,6 +324,11 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         chemistry: Math.max(0, Number(d.morningRawUnits && d.morningRawUnits.chemistry) || 0),
         maths: Math.max(0, Number(d.morningRawUnits && d.morningRawUnits.maths) || 0),
     };
+    const normIncubated = {
+        physics: Math.max(0, Math.floor(Number(d.incubatedCount && d.incubatedCount.physics) || 0)),
+        chemistry: Math.max(0, Math.floor(Number(d.incubatedCount && d.incubatedCount.chemistry) || 0)),
+        maths: Math.max(0, Math.floor(Number(d.incubatedCount && d.incubatedCount.maths) || 0)),
+    };
     const normSubjHrs = {
         physics: Math.max(0, Number(d.creditedSubjHours && d.creditedSubjHours.physics) || 0),
         chemistry: Math.max(0, Number(d.creditedSubjHours && d.creditedSubjHours.chemistry) || 0),
@@ -359,6 +369,7 @@ function _normalizeLoadedState(raw, now = Date.now()) {
             units: normUnits,
             effectiveUnits: normEffUnits,
             morningRawUnits: normMorningRaw,
+            incubatedCount: normIncubated,
             pactMins: Math.max(0, Number(d.pactMins) || 0),
             creditedIds: Array.isArray(d.creditedIds) ? d.creditedIds.slice(-1500).map(String) : [],
             creditedPactHours: Math.max(0, Number(d.creditedPactHours) || 0),
@@ -413,6 +424,11 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
                 physics: Math.max(a.daily.morningRawUnits.physics, b.daily.morningRawUnits.physics),
                 chemistry: Math.max(a.daily.morningRawUnits.chemistry, b.daily.morningRawUnits.chemistry),
                 maths: Math.max(a.daily.morningRawUnits.maths, b.daily.morningRawUnits.maths),
+            },
+            incubatedCount: {
+                physics: Math.max((a.daily.incubatedCount && a.daily.incubatedCount.physics) || 0, (b.daily.incubatedCount && b.daily.incubatedCount.physics) || 0),
+                chemistry: Math.max((a.daily.incubatedCount && a.daily.incubatedCount.chemistry) || 0, (b.daily.incubatedCount && b.daily.incubatedCount.chemistry) || 0),
+                maths: Math.max((a.daily.incubatedCount && a.daily.incubatedCount.maths) || 0, (b.daily.incubatedCount && b.daily.incubatedCount.maths) || 0),
             },
             pactMins: Math.max(a.daily.pactMins, b.daily.pactMins),
             creditedIds: ids,
@@ -848,11 +864,43 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     if (!subj) return { credited: false, reason: 'invalid-subject' };
 
     const qid = (q && q.id != null && q.id !== '') ? String(q.id) : null;
+    const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
+    const circNowMs = explicitNow ? opts.nowMs : Date.now();
     const baseWeight = getQuestionUnitWeight(q);
     let weight = baseWeight;
     let isVaultEveningExempt = false;
 
-    if (kind === 'dissection') {
+    if (kind === 'incubate') {
+        const activeSecs = Math.max(0, Number(opts && opts.activeSecs) || 0);
+        if (activeSecs < INCUBATE_MIN_ACTIVE_SECS) {
+            return { credited: false, reason: 'too-short', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        if (q && (q._hbEverSolved || (q.solveCount || 0) > 0 || q._hbVaultLocked30)) {
+            return { credited: false, reason: 'already-attempted', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        if (q && Number(q._hbIncubateAdvanceRatio) > 0) {
+            return { credited: false, reason: 'already-incubated', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        const incKey = qid ? `incubate:${qid}` : null;
+        if (qid && (_hb.daily.creditedIds.includes(qid) || _hb.daily.creditedIds.includes(`dissect:${qid}`) || _hb.daily.creditedIds.includes(incKey))) {
+            return { credited: false, reason: 'duplicate', subject: subj };
+        }
+        if (!_hb.daily.incubatedCount || typeof _hb.daily.incubatedCount !== 'object') {
+            _hb.daily.incubatedCount = { physics: 0, chemistry: 0, maths: 0 };
+        }
+        const curInc = _hb.daily.incubatedCount[subj] || 0;
+        if (curInc >= INCUBATE_DAILY_CAP) {
+            return { credited: false, reason: 'daily-cap', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        weight = round2(baseWeight * INCUBATE_ADVANCE_RATIO);
+        if (incKey) _hb.daily.creditedIds.push(incKey);
+        _hb.daily.incubatedCount[subj] = curInc + 1;
+        if (q && typeof q === 'object') {
+            q._hbIncubateAdvanceRatio = INCUBATE_ADVANCE_RATIO;
+            q.incubatedAt = new Date(circNowMs).toISOString();
+            q.incubateUntil = new Date(circNowMs + INCUBATE_COOLDOWN_MS).toISOString();
+        }
+    } else if (kind === 'dissection') {
         const reason = String((opts && opts.reason) ?? (q && q.errorReason) ?? '').trim();
         const note = String((opts && opts.note) ?? (q && q.dissectionNote) ?? '').trim();
         const quickTag = Boolean(opts && opts.quickTag);
@@ -865,11 +913,14 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
             return { credited: false, reason: 'duplicate', subject: subj };
         }
         if (dissectKey) _hb.daily.creditedIds.push(dissectKey);
+        const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.70);
         if (q && typeof q === 'object') {
             q._hbVaultLocked30 = true;
+            q._hbIncubateAdvanceRatio = 0;
+            q.incubateUntil = null;
             if (note) q.dissectionNote = note;
         }
-        weight = round2(baseWeight * 0.70);
+        weight = round2(baseWeight * Math.max(0, round3(0.70 - prevIncRatio)));
         isVaultEveningExempt = true;
     } else {
         if (qid && _hb.daily.creditedIds.includes(qid)) {
@@ -906,15 +957,18 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
                 weight = round2(baseWeight * 0.50);
                 isVaultEveningExempt = true;
             } else {
-                weight = round2(baseWeight * 1.00);
-                if (q && typeof q === 'object') q._hbEverSolved = true;
+                const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.99);
+                weight = round2(baseWeight * Math.max(0, round3(1.00 - prevIncRatio)));
+                if (q && typeof q === 'object') {
+                    q._hbEverSolved = true;
+                    q._hbIncubateAdvanceRatio = 0;
+                    q.incubateUntil = null;
+                }
             }
             if (qid) _hb.daily.creditedIds.push(qid);
         }
     }
 
-    const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
-    const circNowMs = explicitNow ? opts.nowMs : Date.now();
     const circ = getCircadianContext(circNowMs, { isVaultEveningExempt, fromExplicitNow: explicitNow });
 
     if (!_hb.daily.effectiveUnits || typeof _hb.daily.effectiveUnits !== 'object') {
@@ -4596,6 +4650,10 @@ export const Heartbeat = {
     openPactFromVoid,
     resetFromFlatline,
     interpolateSpectrum,
+    INCUBATE_MIN_ACTIVE_SECS,
+    INCUBATE_ADVANCE_RATIO,
+    INCUBATE_DAILY_CAP,
+    INCUBATE_COOLDOWN_MS,
 };
 
 try {
