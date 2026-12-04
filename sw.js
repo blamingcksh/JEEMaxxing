@@ -373,7 +373,11 @@
 //        Dial back chapter star halo radius/alpha, thin starburst needles,
 //        simplify orbital loops to a single crisp hairline ring, and soften
 //        filaments/static pinpoints for calmer horological restraint.
-const VERSION = 'jeemax-v159';
+// v160 - ACOUSTIC INSTRUMENTAL SOUND ENGINE & 26MB BLOAT REMOVAL:
+//        Delete legacy unused assets/sounds/ (~26MB), add sound-instruments.js
+//        (0KB physical modeling + 40ms body IRs) and <300KB CC0 real acoustic
+//        micro-kit sprites in assets/audio/ for 4 chamber ensembles.
+const VERSION = 'jeemax-v160';
 
 const SHELL = [
   './',
@@ -382,6 +386,8 @@ const SHELL = [
   './heartbeat.css',
   './heartbeat.js',
   './heartbeat-audio.js',
+  './sound-instruments.js',
+  './assets/audio/kit-manifest.js',
   './progress-chronicle.css',
   './progress-chronicle.js',
   './identity-media.css',
@@ -444,12 +450,14 @@ const SHELL = [
   './icons/icon-512.png',
   './icons/icon-512-maskable.png',
   './icons/apple-touch-icon-180.png',
-  // Real-recording beds are tiny MP3s — precache them so Rain (the default)
-  // and Café sound right on the very first OFFLINE launch of the installed
-  // iPad/iPhone app. The big generated WAVs stay runtime-cached on first use.
-  './assets/sounds/rain.mp3',
-  './assets/sounds/rain-roof.mp3',
-  './assets/sounds/cafe.mp3',
+  // CC0 acoustic micro-kit sprites (<300 KB total) replacing legacy 26 MB
+  // unused soundscape beds so real felt piano, guitar, cello, harp, marimba,
+  // and brushed foley work offline on first launch.
+  './assets/audio/felt-piano.mp3',
+  './assets/audio/nylon-guitar.mp3',
+  './assets/audio/cello-bowed.mp3',
+  './assets/audio/chamber-plucks.mp3',
+  './assets/audio/foley-kit.mp3',
   // KaTeX engine + CSS + fonts — vendored locally so math rendering works
   // offline and never depends on a CDN being reachable.
   './vendor/katex/katex.min.js',
@@ -575,7 +583,7 @@ self.addEventListener('fetch', (event) => {
   // for local files — index.html is served with ?v= hashing in some setups).
   // .html included so the manifest start_url (./index.html) is served from
   // cache offline; .woff2 for the vendored KaTeX fonts.
-  if (isLocal && url.pathname.includes('.') && !/(\.m?js|\.css|\.png|\.webmanifest|\.ico|\.woff2?|\.html|\.mp3|\.wav|\.svg)$/.test(url.pathname)) {
+  if (isLocal && url.pathname.includes('.') && !/(\.m?js|\.css|\.png|\.webmanifest|\.ico|\.woff2?|\.html|\.mp3|\.wav|\.svg|\.json)$/.test(url.pathname)) {
     return;
   }
 

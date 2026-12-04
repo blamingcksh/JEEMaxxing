@@ -27,6 +27,8 @@
  *         Beta/Alpha AM + velvet brown masking; subtle harmonic Solve Bloom on correct answers & streaks
  */
 
+import { createInstrumentEngine, createBodyConvolver } from './sound-instruments.js';
+
 const PREFS_KEY = 'jeemax_hb_audio_v1';
 
 const SCHEDULE_AHEAD_SECS = 0.14;
@@ -43,26 +45,27 @@ export const VIBES = Object.freeze({
         id: 'aperture',
         name: 'Aperture',
         label: 'APERTURE',
-        subtitle: 'Deep analytical flow · 108 BPM · Light felt pulse, warm melodic bass & airy velvet bed',
+        subtitle: 'Chamber focus · 108 BPM · Intimate felt piano, cello pizzicato & muted wood pulse',
+        ensemble: 'feltChamber',
         bpm: 108,
         scale: [0, 2, 4, 6, 7, 9, 11, 14, 16], // Lydian Add9
         motifLen: 12,
-        leadTimbre: 'prophetPluck',
+        leadTimbre: 'feltPiano',
         bassStyle: 'rolling',
         subStyle: 'steady',
         neuralAmHz: 15.0,    // Subliminal Low-Beta / SMR sustained attention peak
         neuralAmDepth: 0.08,
-        atmosLevel: 0.095,
-        atmosCutoff: 450,
-        subLevel: 0.30,
+        atmosLevel: 0.085,
+        atmosCutoff: 440,
+        subLevel: 0.28,
         bassLevel: 0.16,
-        padLevel: 0.17,
-        motifLevel: 0.095,
-        shimmerLevel: 0.24,
+        padLevel: 0.18,
+        motifLevel: 0.105,
+        shimmerLevel: 0.22,
         reverbWet: 0.42,
-        delayWet: 0.28,
-        percLevel: 0.020,
-        drive: 3.5,
+        delayWet: 0.26,
+        percLevel: 0.022,
+        drive: 3.2,
         accent: '#7dd3fc',
         chords: [
             { name: 'Imaj9',     pcs: [0, 4, 7, 11, 2],  next: [[1, 0.32], [3, 0.30], [4, 0.24], [5, 0.14]] },
@@ -77,26 +80,27 @@ export const VIBES = Object.freeze({
         id: 'aether',
         name: 'Aether',
         label: 'AETHER',
-        subtitle: 'Weightless drift · 84 BPM · Breathable analog pads, whisper ocean & celestial shimmer',
+        subtitle: 'Chamber drift · 84 BPM · Bowed cello ensemble, concert harp & airy hall shimmer',
+        ensemble: 'chamberStrings',
         bpm: 84,
         scale: [0, 2, 4, 6, 7, 9, 11, 14, 18], // Wide Lydian Maj9#11
         motifLen: 13,
-        leadTimbre: 'feltCelesta',
+        leadTimbre: 'harp',
         bassStyle: 'dronePulse',
         subStyle: 'heartbeat',
         neuralAmHz: 10.0,    // Subliminal Alpha relaxed conceptual insight
         neuralAmDepth: 0.075,
-        atmosLevel: 0.125,
-        atmosCutoff: 390,
-        subLevel: 0.22,
-        bassLevel: 0.11,
+        atmosLevel: 0.11,
+        atmosCutoff: 380,
+        subLevel: 0.21,
+        bassLevel: 0.12,
         padLevel: 0.21,
-        motifLevel: 0.075,
-        shimmerLevel: 0.38,
-        reverbWet: 0.56,
-        delayWet: 0.30,
-        percLevel: 0.008,
-        drive: 2.5,
+        motifLevel: 0.088,
+        shimmerLevel: 0.36,
+        reverbWet: 0.54,
+        delayWet: 0.28,
+        percLevel: 0.010,
+        drive: 2.4,
         accent: '#c4b5fd',
         chords: [
             { name: 'Imaj9#11',  pcs: [0, 4, 7, 11, 6],  next: [[1, 0.35], [2, 0.35], [3, 0.30]] },
@@ -110,26 +114,27 @@ export const VIBES = Object.freeze({
         id: 'kinetic',
         name: 'Kinetic',
         label: 'KINETIC',
-        subtitle: 'Forward velocity · 122 BPM · Crisp light pulse, buoyant bass & Mixolydian arps',
+        subtitle: 'Acoustic momentum · 122 BPM · Plucked nylon guitar, concert marimba & brushed groove',
+        ensemble: 'acousticMomentum',
         bpm: 122,
         scale: [0, 2, 4, 7, 9, 10, 14, 16], // Bright Mixolydian Add9
         motifLen: 8,
-        leadTimbre: 'analogArp',
+        leadTimbre: 'marimba',
         bassStyle: 'syncopated',
         subStyle: 'drive',
         neuralAmHz: 16.5,    // Subliminal Mid-Beta alertness
         neuralAmDepth: 0.085,
-        atmosLevel: 0.075,
-        atmosCutoff: 510,
-        subLevel: 0.35,
+        atmosLevel: 0.068,
+        atmosCutoff: 500,
+        subLevel: 0.33,
         bassLevel: 0.18,
-        padLevel: 0.14,
-        motifLevel: 0.105,
-        shimmerLevel: 0.18,
+        padLevel: 0.15,
+        motifLevel: 0.11,
+        shimmerLevel: 0.17,
         reverbWet: 0.32,
-        delayWet: 0.26,
-        percLevel: 0.030,
-        drive: 5.0,
+        delayWet: 0.25,
+        percLevel: 0.032,
+        drive: 4.5,
         accent: '#6ee7b7',
         chords: [
             { name: 'Iadd9',     pcs: [0, 4, 7, 2, 10],  next: [[1, 0.36], [2, 0.34], [3, 0.30]] },
@@ -143,7 +148,8 @@ export const VIBES = Object.freeze({
         id: 'solstice',
         name: 'Solstice',
         label: 'SOLSTICE',
-        subtitle: 'Golden analog warmth · 98 BPM · Vintage Rhodes tines, airy sub & sunlit Maj9 bloom',
+        subtitle: 'Golden studio · 98 BPM · Vintage tine Rhodes, nylon guitar, upright pizzicato & brushes',
+        ensemble: 'goldenStudio',
         bpm: 98,
         scale: [0, 2, 4, 7, 9, 11, 14, 16], // Golden Major 9 / Pentatonic-Add9
         motifLen: 11,
@@ -152,17 +158,17 @@ export const VIBES = Object.freeze({
         subStyle: 'warm',
         neuralAmHz: 10.8,    // Subliminal Upper-Alpha creative flow
         neuralAmDepth: 0.075,
-        atmosLevel: 0.10,
-        atmosCutoff: 470,
-        subLevel: 0.27,
+        atmosLevel: 0.09,
+        atmosCutoff: 460,
+        subLevel: 0.26,
         bassLevel: 0.15,
         padLevel: 0.19,
-        motifLevel: 0.105,
-        shimmerLevel: 0.30,
-        reverbWet: 0.46,
-        delayWet: 0.30,
-        percLevel: 0.018,
-        drive: 3.0,
+        motifLevel: 0.11,
+        shimmerLevel: 0.28,
+        reverbWet: 0.44,
+        delayWet: 0.28,
+        percLevel: 0.020,
+        drive: 2.8,
         accent: '#fcd34d',
         chords: [
             { name: 'Imaj9',     pcs: [0, 4, 7, 11, 2],  next: [[1, 0.36], [2, 0.34], [3, 0.30]] },
@@ -289,6 +295,16 @@ let _delayR = null;
 let _flatlineGain = null;
 let _analyserL = null;
 let _analyserR = null;
+
+// Acoustic Instrument Engine & 3D Depth / Body Convolver Buses
+let _instruments = null;
+let _bodyPianoSend = null;
+let _bodyStringSend = null;
+let _bodyWarmSend = null;
+let _closeBus = null;
+let _midBus = null;
+let _farBus = null;
+let _lastSoloMidi = null;
 
 // Pre-built Buffers
 let _velvetBrownBuffer = null;
@@ -717,6 +733,17 @@ function _teardownGraph() {
     _flatlineGain = null;
     _analyserL = null;
     _analyserR = null;
+    if (_instruments) {
+        try { _instruments.dispose(); } catch (_) {}
+        _instruments = null;
+    }
+    _bodyPianoSend = null;
+    _bodyStringSend = null;
+    _bodyWarmSend = null;
+    _closeBus = null;
+    _midBus = null;
+    _farBus = null;
+    _lastSoloMidi = null;
     _velvetBrownBuffer = null;
     _crispNoiseBuffer = null;
     _paramLast = Object.create(null);
@@ -1189,6 +1216,55 @@ function _buildGraph() {
     delRevTap.gain.value = 0.28;
     _delayWet.connect(delRevTap).connect(_reverbSend);
 
+    // 3D Soundstage Depth Buses (Close-Mic / Mid-Room / Far Hall+Neural AM)
+    _closeBus = ac.createGain();
+    _closeBus.gain.value = 1.0;
+    _closeBus.connect(_duckBus);
+    const closeRevTap = ac.createGain();
+    closeRevTap.gain.value = 0.12;
+    _closeBus.connect(closeRevTap).connect(_reverbSend);
+
+    _midBus = ac.createGain();
+    _midBus.gain.value = 1.0;
+    _midBus.connect(_duckBus);
+    const midRevTap = ac.createGain();
+    midRevTap.gain.value = 0.28;
+    _midBus.connect(midRevTap).connect(_reverbSend);
+    const midDelTap = ac.createGain();
+    midDelTap.gain.value = 0.16;
+    _midBus.connect(midDelTap).connect(_delaySend);
+
+    _farBus = ac.createGain();
+    _farBus.gain.value = 1.0;
+    _farBus.connect(_neuralAmBus);
+    const farRevTap = ac.createGain();
+    farRevTap.gain.value = 0.48;
+    _farBus.connect(farRevTap).connect(_reverbSend);
+
+    // 40 ms Procedural Instrument Body Convolvers (soundboard / cello cavity / warm cabinet)
+    const _wireBodySend = (kind) => {
+        const send = ac.createGain();
+        send.gain.value = 0.40;
+        const conv = createBodyConvolver(ac, kind);
+        const wet = ac.createGain();
+        wet.gain.value = 0.46;
+        const revTap = ac.createGain();
+        revTap.gain.value = 0.22;
+        send.connect(conv).connect(wet);
+        wet.connect(_duckBus);
+        wet.connect(revTap).connect(_reverbSend);
+        return send;
+    };
+    _bodyPianoSend = _wireBodySend('soundboard');
+    _bodyStringSend = _wireBodySend('celloBody');
+    _bodyWarmSend = _wireBodySend('warmCab');
+
+    // Instantiate Hybrid Physical-Modeling + CC0 Micro-Kit Instrument Engine (non-blocking kit load)
+    _instruments = createInstrumentEngine(ac, {
+        onVoiceCleaned: () => { _voicesCleaned += 1; },
+    });
+    _instruments.loadMicroKit();
+
     // Master Chain Wiring (Music Bed goes through _bedDuckGain; _sfxBus enters cleanly at _warmthEq)
     _duckBus.connect(_toneFilter);
     _toneFilter.connect(_bedDuckGain);
@@ -1282,9 +1358,36 @@ function _buildGraph() {
     return ac;
 }
 
-// ── Studio-Grade Synthesized Instruments ────────────────────────────────────
+// ── Studio-Grade Hybrid Acoustic Instruments & Performance Brain ────────────
 
-/** Organic Felt-Mallet Sub-Thump with crisp beater knock & NaN-safe room sidechain pump. */
+const _freqToMidiFloat = (hz) => 69 + 12 * Math.log2(Math.max(20, hz) / 440);
+
+/** Chord-tone gravity: pull strong beats toward active chord pitches while keeping smooth contour. */
+function _resolveMotifMidi(deg, oct, isStrongBeat) {
+    const base = _scaleMidi(deg, oct);
+    if (!isStrongBeat) return base;
+    const vibe = _vibe();
+    const chord = vibe.chords[_chordIdx % vibe.chords.length];
+    if (!chord || !chord.pcs || !chord.pcs.length) return base;
+    const root = _rootMidi();
+    let best = base;
+    let bestDist = Infinity;
+    for (let i = 0; i < chord.pcs.length; i++) {
+        const pc = ((root + chord.pcs[i]) % 12 + 12) % 12;
+        for (let shift = -12; shift <= 12; shift++) {
+            const cand = base + shift;
+            if (((cand % 12) + 12) % 12 !== pc) continue;
+            const d = Math.abs(shift);
+            if (d < bestDist) {
+                bestDist = d;
+                best = cand;
+            }
+        }
+    }
+    return bestDist <= 3 ? best : base;
+}
+
+/** Organic Felt-Mallet Sub-Thump + Muted Acoustic Bass Kick & NaN-safe room sidechain pump. */
 function _schedSubThump(ac, time, vel, duckAmount, levelScale = 1.0) {
     const t = Math.max(ac.currentTime + 0.004, time);
     const out = _subDirectBus || _toneFilter;
@@ -1293,55 +1396,53 @@ function _schedSubThump(ac, time, vel, duckAmount, levelScale = 1.0) {
     const osc = ac.createOscillator();
     const g = ac.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(94, t);
-    osc.frequency.exponentialRampToValueAtTime(46, t + 0.088);
-    osc.frequency.exponentialRampToValueAtTime(42, t + 0.21);
+    osc.frequency.setValueAtTime(92, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + 0.088);
+    osc.frequency.exponentialRampToValueAtTime(41, t + 0.21);
 
-    const peak = clamp(0.32 * vel * levelScale, 0.001, 0.42);
+    const peak = clamp(0.28 * vel * levelScale, 0.001, 0.38);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak, t + 0.007);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
     osc.connect(g).connect(out);
 
     // 2. Warm felt-mallet chest knock (audible on iPad & laptop speakers)
     const knock = ac.createOscillator();
     const kg = ac.createGain();
     knock.type = 'triangle';
-    knock.frequency.setValueAtTime(240, t);
-    knock.frequency.exponentialRampToValueAtTime(80, t + 0.048);
+    knock.frequency.setValueAtTime(220, t);
+    knock.frequency.exponentialRampToValueAtTime(76, t + 0.048);
     kg.gain.setValueAtTime(0.0001, t);
-    kg.gain.linearRampToValueAtTime(peak * 0.24, t + 0.003);
-    kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.058);
+    kg.gain.linearRampToValueAtTime(peak * 0.20, t + 0.003);
+    kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.056);
     knock.connect(kg).connect(out);
 
-    const cleanList = [osc, g, knock, kg];
-
-    // 3. Soft 14ms low-passed felt beater transient (organic Nils Frahm / Kiasmos warmth)
-    if (_crispNoiseBuffer) {
-        const beater = ac.createBufferSource();
-        beater.buffer = _crispNoiseBuffer;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 520;
-        bp.Q.value = 1.4;
-        const bg = ac.createGain();
-        bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.linearRampToValueAtTime(peak * 0.14, t + 0.002);
-        bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
-        beater.connect(bp).connect(bg).connect(out);
-        beater.start(t, _rng() * 0.2, 0.025);
-        cleanList.push(beater, bp, bg);
-    }
-
-    _autoDisconnect(osc, cleanList);
+    _autoDisconnect(osc, [osc, g, knock, kg]);
     osc.start(t);
     knock.start(t);
-    osc.stop(t + 0.29);
-    knock.stop(t + 0.068);
+    osc.stop(t + 0.28);
+    knock.stop(t + 0.066);
+
+    // 3. Acoustic muted studio bass-drum skin layer (real felt beater resonance)
+    if (_instruments) {
+        _instruments.playFoley({
+            id: 'kick',
+            time: t,
+            amp: clamp(0.095 * vel * levelScale, 0.002, 0.17),
+            lpFreq: 1400,
+            pitchJitter: 0.03,
+            destinations: {
+                dry: out,
+                dryGain: 1.0,
+                rev: _reverbSend,
+                revGain: 0.08,
+            },
+        });
+    }
 
     // Smooth hypnotic sidechain breathing (linearRamp = 100% immune to WebKit zero-crossing NaN!)
     if (_duckBus && duckAmount > 0.03) {
-        const floor = clamp(1.0 - duckAmount * vel, 0.56, 0.96);
+        const floor = clamp(1.0 - duckAmount * vel, 0.58, 0.96);
         try {
             const cur = clamp(Number.isFinite(_duckBus.gain.value) ? _duckBus.gain.value : 1.0, 0.15, 1.0);
             _duckBus.gain.cancelScheduledValues(t);
@@ -1352,9 +1453,12 @@ function _schedSubThump(ac, time, vel, duckAmount, levelScale = 1.0) {
     }
 }
 
-/** Warm rounded melodic sub-bass (pure sine + soft triangle, zero harsh sawtooth pressure). */
-function _schedRollingBass(ac, time, freq, dur, vel, filterOpen = 0.5) {
+/** Acoustic Cello/Upright Pizzicato + Warm Rounded Sub-Bass Foundation. */
+function _schedRollingBass(ac, time, midi, dur, vel, filterOpen = 0.5, ensemble = 'feltChamber') {
     const t = Math.max(ac.currentTime + 0.004, time);
+    const freq = midiToFreq(midi);
+
+    // 1. Clean warm sub anchor (guarantees consistent sub weight on headphones & speakers)
     const sub = ac.createOscillator();
     const warm = ac.createOscillator();
     const lp = ac.createBiquadFilter();
@@ -1366,80 +1470,308 @@ function _schedRollingBass(ac, time, freq, dur, vel, filterOpen = 0.5) {
     warm.frequency.setValueAtTime(freq, t);
     warm.detune.value = -4;
 
-    const fPeak = _nyquistSafe(ac, 220 + filterOpen * 340 * vel);
+    const fPeak = _nyquistSafe(ac, 190 + filterOpen * 260 * vel);
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(fPeak, t);
-    lp.frequency.exponentialRampToValueAtTime(Math.max(90, freq * 1.4), t + Math.min(dur, 0.24));
-    lp.Q.value = 1.25;
+    lp.frequency.exponentialRampToValueAtTime(Math.max(85, freq * 1.35), t + Math.min(dur, 0.24));
+    lp.Q.value = 1.1;
 
-    const peak = clamp(0.14 * vel, 0.001, 0.21);
+    const peak = clamp(0.115 * vel, 0.001, 0.18);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     sub.connect(lp);
     warm.connect(lp);
-    lp.connect(g).connect(_duckBus);
+    lp.connect(g).connect(_closeBus || _duckBus);
 
     _autoDisconnect(sub, [sub, warm, lp, g]);
     sub.start(t);
     warm.start(t);
     sub.stop(t + dur + 0.03);
     warm.stop(t + dur + 0.03);
+
+    // 2. Acoustic fingered cello pizzicato (or deep bowed cello swell for Aether)
+    if (_instruments) {
+        if (ensemble === 'chamberStrings') {
+            _instruments.playBowedEnsembleNote({
+                midi: midi + 12,
+                time: t,
+                dur: Math.max(1.2, dur * 1.35),
+                vel: clamp(vel * 0.78, 0.15, 1.0),
+                amp: 0.068,
+                atk: 0.28,
+                rel: 0.55,
+                pan: -0.08,
+                filterLift: filterOpen * 0.75,
+                vibrato: true,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.68,
+                    body: _bodyStringSend,
+                    bodyGain: 0.55,
+                    rev: _reverbSend,
+                    revGain: 0.36,
+                },
+            });
+        } else {
+            _instruments.playZoneNote({
+                bank: 'pizzBass',
+                midi,
+                time: t,
+                dur: Math.max(0.28, dur * 1.1),
+                vel: clamp(vel, 0.15, 1.15),
+                amp: 0.145,
+                atk: 0.004,
+                rel: Math.min(0.26, dur * 0.45),
+                pan: ensemble === 'goldenStudio' ? -0.10 : 0.06,
+                lpFreq: 950 + filterOpen * 950,
+                destinations: {
+                    dry: _closeBus || _duckBus,
+                    dryGain: 0.88,
+                    body: _bodyStringSend,
+                    bodyGain: 0.52,
+                    rev: _reverbSend,
+                    revGain: 0.14,
+                },
+            });
+        }
+    }
 }
 
 /**
- * Airy Voice-Led Analog Ensemble Pad (transparent triangle+sine per voice + breathing LPF
- * + dedicated +12 Octave Shimmer bow voices, all explicitly disconnected on end).
+ * Expressive Chamber Ensemble Chords (Rolled Felt Piano / Bowed Cello Strings /
+ * Strummed Nylon Guitar / Vintage Tine Rhodes) + Octave-Up Bowed Shimmer Halo.
  */
-function _schedAnalogEnsemblePad(ac, time, midiNotes, durSecs, level = 1.0, filterLift = 0.7, fastFirstBar = false) {
+function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLift = 0.7, fastFirstBar = false, ensemble = 'feltChamber', cocoon = 0) {
     const t = Math.max(ac.currentTime + 0.004, time);
-    const pans = [-0.68, 0.64, -0.32, 0.38];
-    const attack = fastFirstBar ? Math.min(1.1, durSecs * 0.16) : Math.min(2.8, durSecs * 0.30);
-    const release = Math.min(3.8, durSecs * 0.36);
+    const pans = [-0.58, 0.54, -0.28, 0.34];
+    const voiceContour = [0.78, 0.72, 0.86, 0.98];
+    const rollStep = ensemble === 'chamberStrings'
+        ? 0.115
+        : (ensemble === 'acousticMomentum' ? 0.022 : 0.036);
+    const isDownRoll = _chapter === 'exhale';
+
+    // Subtle upright damper pedal breath on intimate piano/Rhodes chord changes
+    if (_instruments && cocoon < 0.5 && (ensemble === 'feltChamber' || ensemble === 'goldenStudio')) {
+        _instruments.playFoley({
+            id: 'pedal',
+            time: t,
+            amp: clamp(0.018 * level, 0.002, 0.028),
+            pan: -0.14,
+            lpFreq: 1200,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.7,
+                rev: _reverbSend,
+                revGain: 0.35,
+            },
+        });
+    }
 
     midiNotes.forEach((midi, idx) => {
+        const orderIdx = isDownRoll ? (midiNotes.length - 1 - idx) : idx;
+        const noteTime = t + orderIdx * rollStep + (_rng() - 0.5) * 0.006;
+        const panVal = pans[idx % pans.length];
+        const vel = clamp(level * voiceContour[idx % voiceContour.length], 0.08, 1.15);
+
+        if (_instruments && ensemble === 'feltChamber') {
+            // Rolled Intimate Felt Piano + subtle warm bowed cello cushion on lower/inner voices
+            _instruments.playZoneNote({
+                bank: 'feltPiano',
+                midi,
+                time: noteTime,
+                dur: Math.min(durSecs, 4.4),
+                vel,
+                amp: 0.115,
+                atk: 0.008,
+                rel: 1.45,
+                pan: panVal * 0.75,
+                lpFreq: 2100 + filterLift * 1800,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.85,
+                    body: _bodyPianoSend,
+                    bodyGain: 0.62,
+                    rev: _reverbSend,
+                    revGain: 0.40,
+                },
+            });
+            if (idx === 0 || idx === 2) {
+                _instruments.playBowedEnsembleNote({
+                    midi,
+                    time: t + idx * 0.08,
+                    dur: durSecs,
+                    vel: vel * 0.68,
+                    amp: 0.048,
+                    atk: fastFirstBar ? Math.min(1.0, durSecs * 0.18) : Math.min(2.5, durSecs * 0.32),
+                    rel: Math.min(3.4, durSecs * 0.35),
+                    pan: panVal,
+                    filterLift,
+                    vibrato: true,
+                    destinations: {
+                        dry: _farBus || _neuralAmBus || _duckBus,
+                        dryGain: 0.78,
+                        body: _bodyStringSend,
+                        bodyGain: 0.42,
+                        rev: _reverbSend,
+                        revGain: 0.48,
+                    },
+                });
+            }
+            return;
+        }
+
+        if (_instruments && ensemble === 'chamberStrings') {
+            // Lush Bowed Cello & Chamber Strings Ensemble
+            _instruments.playBowedEnsembleNote({
+                midi: idx === 3 ? midi + 12 : midi,
+                time: noteTime,
+                dur: durSecs,
+                vel: vel * (idx === 3 ? 0.72 : 0.92),
+                amp: 0.072,
+                atk: fastFirstBar ? Math.min(1.1, durSecs * 0.16) : Math.min(2.8, durSecs * 0.32),
+                rel: Math.min(3.6, durSecs * 0.36),
+                pan: panVal,
+                filterLift,
+                vibrato: true,
+                destinations: {
+                    dry: _farBus || _neuralAmBus || _duckBus,
+                    dryGain: 0.85,
+                    body: _bodyStringSend,
+                    bodyGain: 0.54,
+                    rev: _reverbSend,
+                    revGain: 0.56,
+                },
+            });
+            return;
+        }
+
+        if (_instruments && ensemble === 'acousticMomentum') {
+            // Strummed Nylon Guitar Chord + gentle warm string glue underneath
+            _instruments.playZoneNote({
+                bank: 'nylonGuitar',
+                midi,
+                time: noteTime,
+                dur: Math.min(durSecs, 3.2),
+                vel,
+                amp: 0.105,
+                atk: 0.005,
+                rel: 0.95,
+                pan: panVal * 0.7,
+                lpFreq: 2500 + filterLift * 2000,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.86,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.58,
+                    rev: _reverbSend,
+                    revGain: 0.32,
+                    del: _delaySend,
+                    delGain: 0.16,
+                },
+            });
+            if (idx === 1 || idx === 3) {
+                _instruments.playBowedEnsembleNote({
+                    midi,
+                    time: t + idx * 0.09,
+                    dur: durSecs,
+                    vel: vel * 0.56,
+                    amp: 0.042,
+                    atk: fastFirstBar ? 0.9 : 2.2,
+                    rel: 2.8,
+                    pan: panVal,
+                    filterLift,
+                    vibrato: true,
+                    destinations: {
+                        dry: _farBus || _neuralAmBus || _duckBus,
+                        dryGain: 0.75,
+                        body: _bodyStringSend,
+                        bodyGain: 0.38,
+                        rev: _reverbSend,
+                        revGain: 0.42,
+                    },
+                });
+            }
+            return;
+        }
+
+        if (_instruments && ensemble === 'goldenStudio') {
+            // Rolled Vintage Tine Rhodes + Stereo Tremolo + warm string bed
+            _instruments.playRhodesNote({
+                midi,
+                time: noteTime,
+                dur: Math.min(durSecs, 3.8),
+                vel,
+                amp: 0.072,
+                pan: panVal * 0.72,
+                tremolo: idx >= 2,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.82,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.52,
+                    rev: _reverbSend,
+                    revGain: 0.42,
+                    del: _delaySend,
+                    delGain: 0.14,
+                },
+            });
+            if (idx === 0 || idx === 2) {
+                _instruments.playBowedEnsembleNote({
+                    midi,
+                    time: t + idx * 0.09,
+                    dur: durSecs,
+                    vel: vel * 0.62,
+                    amp: 0.044,
+                    atk: fastFirstBar ? 1.0 : 2.4,
+                    rel: 3.0,
+                    pan: panVal,
+                    filterLift,
+                    vibrato: true,
+                    destinations: {
+                        dry: _farBus || _neuralAmBus || _duckBus,
+                        dryGain: 0.74,
+                        body: _bodyStringSend,
+                        bodyGain: 0.38,
+                        rev: _reverbSend,
+                        revGain: 0.44,
+                    },
+                });
+            }
+            return;
+        }
+
+        // Ultra-safe analog fallback if instruments engine wasn't built
         const freq = midiToFreq(midi);
         const oTri = ac.createOscillator();
         const oSin = ac.createOscillator();
         const lp = ac.createBiquadFilter();
-        const pan = _createStereoPanner(ac, pans[idx % pans.length]);
+        const pan = _createStereoPanner(ac, panVal);
         const g = ac.createGain();
-
-        const drift = (Math.random() - 0.5) * 4.5;
         oTri.type = 'triangle';
         oSin.type = 'sine';
-        oTri.frequency.setValueAtTime(freq, t);
-        oSin.frequency.setValueAtTime(freq, t);
-        oTri.detune.value = (idx % 2 === 0 ? -6 : 6) + drift;
-        oSin.detune.value = (idx % 2 === 0 ? 5 : -5) + drift * 0.7;
-
-        const startCut = _nyquistSafe(ac, 260 + idx * 70);
-        const peakCut = _nyquistSafe(ac, 620 + filterLift * 880 + idx * 120);
-        const endCut = _nyquistSafe(ac, 300 + idx * 60);
+        oTri.frequency.setValueAtTime(freq, noteTime);
+        oSin.frequency.setValueAtTime(freq, noteTime);
         lp.type = 'lowpass';
-        lp.Q.value = 0.85;
-        lp.frequency.setValueAtTime(startCut, t);
-        lp.frequency.exponentialRampToValueAtTime(peakCut, t + durSecs * 0.48);
-        lp.frequency.exponentialRampToValueAtTime(endCut, t + durSecs);
-
-        const voicePeak = clamp(0.034 * level * (idx >= 2 ? 0.85 : 1.0), 0.0008, 0.065);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(voicePeak, t + attack);
-        g.gain.setValueAtTime(voicePeak, t + Math.max(attack + 0.25, durSecs - release));
-        g.gain.exponentialRampToValueAtTime(0.0001, t + durSecs + 0.25);
-
+        lp.frequency.setValueAtTime(_nyquistSafe(ac, 620 + filterLift * 880), noteTime);
+        const attack = fastFirstBar ? Math.min(1.1, durSecs * 0.16) : Math.min(2.8, durSecs * 0.30);
+        const release = Math.min(3.8, durSecs * 0.36);
+        const voicePeak = clamp(0.032 * level, 0.0008, 0.062);
+        g.gain.setValueAtTime(0.0001, noteTime);
+        g.gain.linearRampToValueAtTime(voicePeak, noteTime + attack);
+        g.gain.setValueAtTime(voicePeak, noteTime + Math.max(attack + 0.25, durSecs - release));
+        g.gain.exponentialRampToValueAtTime(0.0001, noteTime + durSecs + 0.25);
         oTri.connect(lp);
         oSin.connect(lp);
         lp.connect(pan).connect(g);
         g.connect(_neuralAmBus || _duckBus);
         g.connect(_reverbSend);
-
         _autoDisconnect(oTri, [oTri, oSin, lp, pan, g]);
-        oTri.start(t);
-        oSin.start(t);
-        oTri.stop(t + durSecs + 0.35);
-        oSin.stop(t + durSecs + 0.35);
+        oTri.start(noteTime);
+        oSin.start(noteTime);
+        oTri.stop(noteTime + durSecs + 0.35);
+        oSin.stop(noteTime + durSecs + 0.35);
     });
 
     // True Octave-Up (+12) Bowed Shimmer Halo Voices
@@ -1452,7 +1784,7 @@ function _schedAnalogEnsemblePad(ac, time, midiNotes, durSecs, level = 1.0, filt
             osc.type = 'sine';
             osc.frequency.setValueAtTime(midiToFreq(sm), t);
             osc.detune.value = (idx === 0 ? -4 : 4) + (Math.random() - 0.5) * 3.5;
-            const sPeak = clamp(0.022 * level * (0.5 + 0.5 * filterLift), 0.0005, 0.055);
+            const sPeak = clamp(0.020 * level * (0.5 + 0.5 * filterLift), 0.0005, 0.048);
             sg.gain.setValueAtTime(0.0001, t);
             sg.gain.linearRampToValueAtTime(sPeak, t + Math.min(2.2, durSecs * 0.35));
             sg.gain.exponentialRampToValueAtTime(0.0001, t + durSecs + 0.2);
@@ -1464,141 +1796,297 @@ function _schedAnalogEnsemblePad(ac, time, midiNotes, durSecs, level = 1.0, filt
     }
 }
 
-/** Vibe-specific lead motif voice (Prophet felt-pluck / Celesta / Analog Arp / Vintage Rhodes). */
+/** Vibe-specific acoustic lead motif voice (Felt Piano / Concert Harp / Marimba+Guitar / Vintage Tine Rhodes). */
 function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7) {
     const t = Math.max(ac.currentTime + 0.004, time);
+    const midi = _freqToMidiFloat(freq);
+    const vNorm = clamp(vel, 0.05, 1.35);
+
+    if (_instruments) {
+        if (timbre === 'feltPiano' || timbre === 'prophetPluck') {
+            _instruments.playZoneNote({
+                bank: 'feltPiano',
+                midi,
+                time: t,
+                dur: 1.85,
+                vel: vNorm,
+                amp: 0.115,
+                atk: 0.005,
+                rel: 0.72,
+                pan: panPos,
+                lpFreq: 2100 + filterOpen * 2200,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.85,
+                    body: _bodyPianoSend,
+                    bodyGain: 0.65,
+                    rev: _reverbSend,
+                    revGain: 0.36,
+                    del: _delaySend,
+                    delGain: 0.22,
+                },
+            });
+            return;
+        }
+
+        if (timbre === 'harp' || timbre === 'feltCelesta') {
+            _instruments.playZoneNote({
+                bank: 'harp',
+                midi,
+                time: t,
+                dur: 2.05,
+                vel: vNorm,
+                amp: 0.11,
+                atk: 0.006,
+                rel: 0.85,
+                pan: panPos,
+                lpFreq: 2400 + filterOpen * 2400,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.76,
+                    body: _bodyPianoSend,
+                    bodyGain: 0.56,
+                    rev: _reverbSend,
+                    revGain: 0.50,
+                    del: _delaySend,
+                    delGain: 0.26,
+                    shim: _shimmerSend,
+                    shimGain: 0.28,
+                },
+            });
+            return;
+        }
+
+        if (timbre === 'marimba' || timbre === 'analogArp') {
+            const useGuitar = _rng() < 0.42;
+            _instruments.playZoneNote({
+                bank: useGuitar ? 'nylonGuitar' : 'marimba',
+                midi,
+                time: t,
+                dur: useGuitar ? 1.25 : 0.75,
+                vel: vNorm,
+                amp: useGuitar ? 0.11 : 0.115,
+                atk: 0.004,
+                rel: useGuitar ? 0.48 : 0.32,
+                pan: panPos,
+                lpFreq: 2600 + filterOpen * 2400,
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.88,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.58,
+                    rev: _reverbSend,
+                    revGain: 0.28,
+                    del: _delaySend,
+                    delGain: 0.26,
+                },
+            });
+            return;
+        }
+
+        if (timbre === 'vintageRhodes') {
+            if (_rng() < 0.24) {
+                _instruments.playZoneNote({
+                    bank: 'nylonGuitar',
+                    midi,
+                    time: t,
+                    dur: 1.45,
+                    vel: vNorm * 0.92,
+                    amp: 0.105,
+                    atk: 0.005,
+                    rel: 0.55,
+                    pan: panPos,
+                    lpFreq: 2400 + filterOpen * 2000,
+                    destinations: {
+                        dry: _midBus || _duckBus,
+                        dryGain: 0.84,
+                        body: _bodyWarmSend,
+                        bodyGain: 0.56,
+                        rev: _reverbSend,
+                        revGain: 0.36,
+                        del: _delaySend,
+                        delGain: 0.24,
+                    },
+                });
+            } else {
+                _instruments.playRhodesNote({
+                    freq,
+                    time: t,
+                    dur: 1.45,
+                    vel: vNorm,
+                    amp: 0.105,
+                    pan: panPos,
+                    tremolo: false,
+                    destinations: {
+                        dry: _midBus || _duckBus,
+                        dryGain: 0.86,
+                        body: _bodyWarmSend,
+                        bodyGain: 0.52,
+                        rev: _reverbSend,
+                        revGain: 0.38,
+                        del: _delaySend,
+                        delGain: 0.24,
+                    },
+                });
+            }
+            return;
+        }
+    }
+
+    // Fallback pure synthesis if called on fallback FX context
     const pan = _createStereoPanner(ac, panPos);
     const g = ac.createGain();
-
-    if (timbre === 'feltCelesta') {
-        const car = ac.createOscillator();
-        const over = ac.createOscillator();
-        const ovG = ac.createGain();
-        const drift = (Math.random() - 0.5) * 4.0;
-        car.type = 'sine';
-        over.type = 'triangle';
-        car.frequency.setValueAtTime(freq, t);
-        over.frequency.setValueAtTime(freq * 2.0025, t);
-        car.detune.value = drift;
-        over.detune.value = drift;
-        ovG.gain.setValueAtTime(0.18 * vel, t);
-        ovG.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-
-        const dur = 2.4;
-        const peak = clamp(0.068 * vel, 0.0006, 0.12);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + 0.022);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-        car.connect(pan);
-        over.connect(ovG).connect(pan);
-        pan.connect(g);
-        g.connect(_duckBus);
-        g.connect(_reverbSend);
-        g.connect(_delaySend);
-        if (_shimmerSend) g.connect(_shimmerSend);
-
-        _autoDisconnect(car, [car, over, ovG, pan, g]);
-        car.start(t); over.start(t);
-        car.stop(t + dur + 0.06); over.stop(t + dur + 0.06);
-        return;
-    }
-
-    if (timbre === 'vintageRhodes') {
-        const car = ac.createOscillator();
-        const mod = ac.createOscillator();
-        const modG = ac.createGain();
-        const drift = (Math.random() - 0.5) * 4.0;
-        car.type = 'sine';
-        mod.type = 'sine';
-        car.frequency.setValueAtTime(freq, t);
-        mod.frequency.setValueAtTime(freq * 2.0025, t);
-        car.detune.value = drift;
-        mod.detune.value = drift;
-        modG.gain.setValueAtTime(freq * 0.78 * vel, t);
-        modG.gain.exponentialRampToValueAtTime(1.0, t + 0.22);
-
-        const dur = 1.45;
-        const peak = clamp(0.095 * vel, 0.0006, 0.16);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-        mod.connect(modG).connect(car.frequency);
-        car.connect(pan).connect(g);
-        g.connect(_duckBus);
-        g.connect(_reverbSend);
-        g.connect(_delaySend);
-
-        _autoDisconnect(car, [car, mod, modG, pan, g]);
-        car.start(t); mod.start(t);
-        car.stop(t + dur + 0.05); mod.stop(t + dur + 0.05);
-        return;
-    }
-
-    const isArp = timbre === 'analogArp';
-    const o1 = ac.createOscillator();
-    const o2 = ac.createOscillator();
-    const lp = ac.createBiquadFilter();
-    const drift = (Math.random() - 0.5) * 4.5;
-    o1.type = 'sawtooth';
-    o2.type = 'triangle';
-    o1.frequency.setValueAtTime(freq, t);
-    o2.frequency.setValueAtTime(freq, t);
-    o1.detune.value = (isArp ? -6 : -4) + drift;
-    o2.detune.value = (isArp ? 6 : 4) + drift;
-
-    const cutStart = _nyquistSafe(ac, (isArp ? 3200 : 2400) * (0.55 + 0.55 * filterOpen));
-    const cutEnd = _nyquistSafe(ac, isArp ? 320 : 250);
-    lp.type = 'lowpass';
-    lp.Q.value = isArp ? 2.8 : 2.1;
-    lp.frequency.setValueAtTime(cutStart, t);
-    lp.frequency.exponentialRampToValueAtTime(cutEnd, t + (isArp ? 0.11 : 0.16));
-
-    const dur = isArp ? 0.42 : 0.78;
-    const peak = clamp((isArp ? 0.092 : 0.088) * vel, 0.0006, 0.16);
+    const car = ac.createOscillator();
+    car.type = 'sine';
+    car.frequency.setValueAtTime(freq, t);
+    const peak = clamp(0.075 * vNorm, 0.0006, 0.14);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-
-    o1.connect(lp);
-    o2.connect(lp);
-    lp.connect(pan).connect(g);
+    g.gain.linearRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    car.connect(pan).connect(g);
     g.connect(_duckBus);
-    g.connect(_delaySend);
     g.connect(_reverbSend);
-
-    const cleanList = [o1, o2, lp, pan, g];
-
-    if (!isArp && _crispNoiseBuffer) {
-        const tap = ac.createBufferSource();
-        tap.buffer = _crispNoiseBuffer;
-        const bp = ac.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 1650;
-        bp.Q.value = 1.6;
-        const tg = ac.createGain();
-        tg.gain.setValueAtTime(0.0001, t);
-        tg.gain.linearRampToValueAtTime(peak * 0.22, t + 0.002);
-        tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
-        tap.connect(bp).connect(tg).connect(pan);
-        tap.start(t, _rng() * 0.2, 0.02);
-        cleanList.push(tap, bp, tg);
-    }
-
-    _autoDisconnect(o1, cleanList);
-    o1.start(t); o2.start(t);
-    o1.stop(t + dur + 0.04); o2.stop(t + dur + 0.04);
+    _autoDisconnect(car, [car, pan, g]);
+    car.start(t);
+    car.stop(t + 1.15);
 }
 
-/** Soft stereo organic wood-rim micro-click (panned into ping-pong delay). */
-function _schedMicroRim(ac, time, vel, panPos) {
+/** Lyrical Call-and-Response Counter-Voice (Solo Legato Cello / Nylon Guitar / Harp Harmonics). */
+function _scheduleCounterPhrase(ac, time, stepSecs, ensemble, filterOpen, level) {
+    if (!_instruments || !_voicingMidi || _voicingMidi.length < 3) return;
+    const pA = _voicingMidi[1] + (ensemble === 'chamberStrings' ? 12 : 0);
+    const pB = _voicingMidi[2] + (ensemble === 'chamberStrings' ? 12 : 0);
+    const tA = time + stepSecs * 2.0 + (_rng() - 0.5) * 0.008;
+    const tB = time + stepSecs * 6.0 + (_rng() - 0.5) * 0.008;
+
+    if (ensemble === 'feltChamber' || ensemble === 'chamberStrings') {
+        const fromA = _lastSoloMidi != null ? _lastSoloMidi : pA - 2;
+        _instruments.playZoneNote({
+            bank: 'celloBowed',
+            midi: pA,
+            fromMidi: fromA,
+            glideSecs: 0.072,
+            time: tA,
+            dur: stepSecs * 3.8,
+            vel: level,
+            amp: 0.088,
+            atk: 0.18,
+            rel: 0.65,
+            pan: -0.26,
+            lpFreq: 1350 + filterOpen * 1250,
+            loop: true,
+            delayedVibrato: true,
+            destinations: {
+                dry: _farBus || _neuralAmBus || _duckBus,
+                dryGain: 0.72,
+                body: _bodyStringSend,
+                bodyGain: 0.62,
+                rev: _reverbSend,
+                revGain: 0.48,
+            },
+        });
+        _instruments.playZoneNote({
+            bank: 'celloBowed',
+            midi: pB,
+            fromMidi: pA,
+            glideSecs: 0.078,
+            time: tB,
+            dur: stepSecs * 4.5,
+            vel: level * 0.92,
+            amp: 0.082,
+            atk: 0.16,
+            rel: 0.85,
+            pan: 0.22,
+            lpFreq: 1350 + filterOpen * 1250,
+            loop: true,
+            delayedVibrato: true,
+            destinations: {
+                dry: _farBus || _neuralAmBus || _duckBus,
+                dryGain: 0.72,
+                body: _bodyStringSend,
+                bodyGain: 0.62,
+                rev: _reverbSend,
+                revGain: 0.52,
+            },
+        });
+        _lastSoloMidi = pB;
+    } else {
+        const bank = ensemble === 'acousticMomentum' ? 'nylonGuitar' : 'nylonGuitar';
+        _instruments.playZoneNote({
+            bank,
+            midi: pA + 12,
+            time: tA,
+            dur: 1.5,
+            vel: level * 0.85,
+            amp: 0.078,
+            atk: 0.008,
+            rel: 0.65,
+            pan: -0.32,
+            lpFreq: 2100 + filterOpen * 1400,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.78,
+                body: _bodyWarmSend,
+                bodyGain: 0.58,
+                rev: _reverbSend,
+                revGain: 0.42,
+                del: _delaySend,
+                delGain: 0.24,
+            },
+        });
+        _instruments.playZoneNote({
+            bank,
+            midi: pB + 12,
+            time: tB,
+            dur: 1.7,
+            vel: level * 0.78,
+            amp: 0.072,
+            atk: 0.008,
+            rel: 0.75,
+            pan: 0.34,
+            lpFreq: 2100 + filterOpen * 1400,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.78,
+                body: _bodyWarmSend,
+                bodyGain: 0.58,
+                rev: _reverbSend,
+                revGain: 0.46,
+                del: _delaySend,
+                delGain: 0.28,
+            },
+        });
+    }
+}
+
+/** Acoustic Wood Clave / Cajon micro-percussion (laid-back human pocket). */
+function _schedMicroRim(ac, time, vel, panPos, ensemble = 'feltChamber') {
     const t = Math.max(ac.currentTime + 0.004, time);
+    if (_instruments) {
+        const useCajon = ensemble === 'goldenStudio' || (ensemble === 'feltChamber' && _rng() < 0.45);
+        _instruments.playFoley({
+            id: useCajon ? 'cajon' : 'rim',
+            time: t,
+            amp: clamp((useCajon ? 0.068 : 0.052) * vel, 0.001, 0.11),
+            pan: panPos,
+            lpFreq: useCajon ? 2800 : 4200,
+            pitchJitter: 0.05,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.88,
+                del: _delaySend,
+                delGain: 0.24,
+                rev: _reverbSend,
+                revGain: 0.22,
+            },
+        });
+        return;
+    }
+
     const osc = ac.createOscillator();
     const bp = ac.createBiquadFilter();
     const pan = _createStereoPanner(ac, panPos);
     const g = ac.createGain();
-
     const base = 920 + _rng() * 480;
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(base, t);
@@ -1606,25 +2094,41 @@ function _schedMicroRim(ac, time, vel, panPos) {
     bp.type = 'bandpass';
     bp.frequency.value = base * 1.1;
     bp.Q.value = 2.6;
-
     const peak = clamp(0.052 * vel, 0.0004, 0.09);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
-
     osc.connect(bp).connect(pan).connect(g);
     g.connect(_duckBus);
-    g.connect(_delaySend);
-    g.connect(_reverbSend);
     _autoDisconnect(osc, [osc, bp, pan, g]);
     osc.start(t);
     osc.stop(t + 0.045);
 }
 
-/** Ultra-soft silky high-air shaker brush (sparse offbeats, zero harsh 3kHz hiss). */
-function _schedVelvetShaker(ac, time, vel, panPos) {
-    if (!_crispNoiseBuffer) return;
+/** Real Organic Acoustic Shaker / Brushed Cabasa (zero harsh 3kHz synth hiss). */
+function _schedVelvetShaker(ac, time, vel, panPos, ensemble = 'feltChamber') {
     const t = Math.max(ac.currentTime + 0.004, time);
+    if (_instruments) {
+        const useBrush = ensemble === 'goldenStudio' || ensemble === 'chamberStrings' || _rng() < 0.40;
+        _instruments.playFoley({
+            id: useBrush ? 'brush' : 'shaker',
+            time: t,
+            amp: clamp((useBrush ? 0.034 : 0.030) * vel, 0.001, 0.065),
+            pan: panPos,
+            hpFreq: 1800,
+            lpFreq: 5600,
+            pitchJitter: 0.06,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.85,
+                rev: _reverbSend,
+                revGain: 0.16,
+            },
+        });
+        return;
+    }
+
+    if (!_crispNoiseBuffer) return;
     const src = ac.createBufferSource();
     src.buffer = _crispNoiseBuffer;
     const bp = ac.createBiquadFilter();
@@ -1633,12 +2137,10 @@ function _schedVelvetShaker(ac, time, vel, panPos) {
     bp.Q.value = 1.1;
     const pan = _createStereoPanner(ac, panPos);
     const g = ac.createGain();
-
     const peak = clamp(0.014 * vel, 0.0002, 0.026);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peak, t + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
-
     src.connect(bp).connect(pan).connect(g);
     g.connect(_duckBus);
     _autoDisconnect(src, [src, bp, pan, g]);
@@ -1678,6 +2180,7 @@ function _scheduleStep(stepIndex, time) {
     if (v.flatlined) return;
 
     const vibe = _vibe();
+    const ensemble = vibe.ensemble || 'feltChamber';
     const step = stepIndex % 16;
     const bar = Math.floor(stepIndex / 16);
     const inVoid = _isVoidActive();
@@ -1690,8 +2193,6 @@ function _scheduleStep(stepIndex, time) {
     if (step === 0) {
         _barCount = bar;
         if (inFlowPlateau) {
-            // Solving-Mode Flow Plateau: no abrupt exhale drop-outs or 2-bar risers mid-question;
-            // still modulates gently around the Circle of Fifths every ~112 bars for endless non-repetition.
             if (bar >= _plateauNextModBar) {
                 const dir = _rng() < 0.72 ? 1 : -1;
                 _cofIndex = (_cofIndex + dir + COF_ROOT_MIDI.length) % COF_ROOT_MIDI.length;
@@ -1702,7 +2203,6 @@ function _scheduleStep(stepIndex, time) {
             if (bar >= _chapterEndBar) {
                 _advanceChapter(bar);
             }
-            // Trigger 2-bar velvet breath riser before Exhale/Ignition drops into Lock/Ascent (Void/idle only)
             if ((_chapter === 'exhale' || _chapter === 'ignition') && bar === _chapterEndBar - 2 && _swellFiredForBar !== bar) {
                 _swellFiredForBar = bar;
                 _schedBreathSwell(_ac, time, 32 * stepSecs, inVoid ? 1.0 : 0.45);
@@ -1711,7 +2211,7 @@ function _scheduleStep(stepIndex, time) {
         if (bar > 0 && bar % 4 === 0) {
             _mutateMotifCell();
         }
-        // Trigger smooth voice-led overlapping analog ensemble pad every 6..8 bars
+        // Trigger smooth voice-led overlapping chamber chord every 6..8 bars
         if (bar >= _nextPadBar) {
             const isFirst = (bar === 0);
             const holdBars = isFirst ? 6 : (6 + Math.floor(_rng() * 3));
@@ -1720,7 +2220,7 @@ function _scheduleStep(stepIndex, time) {
             const chap = CHAPTER_SPEC[_chapter] || CHAPTER_SPEC.lock;
             const padLift = inFlowPlateau ? (0.70 - studyCtx.cocoon * 0.16 + studyCtx.bloom * 0.25) : chap.filter * (0.7 + 0.3 * tide);
             const padLv = vibe.padLevel * 5.2 * (inFlowPlateau ? 0.94 : chap.pad) * (0.84 + 0.20 * tide) * (inVoid ? 1.0 : 0.90);
-            _schedAnalogEnsemblePad(_ac, time, _voicingMidi, holdBars * 16 * stepSecs, padLv, padLift, isFirst);
+            _schedEnsembleChord(_ac, time, _voicingMidi, holdBars * 16 * stepSecs, padLv, padLift, isFirst, ensemble, studyCtx.cocoon);
         }
     }
 
@@ -1748,12 +2248,17 @@ function _scheduleStep(stepIndex, time) {
         }
     }
 
-    // In active solving (Flow Plateau), plateau values already trim motifs/perc cleanly
     const studyMotifTrim = (inVoid || inFlowPlateau) ? 1.0 : 0.56;
     const studyPercTrim = (inVoid || inFlowPlateau) ? 1.0 : 0.38;
     const studySubTrim = (inVoid || inFlowPlateau) ? 1.0 : 0.84;
 
-    // 1. Felt-Mallet Sub-Thump + Sidechain Breathing
+    // Sparse Call-and-Response Counter-Voice every 3rd bar on beat 3 (fades out gracefully in deep cocoon)
+    if (step === 8 && bar > 0 && (bar % 3 === 1) && _chapter !== 'exhale' && studyCtx.cocoon < 0.45 && !_recapDuckActive) {
+        const cLv = clamp((1 - studyCtx.cocoon * 1.8) * (inVoid ? 0.82 : 0.64) * (0.75 + 0.25 * tide), 0.15, 0.95);
+        _scheduleCounterPhrase(_ac, time, stepSecs, ensemble, filterOpen, cLv);
+    }
+
+    // 1. Felt-Mallet Sub-Thump + Muted Acoustic Kick + Sidechain Breathing
     const subGrid = SUB_GRIDS[vibe.subStyle] || SUB_GRIDS.steady;
     let subVel = subGrid[step];
     if (subVel === 0 && (step === 10 || step === 14) && chap.sub > 0.8 && _rng() < 0.20) {
@@ -1762,10 +2267,11 @@ function _scheduleStep(stepIndex, time) {
     if (subVel > 0 && subScale > 0.06) {
         const thumpScale = (vibe.subLevel / 0.30) * subScale * studySubTrim;
         const duckAmt = (inVoid ? 0.20 : 0.13) * clamp(subScale, 0.2, 1.2);
-        _schedSubThump(_ac, time, subVel, duckAmt, thumpScale);
+        const kickHuman = (_rng() - 0.5) * 0.003;
+        _schedSubThump(_ac, time + kickHuman, subVel, duckAmt, thumpScale);
     }
 
-    // 2. Breathable Melodic Sub-Bass (anchored to active chord root/fifth)
+    // 2. Acoustic Cello Pizzicato + Warm Sub-Bass (anchored to active chord root/fifth)
     const bassGrid = BASS_GRIDS[vibe.bassStyle] || BASS_GRIDS.rolling;
     const bassVel = bassGrid[step];
     if (bassVel > 0 && bassScale > 0.12) {
@@ -1776,36 +2282,45 @@ function _scheduleStep(stepIndex, time) {
         while (bMidi > 46) bMidi -= 12;
         while (bMidi < 31) bMidi += 12;
         const bDur = vibe.bassStyle === 'dronePulse' ? stepSecs * 4.5 : (step % 4 === 0 ? stepSecs * 2.1 : stepSecs * 1.4);
-        const bLevel = (vibe.bassLevel / 0.16) * bassVel * bassScale * (inVoid ? 1.0 : 0.80);
-        _schedRollingBass(_ac, time, midiToFreq(bMidi), bDur, bLevel, filterOpen);
+        const bLevel = (vibe.bassLevel / 0.16) * bassVel * bassScale * (inVoid ? 1.0 : 0.82) * (0.90 + _rng() * 0.18);
+        const bassHuman = (_rng() - 0.5) * 0.005;
+        _schedRollingBass(_ac, time + bassHuman, bMidi, bDur, bLevel, filterOpen, ensemble);
     }
 
-    // 3. Evolving Melodic Motif Cell (polyrhythmic length 8/11/12/13 -> phases cleanly against 16-step bars!)
+    // 3. Evolving Melodic Motif Cell with Chord-Tone Gravity & Human Micro-Timing
     if (_motifCell && _motifCell.length > 0 && motifScale > 0.15) {
         const mIdx = stepIndex % _motifCell.length;
         const note = _motifCell[mIdx];
         if (note) {
-            // Subtle organic probability breathing so motif feels performed by a human
             const playProb = _chapter === 'exhale' ? 0.52 : 0.88;
             if (_rng() < playProb) {
-                const mFreq = _scaleFreq(note.deg, note.oct);
-                const mVel = note.vel * (vibe.motifLevel / 0.115) * motifScale * studyMotifTrim;
-                _schedMotifVoice(_ac, time, mFreq, mVel, note.pan, vibe.leadTimbre, filterOpen);
+                const isStrong = (step % 4 === 0) || (mIdx === 0);
+                const mMidi = _resolveMotifMidi(note.deg, note.oct, isStrong);
+                const mFreq = midiToFreq(mMidi);
+                const mVel = note.vel * (vibe.motifLevel / 0.115) * motifScale * studyMotifTrim * (0.86 + _rng() * 0.24);
+                const mHuman = (_rng() - 0.5) * 0.008;
+                _schedMotifVoice(_ac, time + mHuman, mFreq, mVel, note.pan, vibe.leadTimbre, filterOpen);
             }
         }
     }
 
-    // 4. Organic Micro-Percussion Groove (Velvet Shaker + Wood Rim)
+    // 4. Organic Acoustic Micro-Percussion Groove (Laid-back Clave/Cajon + Brushed Shaker)
     if (percScale > 0.12 && vibe.percLevel > 0.005) {
         const shVel = SHAKER_GRID[step];
         if (shVel > 0 && _rng() < 0.86) {
-            const sv = shVel * (vibe.percLevel / 0.030) * percScale * studyPercTrim;
-            if (sv > 0.08) _schedVelvetShaker(_ac, time, sv, (step % 2 === 0) ? -0.26 : 0.26);
+            const sv = shVel * (vibe.percLevel / 0.030) * percScale * studyPercTrim * (0.85 + _rng() * 0.28);
+            if (sv > 0.08) {
+                const shHuman = (_rng() - 0.5) * 0.006;
+                _schedVelvetShaker(_ac, time + shHuman, sv, (step % 2 === 0) ? -0.26 : 0.26, ensemble);
+            }
         }
         const rimVel = RIM_GRID[step];
-        if (rimVel > 0 && _rng() < 0.68) {
-            const rv = rimVel * (vibe.percLevel / 0.030) * percScale * studyPercTrim;
-            if (rv > 0.12) _schedMicroRim(_ac, time, rv, (step === 6) ? -0.45 : 0.45);
+        if (rimVel > 0 && ensemble !== 'chamberStrings' && _rng() < 0.68) {
+            const rv = rimVel * (vibe.percLevel / 0.030) * percScale * studyPercTrim * (0.84 + _rng() * 0.28);
+            if (rv > 0.12) {
+                const rimLaidBack = 0.004 + _rng() * 0.007;
+                _schedMicroRim(_ac, time + rimLaidBack, rv, (step === 6) ? -0.45 : 0.45, ensemble);
+            }
         }
     }
 }
@@ -2439,6 +2954,13 @@ export function playUiSfx(name, opts = {}) {
             _sfxTone(ctxInfo, { freq: 124, freq2: 58, dur: 0.095, amp: 0.135, atk: 0.005, revAmt: 0.20 });
             _sfxRhodes(ctxInfo, { freq: _scaleFreq(0, 3), start: now + 0.008, dur: 0.24, amp: 0.092, pan: -0.20, overtone: 0.24, revAmt: 0.42, delAmt: 0.14 });
             _sfxRhodes(ctxInfo, { freq: _scaleFreq(4, 3), start: now + 0.056, dur: 0.32, amp: 0.094, pan: 0.22, overtone: 0.26, revAmt: 0.46, delAmt: 0.18 });
+            if (_instruments && !ctxInfo.isFxFallback) {
+                _instruments.playZoneNote({
+                    bank: 'feltPiano', midi: _scaleMidi(4, 3), time: now + 0.056, dur: 0.55,
+                    amp: 0.048 * ctxInfo.gainScale, pan: 0.22,
+                    destinations: { dry: ctxInfo.out, dryGain: 0.8, body: _bodyPianoSend, bodyGain: 0.5, rev: ctxInfo.rev, revGain: 0.36 },
+                });
+            }
             return true;
 
         case 'success':
@@ -2456,6 +2978,13 @@ export function playUiSfx(name, opts = {}) {
                     delAmt: 0.22,
                     shimAmt: idx === 2 ? 0.24 : 0,
                 });
+                if (_instruments && !ctxInfo.isFxFallback) {
+                    _instruments.playZoneNote({
+                        bank: 'harp', midi: _scaleMidi(deg, 3), time: now + 0.012 + idx * 0.058, dur: 0.65,
+                        amp: 0.046 * ctxInfo.gainScale, pan: (idx - 1) * 0.28,
+                        destinations: { dry: ctxInfo.out, dryGain: 0.7, body: _bodyPianoSend, bodyGain: 0.48, rev: ctxInfo.rev, revGain: 0.42 },
+                    });
+                }
             });
             return true;
 
@@ -2999,7 +3528,7 @@ export function playPactSeal(sliderValue) {
     drop.stop(now + 0.54);
 
     // Wide voice-led resolving chord shimmer
-    _schedAnalogEnsemblePad(ac, now + 0.02, _voicingMidi, 2.4, isHardcore ? 1.35 : 1.1, 1.0, true);
+    _schedEnsembleChord(ac, now + 0.02, _voicingMidi, 2.4, isHardcore ? 1.25 : 1.05, 1.0, true, _vibe().ensemble || 'feltChamber', 0);
     const timbre = _vibe().leadTimbre;
     const degrees = isHardcore ? [0, 2, 4, 6, 8] : [0, 2, 4, 6];
     degrees.forEach((d, idx) => {
@@ -3394,6 +3923,10 @@ export function getDiagnostics() {
         voicesCleaned: _voicesCleaned,
         rebuilds: _rebuilds,
         ctxState: _ac ? _ac.state : 'uncreated',
+        bodyIrActive: Boolean(_bodyPianoSend),
+        instrumentEngine: _instruments
+            ? _instruments.getStatus()
+            : { kitMode: 'unbuilt', loadedPacks: 0, totalPacks: 5, proceduralReady: false, activeBanks: [] },
         rmsL, rmsR, stereoDiff, peak,
         subEnergy, midEnergy, airEnergy,
     };
