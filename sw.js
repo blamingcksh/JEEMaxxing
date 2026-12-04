@@ -414,7 +414,10 @@
 // v169 - LAUNCH DELOAD WEEK ROLLOUT:
 //        Start all fresh and existing users immediately on Day 1 of Deload Week
 //        upon landing this update (one-time launch migration without wipes).
-const VERSION = 'jeemax-v169';
+// v170 - RETIRE TOKEN CLAIM ACCESS:
+//        Remove all UI and API access to claiming bonus/transition tokens
+//        while preserving the reservoir hours already claimed by existing users.
+const VERSION = 'jeemax-v170';
 
 const SHELL = [
   './',

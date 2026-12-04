@@ -5945,63 +5945,6 @@ function _ensureDomContainers() {
         if (resetBtn) resetBtn.addEventListener('click', resetFromFlatline);
     }
 
-    if (!document.getElementById('heartbeat-integrity-banner')) {
-        const banner = document.createElement('div');
-        banner.id = 'heartbeat-integrity-banner';
-        banner.className = 'hb-integrity-banner';
-        banner.hidden = true;
-        banner.innerHTML = `
-            <span class="hb-integrity-banner-txt">INTEGRITY ENGINE · HOURS UNTOUCHED · +1.0H TOKEN READY</span>
-            <div class="hb-integrity-banner-btns">
-                <button type="button" class="hb-int-btn is-primary" id="hb-int-banner-claim">CLAIM +1.0H</button>
-                <button type="button" class="hb-int-btn" id="hb-int-banner-rules">RULES</button>
-                <button type="button" class="hb-int-btn is-dim" id="hb-int-banner-dismiss" aria-label="Dismiss">✕</button>
-            </div>
-        `;
-        document.body.appendChild(banner);
-        document.getElementById('hb-int-banner-claim')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const r = redeemIntegrityToken();
-            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
-            }
-        });
-        document.getElementById('hb-int-banner-rules')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openIntegrityBriefing();
-        });
-        document.getElementById('hb-int-banner-dismiss')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            dismissIntegrityNotice();
-        });
-    }
-
-    if (!document.getElementById('heartbeat-bonus5h-banner')) {
-        const b5 = document.createElement('div');
-        b5.id = 'heartbeat-bonus5h-banner';
-        b5.className = 'hb-integrity-banner';
-        b5.hidden = true;
-        b5.innerHTML = `
-            <span class="hb-integrity-banner-txt">BONUS TOKEN · +${GRANT_5H_BONUS_HOURS.toFixed(1)}H AVAILABLE FOR ALL USERS</span>
-            <div class="hb-integrity-banner-btns">
-                <button type="button" class="hb-int-btn is-primary" id="hb-b5h-banner-claim">CLAIM +${GRANT_5H_BONUS_HOURS.toFixed(1)}H</button>
-                <button type="button" class="hb-int-btn is-dim" id="hb-b5h-banner-dismiss" aria-label="Dismiss">✕</button>
-            </div>
-        `;
-        document.body.appendChild(b5);
-        document.getElementById('hb-b5h-banner-claim')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const r = redeemBonus5hToken();
-            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast(`⚡ +${GRANT_5H_BONUS_HOURS.toFixed(1)}h bonus token added (${r.reservoirHours.toFixed(2)}h).`);
-            }
-        });
-        document.getElementById('hb-b5h-banner-dismiss')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            dismissBonus5hNotice();
-        });
-    }
-
     if (!document.getElementById('heartbeat-integrity-overlay')) {
         const ov = document.createElement('div');
         ov.id = 'heartbeat-integrity-overlay';
@@ -6024,8 +5967,7 @@ function _ensureDomContainers() {
                 <div class="hb-int-rule"><b>5. GENUINE VAULT &amp; NO DUPES</b><span>Real dissection notes &amp; ≥12h Vault maturation required; delete+reimport content duplicates and low-substance/peeked solves are blocked or capped.</span></div>
             </div>
             <div class="hb-integrity-actions" id="hb-int-actions">
-                <button type="button" class="hb-int-btn is-primary" id="hb-int-claim-btn">CLAIM +1.0H TRANSITION TOKEN</button>
-                <button type="button" class="hb-int-btn" id="hb-int-save-btn">SAVE TOKEN IN VITALS</button>
+                <button type="button" class="hb-int-btn" id="hb-int-save-btn">CLOSE</button>
             </div>
         </div>`;
         ov.addEventListener('click', (e) => { if (e.target === ov) closeIntegrityBriefing(); });
@@ -6034,12 +5976,6 @@ function _ensureDomContainers() {
         document.getElementById('hb-int-save-btn')?.addEventListener('click', () => {
             dismissIntegrityNotice();
             closeIntegrityBriefing();
-        });
-        document.getElementById('hb-int-claim-btn')?.addEventListener('click', () => {
-            const r = redeemIntegrityToken();
-            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
-            }
         });
     }
 
@@ -6792,10 +6728,8 @@ function _renderVitals() {
         const calLogHtml = (cal && Array.isArray(cal.tightened) && cal.tightened.length > 0)
             ? `<div class="hb-leash-log">EPOCH ${String(cal.epoch).padStart(2, '0')} TIGHTENED: ${cal.tightened.map(s => `${SUBJ_META[s].short} +${(cal.nextFloors[s] - cal.prevFloors[s]).toFixed(1)}u`).join(' · ')}</div>`
             : '';
-        const bonus5hStatus = getBonus5hStatus();
-        const intStatus = getIntegrityStatus();
         const pactTargetMins = (L && L.pactTargetMins) || DAILY_PACT_TARGET_MINS;
-        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${meso.timersHidden ? 0 : v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${bonus5hStatus.redeemed}|${intStatus.redeemed}|${meso.dayInCycle}|${meso.cycleNumber}|${Boolean(meso.timersHidden)}|${Boolean(meso.showSleepControl)}|${Boolean(meso.showResumeTomorrowNote)}|${Boolean(ss.waitingForTonightRollover)}|${ss.mode}|${ss.active}|${ss.usedTonight}|${ss.canSeal}`;
+        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${meso.timersHidden ? 0 : v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${meso.dayInCycle}|${meso.cycleNumber}|${Boolean(meso.timersHidden)}|${Boolean(meso.showSleepControl)}|${Boolean(meso.showResumeTomorrowNote)}|${Boolean(ss.waitingForTonightRollover)}|${ss.mode}|${ss.active}|${ss.usedTonight}|${ss.canSeal}`;
         if (_lastPrescKey !== prescKey) {
             _lastPrescKey = prescKey;
             const mesoWeeksHtml = [1, 2, 3, 4].map((wk) => {
@@ -6839,33 +6773,9 @@ function _renderVitals() {
                     </div>
                 </div>
             ` : '';
-            const bonus5hHtml = bonus5hStatus.redeemed
-                ? `<div class="hb-integrity-card is-claimed">
-                        <span class="hb-presc-title">BONUS TOKEN // +${GRANT_5H_BONUS_HOURS.toFixed(1)}H CLAIMED ✓</span>
-                   </div>`
-                : `<div class="hb-integrity-card">
-                        <div>
-                            <div class="hb-presc-title">BONUS TOKEN // +${GRANT_5H_BONUS_HOURS.toFixed(1)}H READY</div>
-                            <div class="hb-int-sub">One-time +5.0h reservoir boost for all users.</div>
-                        </div>
-                        <div class="hb-integrity-banner-btns">
-                            <button type="button" class="hb-int-btn is-primary" id="hb-vitals-b5h-claim-btn">CLAIM +${GRANT_5H_BONUS_HOURS.toFixed(1)}H</button>
-                        </div>
-                   </div>`;
-            const intHtml = intStatus.redeemed
-                ? `<div class="hb-integrity-card is-claimed">
+            const intHtml = `<div class="hb-integrity-card is-claimed">
                         <span class="hb-presc-title">INTEGRITY ENGINE // ACTIVE · EXISTING HOURS PRESERVED</span>
                         <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">VIEW RULES</button>
-                   </div>`
-                : `<div class="hb-integrity-card">
-                        <div>
-                            <div class="hb-presc-title">TRANSITION TOKEN // +${INTEGRITY_BONUS_HOURS.toFixed(1)}H READY</div>
-                            <div class="hb-int-sub">One-time +1.0h bonus for existing students. Existing hours untouched.</div>
-                        </div>
-                        <div class="hb-integrity-banner-btns">
-                            <button type="button" class="hb-int-btn is-primary" id="hb-vitals-claim-btn">CLAIM +1.0H</button>
-                            <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">RULES</button>
-                        </div>
                    </div>`;
 
             const stdTitle = meso.timersHidden
@@ -6893,7 +6803,6 @@ function _renderVitals() {
                     <div class="hb-leash-grid">${leashCellsHtml}</div>
                     ${calLogHtml}
                 </div>
-                ${bonus5hHtml}
                 ${intHtml}
             `;
             document.getElementById('hb-vitals-sleep-mode-btn')?.addEventListener('click', () => {
@@ -6911,18 +6820,6 @@ function _renderVitals() {
                     window.__jmaxAppToast(`☀ Woke from Sleep Seal (${r.sleptHours.toFixed(2)}h frozen).`);
                 }
             });
-            document.getElementById('hb-vitals-b5h-claim-btn')?.addEventListener('click', () => {
-                const r = redeemBonus5hToken();
-                if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                    window.__jmaxAppToast(`⚡ +${GRANT_5H_BONUS_HOURS.toFixed(1)}h bonus token added (${r.reservoirHours.toFixed(2)}h).`);
-                }
-            });
-            document.getElementById('hb-vitals-claim-btn')?.addEventListener('click', () => {
-                const r = redeemIntegrityToken();
-                if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
-                    window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
-                }
-            });
             document.getElementById('hb-vitals-rules-btn')?.addEventListener('click', () => {
                 openIntegrityBriefing();
             });
@@ -6936,6 +6833,7 @@ export function getIntegrityStatus() {
         redeemedAt: (_hb && _hb.integrityTokenRedeemedAt) || null,
         noticeSeen: Boolean(_hb && _hb.integrityNoticeSeen),
         bonusHours: INTEGRITY_BONUS_HOURS,
+        claimEnabled: false,
     };
 }
 
@@ -6945,6 +6843,7 @@ export function getBonus5hStatus() {
         redeemedAt: (_hb && _hb.bonus5hTokenRedeemedAt) || null,
         noticeSeen: Boolean(_hb && _hb.bonus5hNoticeSeen),
         bonusHours: GRANT_5H_BONUS_HOURS,
+        claimEnabled: false,
     };
 }
 
@@ -6959,68 +6858,20 @@ export function dismissBonus5hNotice() {
 }
 
 export function redeemBonus5hToken() {
-    tickClock();
-    if (_hb.flatlined || _hb.reservoirHours <= 0) {
-        return { redeemed: false, reason: 'flatlined', hoursAdded: 0, reservoirHours: _hb.reservoirHours || 0 };
-    }
-    if (_hb.bonus5hTokenRedeemed) {
-        return { redeemed: false, reason: 'already-redeemed', hoursAdded: 0, reservoirHours: _hb.reservoirHours };
-    }
-    const prev = _hb.reservoirHours;
-    _hb.reservoirHours = Math.min(LEGACY_MAX_RESERVOIR_HOURS, round3(prev + GRANT_5H_BONUS_HOURS));
-    const added = round3(_hb.reservoirHours - prev);
-    _hb.bonus5hTokenRedeemed = true;
-    _hb.bonus5hTokenRedeemedAt = Date.now();
-    _hb.bonus5hNoticeSeen = true;
-    _invalidatePaceProfileCache();
-    _pulseBoost = 1.0;
-    _pendingShockwave = true;
-    try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
-    _saveState();
-    _syncIntegrityBannerVisibility();
-    _refreshHudAndVitals();
-    return { redeemed: true, hoursAdded: added, reservoirHours: _hb.reservoirHours };
+    return { redeemed: false, reason: 'claims-closed', hoursAdded: 0, reservoirHours: (_hb && _hb.reservoirHours) || 0 };
 }
 
 function _syncIntegrityBannerVisibility() {
     if (typeof document === 'undefined') return;
     const bonusBanner = document.getElementById('heartbeat-bonus5h-banner');
-    const showBonus5h = Boolean(
-        _hb &&
-        !_hb.flatlined &&
-        _hb.reservoirHours > 0 &&
-        !_hb.bonus5hTokenRedeemed &&
-        !_hb.bonus5hNoticeSeen
-    );
-    if (bonusBanner) bonusBanner.hidden = !showBonus5h;
-
+    if (bonusBanner) bonusBanner.hidden = true;
     const banner = document.getElementById('heartbeat-integrity-banner');
-    if (!banner) return;
-    const show = Boolean(
-        !showBonus5h &&
-        _hadPersistedRecordOnBoot &&
-        _hb &&
-        !_hb.flatlined &&
-        _hb.reservoirHours > 0 &&
-        !_hb.integrityTokenRedeemed &&
-        !_hb.integrityNoticeSeen
-    );
-    banner.hidden = !show;
+    if (banner) banner.hidden = true;
 }
 
 export function openIntegrityBriefing() {
     _ensureDomContainers();
     const ov = document.getElementById('heartbeat-integrity-overlay');
-    const claimBtn = document.getElementById('hb-int-claim-btn');
-    const saveBtn = document.getElementById('hb-int-save-btn');
-    const redeemed = Boolean(_hb && _hb.integrityTokenRedeemed);
-    if (claimBtn) {
-        claimBtn.disabled = redeemed || Boolean(_hb.flatlined) || (_hb.reservoirHours <= 0);
-        claimBtn.textContent = redeemed ? 'TOKEN ALREADY CLAIMED ✓' : `CLAIM +${INTEGRITY_BONUS_HOURS.toFixed(1)}H TRANSITION TOKEN`;
-    }
-    if (saveBtn) {
-        saveBtn.textContent = redeemed ? 'CLOSE' : 'SAVE TOKEN IN VITALS';
-    }
     if (ov) ov.hidden = false;
 }
 
@@ -7041,27 +6892,7 @@ export function dismissIntegrityNotice() {
 }
 
 export function redeemIntegrityToken() {
-    tickClock();
-    if (_hb.flatlined || _hb.reservoirHours <= 0) {
-        return { redeemed: false, reason: 'flatlined', hoursAdded: 0, reservoirHours: _hb.reservoirHours || 0 };
-    }
-    if (_hb.integrityTokenRedeemed) {
-        return { redeemed: false, reason: 'already-redeemed', hoursAdded: 0, reservoirHours: _hb.reservoirHours };
-    }
-    const prev = _hb.reservoirHours;
-    _hb.reservoirHours = Math.min(LEGACY_MAX_RESERVOIR_HOURS, round3(prev + INTEGRITY_BONUS_HOURS));
-    const added = round3(_hb.reservoirHours - prev);
-    _hb.integrityTokenRedeemed = true;
-    _hb.integrityTokenRedeemedAt = Date.now();
-    _hb.integrityNoticeSeen = true;
-    _pulseBoost = 1.0;
-    _pendingShockwave = true;
-    try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
-    _saveState();
-    closeIntegrityBriefing();
-    _syncIntegrityBannerVisibility();
-    _refreshHudAndVitals();
-    return { redeemed: true, hoursAdded: added, reservoirHours: _hb.reservoirHours };
+    return { redeemed: false, reason: 'claims-closed', hoursAdded: 0, reservoirHours: (_hb && _hb.reservoirHours) || 0 };
 }
 
 function _refreshHudAndVitals() {
