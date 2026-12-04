@@ -377,7 +377,11 @@
 //        Delete legacy unused assets/sounds/ (~26MB), add sound-instruments.js
 //        (0KB physical modeling + 40ms body IRs) and <300KB CC0 real acoustic
 //        micro-kit sprites in assets/audio/ for 4 chamber ensembles.
-const VERSION = 'jeemax-v160';
+// v161 - TOP-CENTER SMB1 DIORAMA RECAP REMAKE:
+//        Replace full-screen overlay with non-blocking top-center NES SMB1
+//        diorama featuring time-of-day biomes (1-1 Day, Sunset Dusk, 3-1 Night,
+//        1-4 Castle), Warp Pipe iris entrance, brick shatter, and Flagpole finale.
+const VERSION = 'jeemax-v161';
 
 const SHELL = [
   './',

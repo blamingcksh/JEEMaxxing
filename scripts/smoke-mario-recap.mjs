@@ -6,6 +6,7 @@ import {
     comboRatio,
     comboSemitones,
     megaAnticipationMs,
+    resolveBiome,
     resolveSessionVerdict,
     SessionRecap,
 } from '../mario-recap.js';
@@ -48,6 +49,11 @@ eq(comboRatio(NaN), 1, 'invalid combo step falls back to the base pitch');
 eq(megaAnticipationMs(0), 180, 'mega anticipation starts at 180ms');
 eq(megaAnticipationMs(8), 228, 'mega anticipation peaks at 228ms with eight combo steps');
 eq(megaAnticipationMs(99), 228, 'mega anticipation caps after eight combo steps');
+eq(resolveBiome('standard', new Date(2026, 0, 1, 10, 0)).id, 'day', 'morning/midday resolves to SMB1 1-1 day biome');
+eq(resolveBiome('standard', new Date(2026, 0, 1, 18, 0)).id, 'dusk', 'evening hour resolves to dusk biome');
+eq(resolveBiome('standard', new Date(2026, 0, 1, 22, 0)).id, 'night', 'late night resolves to SMB1 3-1 night biome');
+eq(resolveBiome('standard', new Date(2026, 0, 1, 3, 0)).id, 'night', 'early AM resolves to SMB1 3-1 night biome');
+eq(resolveBiome('hardcore', new Date(2026, 0, 1, 12, 0)).id, 'castle', 'hardcore mode always resolves to 1-4 castle biome');
 ok(
     Array.from({ length: 20 }, (_, combo) => megaAnticipationMs(combo)).every((ms) => ms >= 180 && ms <= 250),
     'mega anticipation always stays inside 180-250ms'

@@ -202,6 +202,8 @@ try {
             summaryHidden: document.getElementById('mario-recap-summary').hidden,
             runHidden: document.getElementById('mario-recap-run').hidden,
             buttons: overlay.querySelectorAll('button').length,
+            closeBtn: !!overlay.querySelector('.mr-close'),
+            overlayPointerEvents: getComputedStyle(overlay).pointerEvents,
             cssWidth: canvas.getBoundingClientRect().width,
             cssHeight: canvas.getBoundingClientRect().height,
             cornerAlpha: pixels[3],
@@ -215,9 +217,9 @@ try {
     ok(firstFrame.pillRole === 'status' && firstFrame.live === 'polite', 'pill is a polite live status');
     ok(!firstFrame.bodyLocked, 'overlay does not lock page scroll');
     ok(firstFrame.summaryHidden && !firstFrame.runHidden, 'run counts show before the summary');
-    ok(firstFrame.buttons === 0, 'no legacy buttons remain');
-    ok(firstFrame.cssWidth === 1440 && firstFrame.cssHeight === 900, 'canvas fills the viewport');
-    ok(firstFrame.cornerAlpha === 0, 'canvas background stays transparent', String(firstFrame.cornerAlpha));
+    ok(firstFrame.buttons === 1 && firstFrame.closeBtn, 'only the compact close button is rendered on mount');
+    ok(firstFrame.cssWidth > 0 && firstFrame.cssWidth <= 640 && firstFrame.cssHeight >= 150 && firstFrame.cssHeight <= 210 && firstFrame.overlayPointerEvents === 'none', 'diorama mounts as a compact non-blocking top-center stage', JSON.stringify(firstFrame));
+    ok(firstFrame.cornerAlpha === 255, 'diorama canvas renders an opaque NES sky backdrop', String(firstFrame.cornerAlpha));
     ok(firstFrame.painted > 20, 'first frame paints a varied scene', String(firstFrame.painted));
 
     await page.waitForFunction(() => {
@@ -399,7 +401,7 @@ try {
     ok(reduced.summaryVisible, 'reduced motion opens on the summary immediately');
     ok(reduced.text === '3 solved · 2 correct · 1 fast · 1 wrong', 'reduced motion reports the same summary', reduced.text);
     ok(reduced.runHidden, 'reduced motion keeps the pill in summary form');
-    ok(reduced.cornerAlpha === 0 && reduced.painted > 10, 'reduced motion paints static blocks on transparency', JSON.stringify(reduced));
+    ok(reduced.cornerAlpha === 255 && reduced.painted > 10, 'reduced motion paints static SMB1 diorama scene', JSON.stringify(reduced));
     await page.screenshot({ path: path.join(SHOTS, 'mario-recap-reduced.png') });
     await page.mouse.click(20, 120);
     await waitGone(page);
@@ -429,11 +431,12 @@ try {
         const pill = document.getElementById('mario-recap-pill');
         return {
             veil: getComputedStyle(overlay).backgroundColor,
+            pillBg: getComputedStyle(pill).backgroundColor,
             pill: getComputedStyle(pill).color,
             text: document.getElementById('mario-recap-summary').textContent,
         };
     });
-    ok(parchment.veil === 'rgba(238, 232, 218, 0.28)', 'parchment tone warms the veil', parchment.veil);
+    ok(parchment.veil === 'rgba(0, 0, 0, 0)' && (/rgba?\(255,\s*250,\s*240/.test(parchment.pillBg) || /color\(srgb 1 0\.98/.test(parchment.pillBg)), 'parchment tone keeps the backdrop un-veiled and warms the pill', JSON.stringify(parchment));
     ok(parchment.pill === 'rgb(59, 52, 41)', 'parchment tone uses dark ink in the pill', parchment.pill);
     ok(parchment.text === '2 solved · 1 correct · 1 fast · 1 wrong', 'parchment tone keeps the summary', parchment.text);
     await page.screenshot({ path: path.join(SHOTS, 'mario-recap-light.png') });
@@ -921,7 +924,7 @@ try {
         const el = document.getElementById('mario-recap');
         return { exists: !!el, bg: el ? getComputedStyle(el).backgroundColor : '', parchment: !!(el && el.classList.contains('is-parchment')) };
     });
-    ok(duskState.bg === 'rgba(38, 42, 60, 0.24)', 'dusk mode retints the veil', JSON.stringify(duskState));
+    ok(duskState.exists && duskState.bg === 'rgba(0, 0, 0, 0)', 'dusk mode keeps the floating diorama un-veiled', JSON.stringify(duskState));
     await appPage.screenshot({ path: path.join(SHOTS, 'mario-recap-app-dusk.png') });
     await appPage.evaluate(() => {
         const el = document.getElementById('mario-recap');

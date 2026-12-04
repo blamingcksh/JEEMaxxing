@@ -1,10 +1,124 @@
 import { playSmbJingle } from './smb-jingles.js';
 
 const BLOCK_SIZE = 16;
-const MEGA_BLOCK_SIZE = 32;
-const BLOCK_SPACING = 40;
-const JUMP_HEIGHT_GAP = 42;
-const JUMP_TRIGGER_GAP = 16;
+const MEGA_BLOCK_SIZE = 26;
+const BLOCK_SPACING = 38;
+const JUMP_HEIGHT_GAP = 28;
+const JUMP_TRIGGER_GAP = 15;
+
+// ── Time-of-Day + Mode Biomes (SMB1 1-1 Day / Dusk / 3-1 Night / 1-4 Castle) ──
+export function resolveBiome(mode = 'standard', date = new Date()) {
+    if (mode === 'hardcore') {
+        return {
+            id: 'castle',
+            skyTop: '#07080d',
+            skyBot: '#11141f',
+            hasStars: false,
+            hasMoon: false,
+            hasClouds: false,
+            hasHills: false,
+            hasBushes: false,
+            isCastle: true,
+            brickBase: '#5d6375',
+            brickLight: '#9ca3b5',
+            brickDark: '#2c303c',
+            brickBorder: '#090b10',
+            groundTop: '#7b8294',
+            groundBase: '#4d5363',
+            groundShadow: '#1e212b',
+            lavaGlow: '#f97316',
+        };
+    }
+    const hour = typeof date?.getHours === 'function' ? date.getHours() : new Date().getHours();
+    if (hour >= 6 && hour < 17) {
+        return {
+            id: 'day',
+            skyTop: '#4c84ec',
+            skyBot: '#6ba0ff',
+            hasStars: false,
+            hasMoon: false,
+            hasClouds: true,
+            hasHills: true,
+            hasBushes: true,
+            isCastle: false,
+            cloudFill: '#ffffff',
+            cloudShade: '#bae6fd',
+            cloudBorder: '#1e3a8a',
+            hillFill: '#00a800',
+            hillDark: '#006800',
+            hillBorder: '#052e16',
+            bushFill: '#22c55e',
+            bushLight: '#86efac',
+            bushBorder: '#052e16',
+            brickBase: '#c84c0c',
+            brickLight: '#fcbc88',
+            brickDark: '#7c2d12',
+            brickBorder: '#1a0b04',
+            groundTop: '#e07038',
+            groundBase: '#c84c0c',
+            groundShadow: '#4a1804',
+        };
+    }
+    if (hour >= 17 && hour < 20) {
+        return {
+            id: 'dusk',
+            skyTop: '#241b44',
+            skyMid: '#8a3c58',
+            skyBot: '#e47c48',
+            hasStars: true,
+            starAlpha: 0.45,
+            hasMoon: false,
+            hasClouds: true,
+            hasHills: true,
+            hasBushes: true,
+            isCastle: false,
+            cloudFill: '#fde2d4',
+            cloudShade: '#d88c7c',
+            cloudBorder: '#3b1c32',
+            hillFill: '#1f6f50',
+            hillDark: '#124532',
+            hillBorder: '#0a2018',
+            bushFill: '#2f855a',
+            bushLight: '#68d391',
+            bushBorder: '#0d261a',
+            brickBase: '#b84418',
+            brickLight: '#f4a261',
+            brickDark: '#6e2308',
+            brickBorder: '#1b0b04',
+            groundTop: '#d8682c',
+            groundBase: '#b24014',
+            groundShadow: '#3c1406',
+        };
+    }
+    return {
+        id: 'night',
+        skyTop: '#05070e',
+        skyBot: '#0b1020',
+        hasStars: true,
+        starAlpha: 0.85,
+        hasMoon: true,
+        hasClouds: true,
+        hasHills: true,
+        hasBushes: true,
+        isCastle: false,
+        cloudFill: '#4f6d9a',
+        cloudShade: '#2b4063',
+        cloudBorder: '#0f172a',
+        hillFill: '#006868',
+        hillDark: '#004242',
+        hillBorder: '#021a1a',
+        bushFill: '#008c8c',
+        bushLight: '#38b2ac',
+        bushBorder: '#021f1f',
+        brickBase: '#28547e',
+        brickLight: '#6ea6d4',
+        brickDark: '#15324e',
+        brickBorder: '#07111e',
+        groundTop: '#4a7ba8',
+        groundBase: '#28547e',
+        groundShadow: '#0a1626',
+    };
+}
 
 const PALETTE = {
     'R': '#ff2a2a',
@@ -508,13 +622,14 @@ const FIRE_SHOT_FRAMES = [
     ]
 ];
 
+// Authentic SMB1 1-UP Green Mushroom for Fast/Under-Pace solves
 const MUSHROOM_PALETTE = {
-    'K': '#1e1b4b',
-    'P': '#f43f5e',
-    'p': '#be123c',
-    'h': '#fda4af',
+    'K': '#052e16',
+    'P': '#16a34a',
+    'p': '#15803d',
+    'h': '#4ade80',
     'W': '#ffffff',
-    'w': '#e2e8f0',
+    'w': '#dcfce7',
     'C': '#fef3c7',
     'c': '#f59e0b',
     'E': '#0f172a',
@@ -557,6 +672,31 @@ const MUSHROOM_MATRIX_BLINK = [
     "..KCCEECCEECCK..",
     "...KccccccccK...",
     "....KKKKKKKK...."
+];
+
+// Authentic SMB1 Super Star sprite
+const STAR_MATRIX = [
+    "......KK......",
+    ".....KYYK.....",
+    ".....KYYK.....",
+    "....KYYYYK....",
+    "KKKKKYYYYKKKKK",
+    "KYYYYYYYYYYYYK",
+    ".KYYYECCEYYYK.",
+    "..KYYECCEYYK..",
+    "..KYYYYYYYYK..",
+    "..KYYYYYYYYK..",
+    ".KYYYYKKYYYYK.",
+    ".KYYYK..KYYYK.",
+    "KYYKK....KKYYK",
+    "KKK........KKK"
+];
+
+const STAR_PALETTE_FRAMES = [
+    { 'K': '#1e1b4b', 'Y': '#facc15', 'E': '#0f172a', 'C': '#fef9c3' },
+    { 'K': '#1e1b4b', 'Y': '#fef08a', 'E': '#0f172a', 'C': '#ffffff' },
+    { 'K': '#1e1b4b', 'Y': '#f97316', 'E': '#0f172a', 'C': '#fde047' },
+    { 'K': '#1e1b4b', 'Y': '#38bdf8', 'E': '#0f172a', 'C': '#e0f2fe' }
 ];
 
 const COIN_FRAMES = [
@@ -651,50 +791,59 @@ const QUESTION_MARK_PIXELS = [
     "................"
 ];
 
+// Authentic SMB1 Empty Used Block (warm bronze/brown steel) + outcome-preserving color metadata
+const USED_BLOCK_THEME = {
+    base: '#9c4a00',
+    light: '#d97724',
+    dark: '#582800',
+    border: '#120802',
+    rivet: '#1e1005'
+};
+
 const BLOCK_THEMES = {
     MYSTERY: {
-        base: '#f59e0b',
-        pulseBase: ['#f59e0b', '#fbbf24', '#f59e0b', '#d97706'],
+        base: '#e79c21',
+        pulseBase: ['#f8b800', '#e79c21', '#c86c10', '#e79c21'],
         light: '#fef08a',
-        dark: '#b45309',
-        border: '#1e1b4b',
-        rivet: '#78350f',
-        glow: 'rgba(251, 191, 36, 0.30)',
-        lightHex: '#fbbf24',
-        rgb: [251, 191, 36]
+        dark: '#92400e',
+        border: '#180d04',
+        rivet: '#3b1c06',
+        glow: 'rgba(248, 184, 0, 0.25)',
+        lightHex: '#f8b800',
+        rgb: [248, 184, 0]
     },
     green: {
-        base: '#10b981',
-        light: '#a7f3d0',
-        dark: '#047857',
-        border: '#022c22',
-        rivet: '#064e3b',
-        innerSymbol: '#ecfdf5',
-        glow: 'rgba(16, 185, 129, 0.65)',
-        lightHex: '#10b981',
-        rgb: [16, 185, 129]
+        base: '#9c4a00',
+        light: '#d97724',
+        dark: '#582800',
+        border: '#120802',
+        rivet: '#1e1005',
+        innerSymbol: '#34d399',
+        glow: 'rgba(16, 185, 129, 0.35)',
+        lightHex: '#34d399',
+        rgb: [52, 211, 153]
     },
     purple: {
-        base: '#9333ea',
-        light: '#e9d5ff',
-        dark: '#6b21a8',
-        border: '#2e1065',
-        rivet: '#4c1d95',
-        innerSymbol: '#faf5ff',
-        glow: 'rgba(168, 85, 247, 0.65)',
-        lightHex: '#a855f7',
-        rgb: [168, 85, 247]
+        base: '#9c4a00',
+        light: '#d97724',
+        dark: '#582800',
+        border: '#120802',
+        rivet: '#1e1005',
+        innerSymbol: '#c084fc',
+        glow: 'rgba(168, 85, 247, 0.35)',
+        lightHex: '#c084fc',
+        rgb: [192, 132, 252]
     },
     red: {
-        base: '#e11d48',
-        light: '#fecdd3',
-        dark: '#9f1239',
-        border: '#4c0519',
-        rivet: '#881337',
-        innerSymbol: '#fff1f2',
-        glow: 'rgba(244, 63, 94, 0.72)',
-        lightHex: '#f43f5e',
-        rgb: [244, 63, 94]
+        base: '#c84c0c',
+        light: '#fcbc88',
+        dark: '#7c2d12',
+        border: '#1a0b04',
+        rivet: '#4a1804',
+        innerSymbol: '#fb7185',
+        glow: 'rgba(244, 63, 94, 0.40)',
+        lightHex: '#fb7185',
+        rgb: [251, 113, 133]
     },
     grey: {
         base: '#64748b',
@@ -703,7 +852,7 @@ const BLOCK_THEMES = {
         border: '#0f172a',
         rivet: '#1e293b',
         innerSymbol: '#e2e8f0',
-        glow: 'rgba(148, 163, 184, 0.35)',
+        glow: 'rgba(148, 163, 184, 0.25)',
         lightHex: '#94a3b8',
         rgb: [148, 163, 184]
     }
@@ -808,7 +957,7 @@ export function classify({ correct, secs, targetSecs } = {}) {
 const COMBO_SCALE = [0, 2, 4, 5, 7, 9, 11, 12];
 const MEGA_ANTICIPATION_BASE_MS = 180;
 const MEGA_ANTICIPATION_PER_COMBO_MS = 6;
-const MEGA_SHAKE_PX = 3;
+const MEGA_SHAKE_PX = 2.5;
 const MARIO_HIT_W = 16;
 const DEATH_FREEZE_TICKS = 14;
 const DEATH_FINISH_TICKS = 110;
@@ -894,11 +1043,6 @@ export const SessionRecap = {
         return true;
     },
 
-    /**
-     * Re-price an existing attempt in place. Used by the Fix Answer Key &
-     * Override Result flow: the item already exists in this session's recap,
-     * so flipping its outcome must update (not duplicate or skip) the entry.
-     */
     updateRecord(q, result) {
         if (!q || !result) return false;
         const key = itemKey(q);
@@ -1039,6 +1183,29 @@ class RetroSoundEngine {
         return 0.7;
     }
 
+    playPipe() {
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        const v = this.vol();
+        if (v <= 0) return;
+        try {
+            const now = ctx.currentTime;
+            [293.66, 392.0, 523.25].forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'square';
+                const start = now + idx * 0.045;
+                osc.frequency.setValueAtTime(freq, start);
+                gain.gain.setValueAtTime(0.045 * v, start);
+                gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.004 * v), start + 0.044);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(start);
+                osc.stop(start + 0.046);
+            });
+        } catch (_) {}
+    }
+
     playJump() {
         const ctx = this.getCtx();
         if (!ctx) return;
@@ -1078,6 +1245,27 @@ class RetroSoundEngine {
             gain.connect(ctx.destination);
             osc.start(now);
             osc.stop(now + 0.095);
+        } catch (_) {}
+    }
+
+    playBrickBreak() {
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        const v = this.vol();
+        if (v <= 0) return;
+        try {
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(210, now);
+            osc.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+            gain.gain.setValueAtTime(0.11 * v, now);
+            gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.006 * v), now + 0.16);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.17);
         } catch (_) {}
     }
 
@@ -1128,31 +1316,7 @@ class RetroSoundEngine {
     }
 
     playRedNova() {
-        const ctx = this.getCtx();
-        if (!ctx) return;
-        const v = this.vol();
-        if (v <= 0) return;
-        try {
-            const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const sub = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sawtooth';
-            sub.type = 'triangle';
-            osc.frequency.setValueAtTime(240, now);
-            osc.frequency.exponentialRampToValueAtTime(55, now + 0.26);
-            sub.frequency.setValueAtTime(120, now);
-            sub.frequency.exponentialRampToValueAtTime(36, now + 0.26);
-            gain.gain.setValueAtTime(0.12 * v, now);
-            gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.008 * v), now + 0.26);
-            osc.connect(gain);
-            sub.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now);
-            sub.start(now);
-            osc.stop(now + 0.26);
-            sub.stop(now + 0.26);
-        } catch (_) {}
+        this.playBrickBreak();
     }
 
     playNothing() {
@@ -1202,13 +1366,13 @@ class RetroSoundEngine {
             const gain = ctx.createGain();
             osc.type = 'triangle';
             osc.frequency.setValueAtTime(220, now);
-            osc.frequency.exponentialRampToValueAtTime(587.33, now + 0.30);
-            gain.gain.setValueAtTime(0.075 * v, now);
-            gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.008 * v), now + 0.32);
+            osc.frequency.exponentialRampToValueAtTime(587.33, now + 0.28);
+            gain.gain.setValueAtTime(0.07 * v, now);
+            gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.008 * v), now + 0.30);
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now);
-            osc.stop(now + 0.32);
+            osc.stop(now + 0.30);
         } catch (_) {}
     }
 
@@ -1299,9 +1463,10 @@ class MarioRecapScene {
         this.bounty = options.bounty || null;
         this.mock = options.mock || null;
         this.extras = options.extras || null;
-        this.nonBlocking = !!options.nonBlocking;
+        this.nonBlocking = options.nonBlocking !== false;
         this.sessionMode = (options.mode === 'hardcore' || this.bounty) ? 'hardcore' : 'standard';
         const isHardcore = this.sessionMode === 'hardcore';
+        this.biome = resolveBiome(this.sessionMode, options.now ? new Date(options.now) : new Date());
         this.summary = summarizeItems(items);
         this.verdict = resolveSessionVerdict(this.summary);
         if (this.bounty) {
@@ -1319,16 +1484,18 @@ class MarioRecapScene {
         }
         this.destroyed = false;
         this.overlay = null;
+        this.stageEl = null;
+        this.closeBtn = null;
         this.canvas = null;
         this.ctx = null;
         this.extrasEl = null;
         this._hoverPaused = false;
         this._focusPaused = false;
-        this.width = 1;
-        this.height = 1;
+        this.width = 640;
+        this.height = 188;
         this.dpr = 1;
-        this.pixel = 3;
-        this.floorY = 0;
+        this.pixel = 2;
+        this.floorY = 160;
         this.raf = 0;
         this.finishTimer = 0;
         this.pillWidthTimer = 0;
@@ -1341,14 +1508,26 @@ class MarioRecapScene {
         this.sfx = new RetroSoundEngine();
 
         const lastBlockX = Math.max(0, items.length - 1) * BLOCK_SPACING;
-        const megaX = lastBlockX + 46;
-        const castleX = megaX + 68;
+        const megaX = lastBlockX + 44;
+        const flagpoleX = megaX + 46;
+        const castleX = flagpoleX + 26;
         const hardcoreMeetX = this.verdict.castleMood === 'positive'
-            ? castleX + 7
-            : (this.verdict.castleMood === 'negative' ? castleX - 28 : castleX + 6);
+            ? castleX + 6
+            : (this.verdict.castleMood === 'negative' ? castleX - 24 : castleX + 4);
+
+        this.startPipeX = -38;
+        this.flagpole = {
+            x: flagpoleX,
+            height: 54,
+            pennantDrop: 0,
+            targetDrop: this.verdict.castleMood === 'positive'
+                ? clamp(1 - (this.summary.accuracyPct || 50) / 100, 0.08, 0.72)
+                : 0.55,
+            triggered: false,
+        };
 
         this.run = {
-            speed: clamp(items.length / 8, 1, 3),
+            speed: clamp(items.length / 8, 1, 2.8),
             globalTick: 0,
             cameraX: 0,
             hitStopFrames: 0,
@@ -1363,14 +1542,23 @@ class MarioRecapScene {
             summaryShown: false
         };
 
+        this.intro = {
+            active: true,
+            phase: 'PIPE_RISE', // 'PIPE_RISE' | 'PIPE_HOP' | 'DONE'
+            timer: 0,
+            irisDuration: 13,
+            riseDuration: 14,
+            pipePlayed: false,
+        };
+
         this.mario = {
-            x: 0,
-            y: 0,
+            x: this.startPipeX,
+            y: 12,
             vx: 1.48,
             vy: 0,
             facing: 1,
-            state: 'RUNNING',
-            pose: 'run',
+            state: 'PIPE_EMERGE',
+            pose: 'idle',
             idleTimer: 0,
             zSpawnTimer: 0,
             zCount: 0,
@@ -1380,7 +1568,8 @@ class MarioRecapScene {
             hasHitCurrentBlock: false,
             scaleX: 1,
             scaleY: 1,
-            trailTimer: 0
+            trailTimer: 0,
+            starTimer: 0,
         };
 
         this.death = null;
@@ -1388,7 +1577,7 @@ class MarioRecapScene {
         this.finale = {
             phase: 'NONE', // 'NONE' | 'MERGE' | 'MEGA_RUN' | 'MEGA_JUMP' | 'CASTLE_APPROACH' | 'BOSS_WINDUP' | 'BOSS_FIRE' | 'CASTLE_MEET' | 'DONE'
             timer: 0,
-            mergeDuration: 24,
+            mergeDuration: 22,
             mergeFragments: [],
             marioMeetX: isHardcore ? hardcoreMeetX : castleX - 13
         };
@@ -1404,16 +1593,16 @@ class MarioRecapScene {
             status: this.verdict.megaOutcome,
             hit: false,
             visible: false,
-            glowIntensity: 0.45
+            glowIntensity: 0.35
         };
 
         this.castle = {
             x: castleX,
             variant: isHardcore ? 'big' : 'small',
             width: isHardcore ? 76 : 44,
-            height: isHardcore ? 74 : 44,
+            height: isHardcore ? 62 : 44,
             smokeX: isHardcore ? 59 : 31,
-            smokeY: isHardcore ? -60 : -45,
+            smokeY: isHardcore ? -52 : -45,
             doorGlow: 0,
             flagRaise: 0.45,
             flagSettled: false,
@@ -1465,6 +1654,8 @@ class MarioRecapScene {
         this.blocks = [];
         this.coins = [];
         this.mushrooms = [];
+        this.stars = [];
+        this.brickDebris = [];
         this.particles = [];
         this.hearts = [];
         this.sleepZs = [];
@@ -1494,7 +1685,6 @@ class MarioRecapScene {
         if (this.parchment) this.overlay.classList.add('is-parchment');
         if (this.nonBlocking) this.overlay.classList.add('is-nonblocking');
         document.body.appendChild(this.overlay);
-        // Smoothly glide Flow ambient bed into a warm velvet whisper underneath Mario without altering Mario's sound
         try {
             if (wantMarioSound() && typeof window !== 'undefined' && window.HeartbeatAudio && typeof window.HeartbeatAudio.setRecapDuck === 'function') {
                 window.HeartbeatAudio.setRecapDuck(true);
@@ -1502,6 +1692,12 @@ class MarioRecapScene {
         } catch (_) {}
         this.resize();
         this.overlay.addEventListener('click', this.onClick);
+        if (this.closeBtn) {
+            this.closeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.dismiss();
+            });
+        }
         if (this.pillEl) {
             this.pillEl.addEventListener('mouseenter', this.onPillEnter);
             this.pillEl.addEventListener('mouseleave', this.onPillLeave);
@@ -1514,6 +1710,7 @@ class MarioRecapScene {
 
         this.reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         if (this.reducedMotion) {
+            this.intro.active = false;
             this.fillCountsAndBlocks();
             this.updateHud();
             this.drawStatic();
@@ -1522,10 +1719,10 @@ class MarioRecapScene {
         }
 
         this.ensureBlocksExist();
-        const firstBlock = this.findBlock(0);
-        this.mario.x = (firstBlock ? firstBlock.x : 0) - 26;
-        this.mario.y = 0;
-        this.run.cameraX = this.mario.x;
+        this.mario.x = this.startPipeX;
+        this.mario.y = 12;
+        this.mario.state = 'PIPE_EMERGE';
+        this.run.cameraX = 8;
         this.render();
         this.lastTime = performance.now();
         this.raf = requestAnimationFrame(this.onFrame);
@@ -1535,7 +1732,10 @@ class MarioRecapScene {
         const el = document.createElement('div');
         el.id = 'mario-recap';
         el.innerHTML = `
-            <canvas id="mario-recap-canvas" aria-hidden="true"></canvas>
+            <div class="mr-stage" id="mario-recap-stage">
+                <canvas id="mario-recap-canvas" aria-hidden="true"></canvas>
+                <button type="button" class="mr-close" id="mario-recap-close" aria-label="Close recap">×</button>
+            </div>
             <div class="mr-pill" id="mario-recap-pill" role="status" aria-live="polite" aria-atomic="true">
                 <span class="mr-pill-run" id="mario-recap-run">
                     <span class="mr-count is-green"><i></i><b id="mario-recap-count-green">0</b></span>
@@ -1548,6 +1748,8 @@ class MarioRecapScene {
             </div>
         `;
         this.overlay = el;
+        this.stageEl = el.querySelector('#mario-recap-stage');
+        this.closeBtn = el.querySelector('#mario-recap-close');
         this.canvas = el.querySelector('#mario-recap-canvas');
         this.ctx = this.canvas.getContext('2d');
         if (!this.ctx) throw new Error('Canvas 2D is unavailable');
@@ -1561,6 +1763,7 @@ class MarioRecapScene {
         this.hudGreyWrap = el.querySelector('#mario-recap-wrap-grey');
         this.hudGrey = el.querySelector('#mario-recap-count-grey');
         if (this.hudGreyWrap) this.hudGreyWrap.hidden = !(this.summary.skipped > 0);
+        el.dataset.biome = this.biome.id;
         el.dataset.castleFlag = this.castle.flagColor;
         el.dataset.castleSize = this.castle.variant;
         el.dataset.sessionMode = this.sessionMode;
@@ -1568,16 +1771,18 @@ class MarioRecapScene {
 
     resize() {
         if (!this.ctx) return;
-        this.width = Math.max(1, Math.floor(window.innerWidth));
-        this.height = Math.max(1, Math.floor(window.innerHeight));
+        const rect = this.stageEl ? this.stageEl.getBoundingClientRect() : null;
+        const vw = Math.max(1, Math.floor(window.innerWidth || 640));
+        const fallbackW = Math.min(640, Math.max(260, vw - 24));
+        const fallbackH = vw <= 520 ? 164 : 188;
+        this.width = rect && rect.width > 16 ? Math.floor(rect.width) : fallbackW;
+        this.height = rect && rect.height > 16 ? Math.floor(rect.height) : fallbackH;
         this.dpr = clamp(window.devicePixelRatio || 1, 1, 2);
         this.canvas.width = Math.floor(this.width * this.dpr);
         this.canvas.height = Math.floor(this.height * this.dpr);
-        this.canvas.style.width = this.width + 'px';
-        this.canvas.style.height = this.height + 'px';
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        this.pixel = clamp(Math.round(Math.min(this.width, this.height) / 260), 2, 3);
-        this.floorY = Math.floor(this.height * 0.68);
+        this.pixel = 2;
+        this.floorY = this.height - 13 * this.pixel;
         this.overlay.style.setProperty('--mr-floor-y', this.floorY + 'px');
         if (this.reducedMotion) this.drawStatic();
     }
@@ -1624,40 +1829,47 @@ class MarioRecapScene {
     }
 
     onVisibility() {
-        this.lastTime = performance.now();
-        if (!this.run.summaryShown || this.destroyed) return;
         if (document.hidden) {
             this._pauseAutoFade();
         } else {
+            this.lastTime = performance.now();
             this._resumeAutoFade();
         }
     }
 
     onClick(e) {
         if (this.destroyed) return;
-        if (e && e.target && e.target.closest && e.target.closest('button, a, [data-mr-interactive]')) return;
-        if (this.run.summaryShown) this.dismiss();
-        else this.skipToSummary();
+        if (e && e.target && e.target.closest && e.target.closest('[data-mr-interactive], .mr-close')) return;
+        if (this.run.summaryShown) {
+            this.dismiss();
+            return;
+        }
+        this.skipToSummary();
     }
 
     onFrame(now) {
         if (this.destroyed) return;
-        this.raf = requestAnimationFrame(this.onFrame);
-        const elapsed = Math.min(50, Math.max(0, now - this.lastTime));
+        const elapsedMs = Math.min(48, Math.max(4, now - this.lastTime));
         this.lastTime = now;
-        if (document.hidden) return;
-        const dt = (elapsed / 16.6667) * this.run.speed;
-        this.update(dt, elapsed);
+        const dt = (elapsedMs / 16.6667) * this.run.speed;
+        this.update(dt, elapsedMs);
         this.render();
+        if (!this.destroyed) {
+            this.raf = requestAnimationFrame(this.onFrame);
+        }
     }
 
     ensureBlocksExist() {
-        if (!this.items.length || this.finale.phase !== 'NONE') return;
         const needed = Math.min(
             this.items.length - 1,
-            Math.max(this.mario.targetBlockIndex + 8, Math.floor((this.run.cameraX + 300) / BLOCK_SPACING))
+            Math.max(this.mario.targetBlockIndex + 8, Math.floor((this.run.cameraX + 260) / BLOCK_SPACING))
         );
         for (let idx = this.createdThrough + 1; idx <= needed; idx++) {
+            const item = this.items[idx];
+            const outcome = item ? item.outcome : 'green';
+            let kind = 'question';
+            if (outcome === 'red') kind = 'brick';
+            else if (outcome === 'grey') kind = 'hidden';
             this.blocks.push({
                 index: idx,
                 x: idx * BLOCK_SPACING,
@@ -1666,7 +1878,10 @@ class MarioRecapScene {
                 bumpVelocity: 0,
                 scaleX: 1,
                 scaleY: 1,
+                kind,
                 status: 'MYSTERY',
+                used: false,
+                shattered: false,
                 glowIntensity: 0
             });
         }
@@ -1675,6 +1890,7 @@ class MarioRecapScene {
             const cutoffX = this.run.cameraX - 240;
             this.blocks = this.blocks.filter(b => b.x > cutoffX || b.index >= this.mario.targetBlockIndex);
             this.mushrooms = this.mushrooms.filter(m => m.x > cutoffX);
+            this.stars = this.stars.filter(s => s.x > cutoffX);
         }
     }
 
@@ -1686,7 +1902,7 @@ class MarioRecapScene {
         if (this.finale.phase !== 'NONE') return;
         this.finale.phase = 'MERGE';
         this.finale.timer = 0;
-        const leftClamp = this.run.cameraX - 110;
+        const leftClamp = this.run.cameraX - 95;
         this.finale.mergeFragments = this.items.map((it, idx) => ({
             startX: Math.max(leftClamp + (idx % 4) * 8, idx * BLOCK_SPACING),
             startY: -JUMP_HEIGHT_GAP - BLOCK_SIZE,
@@ -1694,6 +1910,7 @@ class MarioRecapScene {
         }));
         this.blocks = [];
         this.mushrooms = [];
+        this.stars = [];
         this.sfx.playMerge();
     }
 
@@ -1701,7 +1918,7 @@ class MarioRecapScene {
         if (this.run.anticipationMs > 0) {
             this.run.anticipationMs -= elapsedMs;
             this.megaBlock.glowIntensity = Math.min(
-                1.6,
+                1.4,
                 this.megaBlock.glowIntensity + 0.012 * (elapsedMs / 16.67)
             );
             this.decayShake(dt);
@@ -1724,12 +1941,53 @@ class MarioRecapScene {
 
         this.mario.scaleX += (1 - this.mario.scaleX) * Math.min(1, 0.25 * dt);
         this.mario.scaleY += (1 - this.mario.scaleY) * Math.min(1, 0.25 * dt);
+        if (this.mario.starTimer > 0) this.mario.starTimer = Math.max(0, this.mario.starTimer - dt);
+
+        // Warp Pipe + NES Iris Wipe Entrance
+        if (this.intro.active) {
+            const idt = elapsedMs / 16.6667;
+            this.intro.timer += idt;
+            if (!this.intro.pipePlayed && this.intro.timer >= 2) {
+                this.intro.pipePlayed = true;
+                this.sfx.playPipe();
+            }
+            if (this.intro.phase === 'PIPE_RISE') {
+                const p = clamp(this.intro.timer / this.intro.riseDuration, 0, 1);
+                this.mario.x = this.startPipeX;
+                this.mario.y = 12 - p * 32;
+                this.mario.state = 'PIPE_EMERGE';
+                if (p >= 1) {
+                    this.intro.phase = 'PIPE_HOP';
+                    this.mario.state = 'JUMPING';
+                    this.mario.vy = -1.95;
+                    this.mario.scaleX = 0.84;
+                    this.mario.scaleY = 1.18;
+                }
+            } else if (this.intro.phase === 'PIPE_HOP') {
+                this.mario.x += 1.25 * idt;
+                this.mario.y += this.mario.vy * idt;
+                this.mario.vy += 0.22 * idt;
+                if (this.mario.y >= 0 && this.mario.vy > 0) {
+                    this.mario.y = 0;
+                    this.mario.vy = 0;
+                    this.mario.state = 'RUNNING';
+                    this.mario.scaleX = 1.18;
+                    this.mario.scaleY = 0.84;
+                    this.spawnFootDust(this.mario.x, 0, 4);
+                    this.intro.phase = 'DONE';
+                    this.intro.active = false;
+                }
+            }
+            this.run.cameraX += (Math.max(0, this.mario.x + 18) - this.run.cameraX) * Math.min(1, 0.16 * idt);
+            this.updateEffects(dt);
+            return;
+        }
 
         this.mario.trailTimer += dt;
         if (!this.run.finished
             && this.mario.state !== 'DYING'
             && this.mario.state !== 'GONE'
-            && (this.mario.state === 'JUMPING' || this.run.speed > 1.25)
+            && (this.mario.starTimer > 0 || this.mario.state === 'JUMPING' || this.run.speed > 1.35)
             && this.mario.trailTimer >= 2.2) {
             this.mario.trailTimer = 0;
             this.marioTrails.push({
@@ -1741,7 +1999,8 @@ class MarioRecapScene {
                 sprite: this.mario.state === 'JUMPING'
                     ? (this.mario.vy < 0 ? MARIO_SPRITES.jump : MARIO_SPRITES.fall)
                     : MARIO_SPRITES.run2,
-                alpha: 0.34
+                tint: this.mario.starTimer > 0 ? '#fde047' : '#38bdf8',
+                alpha: this.mario.starTimer > 0 ? 0.50 : 0.28
             });
         }
 
@@ -1756,10 +2015,10 @@ class MarioRecapScene {
                 if (targetBlock) {
                     if (this.mario.x >= targetBlock.x - JUMP_TRIGGER_GAP) {
                         this.mario.state = 'JUMPING';
-                        this.mario.vy = -3.48;
+                        this.mario.vy = -3.02;
                         this.mario.hasHitCurrentBlock = false;
                         this.mario.scaleX = 0.78;
-                        this.mario.scaleY = 1.26;
+                        this.mario.scaleY = 1.24;
                         this.spawnFootDust(this.mario.x, 0, 4);
                         this.sfx.playJump();
                     }
@@ -1769,7 +2028,7 @@ class MarioRecapScene {
             } else if (this.mario.state === 'JUMPING') {
                 this.mario.x += (this.mario.vx * 0.58) * dt;
                 this.mario.y += this.mario.vy * dt;
-                this.mario.vy += 0.225 * dt;
+                this.mario.vy += 0.22 * dt;
 
                 const targetBlock = this.findBlock(this.mario.targetBlockIndex);
                 const headTopY = this.mario.y - 16;
@@ -1777,7 +2036,7 @@ class MarioRecapScene {
                     const blockBottomY = targetBlock.baseY + BLOCK_SIZE;
                     if (headTopY <= blockBottomY && this.mario.vy < 0) {
                         this.mario.y = blockBottomY + 16;
-                        this.mario.vy = 0.68;
+                        this.mario.vy = 0.65;
                         this.mario.hasHitCurrentBlock = true;
                         this.mario.scaleX = 1.24;
                         this.mario.scaleY = 0.78;
@@ -1790,8 +2049,8 @@ class MarioRecapScene {
                     this.mario.vy = 0;
                     this.mario.state = 'RUNNING';
                     this.mario.targetBlockIndex++;
-                    this.mario.scaleX = 1.26;
-                    this.mario.scaleY = 0.75;
+                    this.mario.scaleX = 1.24;
+                    this.mario.scaleY = 0.76;
                     this.spawnFootDust(this.mario.x, 0, 4);
                     if (this.mario.targetBlockIndex >= this.items.length) this.startFinale();
                 }
@@ -1832,14 +2091,14 @@ class MarioRecapScene {
                 this.megaBlock.visible = true;
                 this.megaBlock.scaleX = 1.18;
                 this.megaBlock.scaleY = 0.84;
-                this.megaBlock.glowIntensity = 0.95;
+                this.megaBlock.glowIntensity = 0.90;
                 const theme = BLOCK_THEMES[this.megaBlock.status] || BLOCK_THEMES.green;
                 this.spawnPixelParticles(
                     this.megaBlock.x + MEGA_BLOCK_SIZE / 2,
                     this.megaBlock.baseY + MEGA_BLOCK_SIZE / 2,
-                    [theme.base, theme.light, '#ffffff'],
+                    [theme.lightHex, '#facc15', '#ffffff'],
                     14,
-                    1.6,
+                    1.5,
                     false
                 );
             }
@@ -1852,15 +2111,15 @@ class MarioRecapScene {
             this.mario.y = 0;
             this.mario.animTimer += fdt * 0.26;
             this.mario.animFrame = Math.floor(this.mario.animTimer) % 3;
-            const megaJumpTriggerX = (this.megaBlock.x + 8) - JUMP_TRIGGER_GAP;
+            const megaJumpTriggerX = (this.megaBlock.x + 6) - JUMP_TRIGGER_GAP;
             if (this.mario.x >= megaJumpTriggerX) {
                 this.finale.phase = 'MEGA_JUMP';
                 this.finale.timer = 0;
                 this.mario.state = 'JUMPING';
-                this.mario.vy = -3.55;
+                this.mario.vy = -3.12;
                 this.mario.hasHitCurrentBlock = false;
                 this.mario.scaleX = 0.78;
-                this.mario.scaleY = 1.26;
+                this.mario.scaleY = 1.24;
                 this.spawnFootDust(this.mario.x, 0, 5);
                 this.sfx.playJump();
             }
@@ -1870,15 +2129,15 @@ class MarioRecapScene {
         if (this.finale.phase === 'MEGA_JUMP') {
             this.mario.x += (1.48 * 0.58) * fdt;
             this.mario.y += this.mario.vy * fdt;
-            this.mario.vy += 0.225 * fdt;
+            this.mario.vy += 0.22 * fdt;
 
             const headTopY = this.mario.y - 16;
             const megaBottomY = this.megaBlock.baseY + MEGA_BLOCK_SIZE;
             if (!this.mario.hasHitCurrentBlock && headTopY <= megaBottomY && this.mario.vy < 0) {
                 this.mario.y = megaBottomY + 16;
-                this.mario.vy = 0.72;
+                this.mario.vy = 0.68;
                 this.mario.hasHitCurrentBlock = true;
-                this.mario.scaleX = 1.26;
+                this.mario.scaleX = 1.24;
                 this.mario.scaleY = 0.76;
                 this.beginMegaAnticipation();
             }
@@ -1887,8 +2146,8 @@ class MarioRecapScene {
                 this.mario.y = 0;
                 this.mario.vy = 0;
                 this.mario.state = 'RUNNING';
-                this.mario.scaleX = 1.24;
-                this.mario.scaleY = 0.76;
+                this.mario.scaleX = 1.22;
+                this.mario.scaleY = 0.78;
                 this.spawnFootDust(this.mario.x, 0, 4);
                 this.finale.phase = 'CASTLE_APPROACH';
                 this.finale.timer = 0;
@@ -1905,6 +2164,17 @@ class MarioRecapScene {
             this.mario.animFrame = Math.floor(this.mario.animTimer) % 3;
             this.castle.flagRaise = Math.min(1, this.castle.flagRaise + 0.05 * fdt);
             this.castle.flagWaveTimer += fdt * 0.16;
+
+            // Slide flagpole pennant down as Mario crosses the goal pole on positive runs
+            if (!this.flagpole.triggered && this.mario.x >= this.flagpole.x - 4) {
+                this.flagpole.triggered = true;
+                if (this.verdict.castleMood === 'positive') {
+                    this.spawnPixelParticles(this.flagpole.x, -this.flagpole.height, ['#facc15', '#ffffff', '#34d399'], 12, 1.4, false);
+                }
+            }
+            if (this.flagpole.triggered && this.verdict.castleMood === 'positive') {
+                this.flagpole.pennantDrop += (this.flagpole.targetDrop - this.flagpole.pennantDrop) * Math.min(1, 0.14 * fdt);
+            }
 
             const isHardcoreNegative = this.sessionMode === 'hardcore' && this.verdict.castleMood === 'negative';
 
@@ -1963,18 +2233,18 @@ class MarioRecapScene {
                     this.princess.x = this.princess.targetX;
                     this.mario.state = 'JUMPING';
                     this.setMarioPose('idle');
-                    this.mario.vy = -3.05;
+                    this.mario.vy = -2.85;
                     this.mario.scaleX = 0.82;
                     this.mario.scaleY = 1.22;
-                    this.princess.vy = -1.85;
+                    this.princess.vy = -1.75;
                     this.princess.scaleX = 0.88;
                     this.princess.scaleY = 1.15;
                     this.spawnCelebrationHearts();
                     if (this.sessionMode === 'hardcore') {
                         this.fireworkTimers = [
-                            { delay: 8, x: this.castle.x + 12, y: -76, colors: ['#fde047', '#34d399', '#ffffff', '#6ee7b7'] },
-                            { delay: 26, x: this.castle.x + 64, y: -86, colors: ['#38bdf8', '#f472b6', '#fde047', '#ffffff'] },
-                            { delay: 44, x: this.castle.x + 38, y: -102, colors: ['#34d399', '#fde047', '#f472b6', '#ffffff'] }
+                            { delay: 8, x: this.castle.x + 12, y: -58, colors: ['#fde047', '#34d399', '#ffffff', '#6ee7b7'] },
+                            { delay: 24, x: this.castle.x + 64, y: -62, colors: ['#38bdf8', '#f472b6', '#fde047', '#ffffff'] },
+                            { delay: 40, x: this.castle.x + 38, y: -66, colors: ['#34d399', '#fde047', '#f472b6', '#ffffff'] }
                         ];
                     }
                     this.sfx.playWin(this.sessionMode);
@@ -1989,7 +2259,7 @@ class MarioRecapScene {
                     this.goomba.visible = true;
                     this.goomba.alpha = 1;
                     this.goomba.x = this.goomba.targetX;
-                    this.goomba.vy = -1.65;
+                    this.goomba.vy = -1.55;
                     this.goomba.scaleX = 0.86;
                     this.goomba.scaleY = 1.16;
                     this.spawnChimneySmoke(true);
@@ -2111,7 +2381,7 @@ class MarioRecapScene {
                     this.overlay.dataset.bossFireHit = 'true';
                 }
                 this.run.hitStopFrames = 2;
-                this.run.shakeIntensity = 3.2;
+                this.run.shakeIntensity = 2.8;
                 this.impactFlashes.push({
                     x: hitX,
                     y: -8,
@@ -2190,21 +2460,21 @@ class MarioRecapScene {
                 fw.delay -= fdt;
                 if (fw.delay <= 0) {
                     this.fireworkTimers.splice(i, 1);
-                    const ringCount = 18;
+                    const ringCount = 16;
                     for (let k = 0; k < ringCount; k++) {
                         const angle = (Math.PI * 2 * k) / ringCount + (Math.random() - 0.5) * 0.2;
-                        const spd = 1.05 + (k % 2) * 0.65 + Math.random() * 0.35;
+                        const spd = 1.0 + (k % 2) * 0.55 + Math.random() * 0.3;
                         this.particles.push({
                             x: fw.x,
                             y: fw.y,
                             vx: Math.cos(angle) * spd,
-                            vy: Math.sin(angle) * spd - 0.25,
+                            vy: Math.sin(angle) * spd - 0.2,
                             gravity: 0.018,
                             bounces: false,
                             size: k % 3 === 0 ? 3 : 2,
                             color: fw.colors[k % fw.colors.length],
                             life: 1.0,
-                            decay: 0.016
+                            decay: 0.017
                         });
                     }
                     this.impactFlashes.push({
@@ -2212,14 +2482,6 @@ class MarioRecapScene {
                         y: fw.y,
                         width: 14,
                         life: 0.9,
-                        color: fw.colors[0]
-                    });
-                    this.shockwaves.push({
-                        x: fw.x,
-                        y: fw.y,
-                        size: 8,
-                        speed: 1.65,
-                        alpha: 0.95,
                         color: fw.colors[0]
                     });
                     if (this.overlay) {
@@ -2264,7 +2526,6 @@ class MarioRecapScene {
             return;
         }
 
-        // Neutral / all-skipped: ±0 draw shrugs awake; all-skipped shrugs -> sits -> sleep Z's
         if (this.summary && this.summary.total > 0) {
             this.setMarioPose('shrug');
             return;
@@ -2322,7 +2583,7 @@ class MarioRecapScene {
             if (this.death.timer >= DEATH_FREEZE_TICKS) {
                 this.death.phase = 'HOP';
                 this.death.timer = 0;
-                this.mario.vy = -3.4;
+                this.mario.vy = -3.1;
                 this.mario.scaleX = 0.82;
                 this.mario.scaleY = 1.18;
                 this.spawnFootDust(this.mario.x, 0, 4);
@@ -2403,7 +2664,7 @@ class MarioRecapScene {
                 x: baseX + (i - (count - 1) * 0.5) * 1.6,
                 y: baseY - i * 2.2,
                 vx: 0.08 + (Math.random() - 0.3) * 0.08,
-                vy: -0.26 - Math.random() * 0.10,
+                vy: -0.24 - Math.random() * 0.08,
                 age: i * 4,
                 phase: Math.random() * Math.PI * 2,
                 size: i % 2 === 0 ? 3 : 2,
@@ -2446,7 +2707,7 @@ class MarioRecapScene {
             }
             mb.scaleX += (1 - mb.scaleX) * Math.min(1, 0.22 * dt);
             mb.scaleY += (1 - mb.scaleY) * Math.min(1, 0.22 * dt);
-            if (mb.glowIntensity > 0.35) mb.glowIntensity = Math.max(0.35, mb.glowIntensity - 0.018 * dt);
+            if (mb.glowIntensity > 0.25) mb.glowIntensity = Math.max(0.25, mb.glowIntensity - 0.018 * dt);
         }
 
         if (this.princess.visible) {
@@ -2479,17 +2740,17 @@ class MarioRecapScene {
             c.frameTimer += dt * 0.48;
             c.frameIndex = Math.floor(c.frameTimer) % COIN_FRAMES.length;
             if (c.vy >= 0.45) {
-                this.spawnPixelParticles(c.x + 5, c.y + 7, ['#fde047', '#facc15', '#ffffff', '#10b981'], 14, 1.5, false);
+                this.spawnPixelParticles(c.x + 5, c.y + 7, ['#fde047', '#facc15', '#ffffff'], 10, 1.4, false);
                 this.coins.splice(i, 1);
             }
         }
 
         for (const m of this.mushrooms) {
             if (m.riseProgress < 1) {
-                m.riseProgress = Math.min(1, m.riseProgress + 0.055 * dt);
+                m.riseProgress = Math.min(1, m.riseProgress + 0.06 * dt);
                 if (m.riseProgress >= 1 && !m.hasHopped) {
                     m.hasHopped = true;
-                    m.hopVy = -1.65;
+                    m.hopVy = -1.45;
                     m.scaleX = 0.85;
                     m.scaleY = 1.18;
                 }
@@ -2508,26 +2769,40 @@ class MarioRecapScene {
             m.scaleX += (1 - m.scaleX) * Math.min(1, 0.22 * dt);
             m.scaleY += (1 - m.scaleY) * Math.min(1, 0.22 * dt);
             m.blinkTimer = (m.blinkTimer + dt) % 110;
-            if (Math.random() < 0.09 * dt) {
-                this.particles.push({
-                    x: m.x + 3 + Math.random() * 10,
-                    y: m.baseY + 8,
-                    vx: (Math.random() - 0.5) * 0.35,
-                    vy: -0.45 - Math.random() * 0.4,
-                    gravity: 0,
-                    bounces: false,
-                    size: 1,
-                    color: Math.random() > 0.5 ? '#e9d5ff' : '#fda4af',
-                    life: 0.9,
-                    decay: 0.028
-                });
+        }
+
+        for (let i = this.stars.length - 1; i >= 0; i--) {
+            const st = this.stars[i];
+            if (st.riseProgress < 1) {
+                st.riseProgress = Math.min(1, st.riseProgress + 0.08 * dt);
+            } else {
+                st.x += st.vx * dt;
+                st.y += st.vy * dt;
+                st.vy += 0.16 * dt;
+                if (st.y >= 0 && st.vy > 0) {
+                    st.y = 0;
+                    st.vy = -2.25;
+                    st.bounces++;
+                }
             }
+            st.frameTimer += dt * 0.35;
+            st.life -= 0.012 * dt;
+            if (st.life <= 0 || st.bounces >= 3) this.stars.splice(i, 1);
+        }
+
+        for (let i = this.brickDebris.length - 1; i >= 0; i--) {
+            const br = this.brickDebris[i];
+            br.x += br.vx * dt;
+            br.y += br.vy * dt;
+            br.vy += 0.22 * dt;
+            br.rotTimer += dt;
+            if (br.y > 26) this.brickDebris.splice(i, 1);
         }
 
         for (let i = this.shockwaves.length - 1; i >= 0; i--) {
             const sw = this.shockwaves[i];
             sw.size += sw.speed * dt;
-            sw.alpha -= 0.054 * dt;
+            sw.alpha -= 0.058 * dt;
             if (sw.alpha <= 0) this.shockwaves.splice(i, 1);
         }
 
@@ -2539,7 +2814,7 @@ class MarioRecapScene {
 
         for (let i = this.marioTrails.length - 1; i >= 0; i--) {
             const tr = this.marioTrails[i];
-            tr.alpha -= 0.045 * dt;
+            tr.alpha -= 0.05 * dt;
             if (tr.alpha <= 0) this.marioTrails.splice(i, 1);
         }
 
@@ -2586,8 +2861,8 @@ class MarioRecapScene {
 
         for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
             const ft = this.floatingTexts[i];
-            ft.y -= 0.45 * dt;
-            ft.life -= 0.02 * dt;
+            ft.y -= 0.42 * dt;
+            ft.life -= 0.022 * dt;
             if (ft.life <= 0) this.floatingTexts.splice(i, 1);
         }
 
@@ -2615,14 +2890,14 @@ class MarioRecapScene {
     spawnEloPop(blockCenterX, blockTopY, delta, isFast) {
         const text = formatEloDelta(delta);
         const color = eloDeltaColor(delta);
-        const startOffset = isFast ? 14 : 6;
+        const startOffset = isFast ? 12 : 6;
         this.eloPops.push({
             x: blockCenterX,
             startY: blockTopY - startOffset,
             y: blockTopY - startOffset,
-            riseDistance: isFast ? 30 : 26,
+            riseDistance: isFast ? 20 : 18,
             age: 0,
-            duration: 72,
+            duration: 68,
             text,
             color,
             subLabel: isFast ? 'FAST' : null,
@@ -2643,11 +2918,11 @@ class MarioRecapScene {
         const color = this.verdict.popColor;
         this.eloPops.push({
             x: centerX,
-            startY: topY - 8,
-            y: topY - 8,
-            riseDistance: 34,
+            startY: topY - 4,
+            y: topY - 4,
+            riseDistance: 16,
             age: 0,
-            duration: 96,
+            duration: 90,
             text,
             color,
             subLabel: this.summary.hasElo ? 'NET ELO' : null,
@@ -2691,48 +2966,39 @@ class MarioRecapScene {
 
         mb.hit = true;
         mb.status = outcome;
-        mb.bumpVelocity = -3.0;
-        mb.scaleX = 1.24;
-        mb.scaleY = 0.78;
-        mb.glowIntensity = 1.65;
+        mb.bumpVelocity = -2.8;
+        mb.scaleX = 1.22;
+        mb.scaleY = 0.80;
+        mb.glowIntensity = 1.25;
 
-        const shakePx = (outcome === 'green' || outcome === 'red') && !isTieNeutral ? MEGA_SHAKE_PX : 1.5;
+        const shakePx = (outcome === 'green' || outcome === 'red') && !isTieNeutral ? MEGA_SHAKE_PX : 1.2;
         this.run.hitStopFrames = 2;
         this.run.shakeIntensity = (boosted ? shakePx : 1.0) / (0.225 * this.pixel);
         this.sfx.playMegaHit(isTieNeutral ? 'grey' : outcome, this.run.combo, coinCount);
 
         const theme = BLOCK_THEMES[outcome] || BLOCK_THEMES.green;
-        const flashColor = isTieNeutral ? '#fef08a' : theme.light;
-        const waveColor = isTieNeutral ? '#fbbf24' : theme.lightHex;
+        const flashColor = isTieNeutral ? '#fef08a' : theme.lightHex;
         this.impactFlashes.push({
             x: centerX,
             y: bottomY,
-            width: MEGA_BLOCK_SIZE * 1.35,
-            life: 1.0,
+            width: MEGA_BLOCK_SIZE * 1.25,
+            life: 0.9,
             color: flashColor
         });
 
-        this.shockwaves.push({
-            x: centerX,
-            y: topY + MEGA_BLOCK_SIZE / 2,
-            size: MEGA_BLOCK_SIZE * 0.75,
-            speed: 1.7,
-            alpha: 1.0,
-            color: waveColor
-        });
-
         if (isTieNeutral) {
-            this.spawnPixelParticles(centerX, topY + 12, ['#fbbf24', '#f59e0b', '#fef08a'], 18, 1.5, false);
+            this.spawnPixelParticles(centerX, topY + 12, ['#fbbf24', '#f59e0b', '#fef08a'], 16, 1.4, false);
         } else if (outcome === 'green') {
-            const offsets = [-8, 8, 0, -11, 11];
+            const offsets = [-7, 7, 0, -10, 10];
             for (let i = 0; i < coinCount; i++) {
                 this.launchSingleCoin(centerX + offsets[i % offsets.length], topY, ratio, true, i * 3.5);
             }
-            this.spawnPixelParticles(centerX, topY + 6, ['#10b981', '#6ee7b7', '#fde047', '#ffffff'], boosted ? 40 : 22, 2.0, false);
+            this.spawnPixelParticles(centerX, topY + 6, ['#fde047', '#facc15', '#ffffff'], boosted ? 28 : 16, 1.8, false);
         } else if (outcome === 'red') {
-            this.spawnPixelParticles(centerX, topY + 12, ['#f43f5e', '#fb7185', '#fb923c', '#fde047'], boosted ? 46 : 26, 2.4, true);
+            this.spawnBrickDebris(centerX, topY + MEGA_BLOCK_SIZE / 2);
+            this.spawnPixelParticles(centerX, topY + 12, ['#f43f5e', '#fb923c', '#fde047'], boosted ? 30 : 18, 2.0, true);
         } else {
-            this.spawnPixelParticles(centerX, topY + 12, ['#94a3b8', '#cbd5e1', '#64748b'], 12, 1.3, false);
+            this.spawnPixelParticles(centerX, topY + 12, ['#94a3b8', '#cbd5e1', '#64748b'], 10, 1.2, false);
         }
 
         this.spawnMegaEloPop();
@@ -2744,13 +3010,31 @@ class MarioRecapScene {
             this.hearts.push({
                 x: midX + (i - 1) * 9,
                 y: -20 - i * 4,
-                vy: -0.42 - i * 0.06,
+                vy: -0.40 - i * 0.05,
                 age: 0,
                 phase: i * 1.4,
                 life: 1.0
             });
         }
-        this.spawnPixelParticles(midX + 4, -18, ['#fde047', '#f472b6', '#38bdf8', '#ffffff'], 18, 1.7, false);
+        this.spawnPixelParticles(midX + 4, -18, ['#fde047', '#f472b6', '#38bdf8', '#ffffff'], 14, 1.5, false);
+    }
+
+    spawnBrickDebris(cx, cy) {
+        const chunks = [
+            { vx: -1.15, vy: -3.15 },
+            { vx: 1.15, vy: -3.15 },
+            { vx: -0.68, vy: -2.25 },
+            { vx: 0.68, vy: -2.25 },
+        ];
+        for (let i = 0; i < chunks.length; i++) {
+            this.brickDebris.push({
+                x: cx + (i % 2 === 0 ? -4 : 2),
+                y: cy + (i < 2 ? -4 : 2),
+                vx: chunks[i].vx,
+                vy: chunks[i].vy,
+                rotTimer: i * 1.5,
+            });
+        }
     }
 
     triggerBlockHit(block) {
@@ -2762,26 +3046,20 @@ class MarioRecapScene {
 
         if (outcome === 'grey') {
             block.bumpVelocity = -1.6;
-            block.scaleX = 1.10;
-            block.scaleY = 0.90;
-            block.glowIntensity = 0.65;
+            block.scaleX = 1.08;
+            block.scaleY = 0.92;
+            block.used = true;
+            block.kind = 'stone';
             block.status = 'grey';
             this.run.counts.skipped++;
             this.sfx.playNothing();
-            this.impactFlashes.push({
-                x: blockCenterX,
-                y: blockBottomY,
-                width: BLOCK_SIZE * 1.1,
-                life: 0.7,
-                color: BLOCK_THEMES.grey.light
-            });
-            this.spawnPixelParticles(blockCenterX, blockTopY + BLOCK_SIZE / 2, ['#94a3b8', '#cbd5e1', '#64748b'], 8, 1.1, false);
+            this.spawnPixelParticles(blockCenterX, blockTopY + BLOCK_SIZE / 2, ['#94a3b8', '#cbd5e1', '#64748b'], 6, 1.0, false);
             this.floatingTexts.push({
                 x: blockCenterX,
-                y: blockTopY - 6,
+                y: blockTopY - 5,
                 text: 'SKIP',
-                color: '#94a3b8',
-                life: 0.95
+                color: '#cbd5e1',
+                life: 0.9
             });
             this.updateHud();
             return;
@@ -2800,70 +3078,77 @@ class MarioRecapScene {
             }
         }
 
-        block.bumpVelocity = -2.5;
-        block.scaleX = 1.22;
-        block.scaleY = 0.80;
-        block.glowIntensity = 1.3;
+        block.used = true;
         block.status = outcome;
-
         this.run.hitStopFrames = 1;
-        this.run.shakeIntensity = outcome === 'red' ? 2.6 : 1.8;
+        this.run.shakeIntensity = outcome === 'red' ? 2.2 : 1.5;
         this.run.counts.total++;
         this.run.counts[outcome]++;
-        this.sfx.playBump(ratio);
-
-        this.impactFlashes.push({
-            x: blockCenterX,
-            y: blockBottomY,
-            width: BLOCK_SIZE * 1.4,
-            life: 1.0,
-            color: BLOCK_THEMES[outcome].light
-        });
 
         this.mushrooms = this.mushrooms.filter(m => m.blockIndex !== block.index);
 
         if (outcome === 'green') {
+            block.bumpVelocity = -2.4;
+            block.scaleX = 1.18;
+            block.scaleY = 0.82;
+            block.glowIntensity = 0.7;
+            this.sfx.playBump(ratio);
             this.launchSingleCoin(blockCenterX, blockTopY, ratio);
         } else if (outcome === 'purple') {
+            block.bumpVelocity = -2.4;
+            block.scaleX = 1.20;
+            block.scaleY = 0.80;
+            block.glowIntensity = 0.85;
+            this.sfx.playBump(ratio);
             this.sfx.playMushroom(ratio);
-            this.mushrooms.push({
-                blockIndex: block.index,
-                x: block.x,
-                baseY: blockTopY - BLOCK_SIZE - 1,
-                riseProgress: 0,
-                hopOffset: 0,
-                hopVy: 0,
-                hasHopped: false,
-                scaleX: 1,
-                scaleY: 1,
-                bobAngle: 0,
-                blinkTimer: Math.random() * 60
-            });
-            this.spawnPixelParticles(blockCenterX, blockTopY + 2, ['#a855f7', '#e9d5ff', '#f43f5e', '#fde047'], 16, 1.8, false);
+            this.mario.starTimer = 36;
+            if (this.run.combo >= 2 && (block.index % 2 === 1)) {
+                this.stars.push({
+                    blockIndex: block.index,
+                    x: block.x + 1,
+                    y: blockTopY - 12,
+                    baseY: blockTopY - 12,
+                    riseProgress: 0,
+                    vx: 0.85,
+                    vy: -1.65,
+                    bounces: 0,
+                    frameTimer: 0,
+                    life: 1.0,
+                });
+            } else {
+                this.mushrooms.push({
+                    blockIndex: block.index,
+                    x: block.x,
+                    baseY: blockTopY - BLOCK_SIZE,
+                    riseProgress: 0,
+                    hopOffset: 0,
+                    hopVy: 0,
+                    hasHopped: false,
+                    scaleX: 1,
+                    scaleY: 1,
+                    bobAngle: 0,
+                    blinkTimer: Math.random() * 60
+                });
+            }
+            this.spawnPixelParticles(blockCenterX, blockTopY + 2, ['#fde047', '#4ade80', '#ffffff'], 12, 1.5, false);
         } else {
-            this.sfx.playRedNova();
-            this.shockwaves.push({
+            // Lore-accurate SMB1 Brick Shatter!
+            block.shattered = true;
+            this.sfx.playBrickBreak();
+            this.impactFlashes.push({
                 x: blockCenterX,
-                y: block.baseY + BLOCK_SIZE / 2,
-                size: BLOCK_SIZE * 0.7,
-                speed: 1.45,
-                alpha: 1.0,
-                color: '#fb7185'
+                y: blockBottomY,
+                width: BLOCK_SIZE * 1.15,
+                life: 0.85,
+                color: '#fca5a5'
             });
-            this.shockwaves.push({
-                x: blockCenterX,
-                y: block.baseY + BLOCK_SIZE / 2,
-                size: BLOCK_SIZE * 0.35,
-                speed: 0.95,
-                alpha: 0.85,
-                color: '#fde047'
-            });
+            this.spawnBrickDebris(blockCenterX, blockTopY + BLOCK_SIZE / 2);
             this.spawnPixelParticles(
                 blockCenterX,
-                block.baseY + BLOCK_SIZE / 2,
-                ['#f43f5e', '#fb7185', '#fb923c', '#fde047', '#ffffff'],
-                28,
-                2.6,
+                blockTopY + BLOCK_SIZE / 2,
+                [this.biome.brickLight, this.biome.brickBase, '#fb7185'],
+                12,
+                1.6,
                 true
             );
         }
@@ -2873,10 +3158,10 @@ class MarioRecapScene {
         } else if (outcome === 'purple') {
             this.floatingTexts.push({
                 x: blockCenterX,
-                y: blockTopY - 14,
+                y: blockTopY - 12,
                 text: 'FAST!',
-                color: '#e9d5ff',
-                life: 1.15
+                color: '#fef08a',
+                life: 1.05
             });
         }
 
@@ -2888,67 +3173,293 @@ class MarioRecapScene {
         this.coins.push({
             x: blockCenterX - 5,
             y: blockTopY - 6,
-            vx: (Math.random() - 0.5) * 0.2,
-            vy: -2.85,
-            gravity: 0.13,
+            vx: (Math.random() - 0.5) * 0.16,
+            vy: -2.45,
+            gravity: 0.135,
             frameTimer: 0,
             frameIndex: 0,
             delay: delayTicks,
             reBump: delayTicks > 0
         });
-        this.spawnPixelParticles(blockCenterX, blockTopY + 2, ['#10b981', '#6ee7b7', '#fde047', '#ffffff'], 10, 1.6, false);
+        this.spawnPixelParticles(blockCenterX, blockTopY + 2, ['#fde047', '#facc15', '#ffffff'], 8, 1.3, false);
     }
 
     spawnPixelParticles(vx, vy, colors, count, speedScale = 1.5, bouncesOnFloor = false) {
         count = Math.max(1, Math.round(count * 0.6));
         for (let i = 0; i < count; i++) {
             const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-            const spd = (0.55 + Math.random() * 1.45) * speedScale;
+            const spd = (0.45 + Math.random() * 0.95) * speedScale;
             this.particles.push({
-                x: vx + (Math.random() - 0.5) * 6,
-                y: vy + (Math.random() - 0.5) * 6,
+                x: vx,
+                y: vy,
                 vx: Math.cos(angle) * spd,
-                vy: Math.sin(angle) * spd - (bouncesOnFloor ? 0.8 : 0.35),
+                vy: Math.sin(angle) * spd - (bouncesOnFloor ? 0.7 : 0.3),
                 gravity: bouncesOnFloor ? 0.14 : 0.02,
                 bounces: bouncesOnFloor,
-                size: Math.random() > 0.35 ? 2 : 1,
+                size: Math.random() > 0.4 ? 2 : 1,
                 color: colors[Math.floor(Math.random() * colors.length)],
-                life: 1.0,
-                decay: bouncesOnFloor ? (0.012 + Math.random() * 0.012) : (0.022 + Math.random() * 0.02)
+                life: 1,
+                decay: bouncesOnFloor ? (0.015 + Math.random() * 0.012) : (0.025 + Math.random() * 0.02)
             });
         }
     }
 
-    spawnFootDust(vx, vy, count = 6) {
-        count = Math.max(2, Math.round(count * 0.6));
+    spawnFootDust(vx, vy, count = 4) {
         for (let i = 0; i < count; i++) {
             this.particles.push({
-                x: vx + 7 + (Math.random() - 0.5) * 6,
+                x: vx + (Math.random() - 0.5) * 8,
                 y: vy - 1,
-                vx: (Math.random() - 0.5) * 1.4,
-                vy: -Math.random() * 0.9 - 0.2,
+                vx: -0.45 - Math.random() * 0.65,
+                vy: -0.22 - Math.random() * 0.45,
                 gravity: 0.03,
                 bounces: false,
                 size: Math.random() > 0.5 ? 2 : 1,
-                color: '#94a3b8',
-                life: 0.85,
-                decay: 0.04
+                color: this.biome.brickLight || '#cbd5e1',
+                life: 0.75,
+                decay: 0.045
             });
         }
     }
 
     worldToScreenX(vx) {
-        return Math.floor((vx - this.run.cameraX) * this.pixel + this.width * 0.38 + this.run.shakeX);
+        return Math.floor((vx - this.run.cameraX) * this.pixel + this.width * 0.34 + this.run.shakeX);
     }
 
     worldToScreenY(vy) {
         return Math.floor(this.floorY + vy * this.pixel + this.run.shakeY);
     }
 
-    isVisibleX(vx, paddingWorld = 32) {
+    isVisibleX(vx, paddingWorld = 36) {
         const sx = this.worldToScreenX(vx);
         const pad = paddingWorld * this.pixel;
         return sx >= -pad && sx <= this.width + pad;
+    }
+
+    // ── Scrolling SMB1 Biome Backdrop, Ground Tiles, Pipe & Flagpole ──
+    drawEnvironment() {
+        const ctx = this.ctx;
+        const P = this.pixel;
+        const b = this.biome;
+        const camX = this.run.cameraX;
+        const floorY = this.worldToScreenY(0);
+
+        // 1. Sky / Castle Backdrop
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+        skyGrad.addColorStop(0, b.skyTop);
+        if (b.skyMid) skyGrad.addColorStop(0.58, b.skyMid);
+        skyGrad.addColorStop(1, b.skyBot);
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, this.width, floorY);
+
+        // 2. Stars & Crescent Moon (Night / Dusk)
+        if (b.hasStars) {
+            const starCount = 26;
+            for (let i = 0; i < starCount; i++) {
+                const seed = (i * 193 + 37) % 1000;
+                const sx = Math.floor((((seed * 1.37 - camX * 0.08 * P) % (this.width + 40)) + this.width + 40) % (this.width + 40) - 20);
+                const sy = Math.floor(((i * 73 + 19) % Math.max(24, floorY - 24 * P)));
+                const twinkle = this.reducedMotion ? 1 : (0.45 + 0.55 * Math.sin(this.run.globalTick * 0.09 + i * 1.7));
+                ctx.fillStyle = `rgba(248, 250, 252, ${(b.starAlpha || 0.8) * twinkle})`;
+                ctx.fillRect(sx, sy, (i % 5 === 0 ? 2 : 1) * P * 0.5, (i % 5 === 0 ? 2 : 1) * P * 0.5);
+            }
+        }
+        if (b.hasMoon) {
+            const mx = Math.floor(this.width - 42 * P);
+            const my = Math.floor(11 * P);
+            ctx.fillStyle = '#fef3c7';
+            ctx.fillRect(mx, my, 8 * P, 8 * P);
+            ctx.fillStyle = b.skyTop;
+            ctx.fillRect(mx + 3 * P, my + P, 5 * P, 5 * P);
+        }
+
+        // 3. Hardcore Castle Ceiling Masonry & Wall Arches
+        if (b.isCastle) {
+            const tilePx = 16 * P;
+            const offsetCeil = -Math.floor(((camX * P) % tilePx + tilePx) % tilePx);
+            ctx.fillStyle = b.brickDark;
+            ctx.fillRect(0, 0, this.width, 6 * P);
+            for (let x = offsetCeil; x < this.width + tilePx; x += tilePx) {
+                ctx.fillStyle = b.brickBase;
+                ctx.fillRect(x + P, P, 14 * P, 4 * P);
+                ctx.fillStyle = b.brickBorder;
+                ctx.fillRect(x, 6 * P, tilePx, P);
+            }
+            const archSpan = 96 * P;
+            const archOff = -Math.floor((((camX * 0.5) * P) % archSpan + archSpan) % archSpan);
+            for (let ax = archOff; ax < this.width + archSpan; ax += archSpan) {
+                const ay = floorY - 34 * P;
+                ctx.fillStyle = 'rgba(30, 34, 48, 0.55)';
+                ctx.fillRect(ax + 4 * P, ay, 18 * P, 34 * P);
+                ctx.fillStyle = 'rgba(10, 12, 18, 0.72)';
+                ctx.fillRect(ax + 6 * P, ay + 2 * P, 14 * P, 32 * P);
+            }
+        }
+
+        // 4. Parallax Clouds (0.20x)
+        if (b.hasClouds) {
+            const cloudSpan = 140 * P;
+            const cloudOff = -Math.floor((((camX * 0.20) * P) % cloudSpan + cloudSpan) % cloudSpan);
+            for (let i = -1; i < Math.ceil(this.width / cloudSpan) + 2; i++) {
+                const cx = cloudOff + i * cloudSpan + 16 * P;
+                const cy = (i % 2 === 0 ? 11 : 18) * P;
+                ctx.fillStyle = b.cloudBorder;
+                ctx.fillRect(cx + 4 * P, cy - P, 16 * P, 9 * P);
+                ctx.fillRect(cx - P, cy + 2 * P, 26 * P, 6 * P);
+                ctx.fillStyle = b.cloudFill;
+                ctx.fillRect(cx + 4 * P, cy, 16 * P, 7 * P);
+                ctx.fillRect(cx, cy + 3 * P, 24 * P, 4 * P);
+                ctx.fillStyle = b.cloudShade;
+                ctx.fillRect(cx + P, cy + 6 * P, 22 * P, P);
+            }
+        }
+
+        // 5. Parallax SMB1 Hills (0.42x)
+        if (b.hasHills) {
+            const hillSpan = 130 * P;
+            const hillOff = -Math.floor((((camX * 0.42) * P) % hillSpan + hillSpan) % hillSpan);
+            for (let i = -1; i < Math.ceil(this.width / hillSpan) + 2; i++) {
+                const hx = hillOff + i * hillSpan + 12 * P;
+                const big = i % 2 === 0;
+                const w = (big ? 34 : 22) * P;
+                const h = (big ? 19 : 12) * P;
+                ctx.fillStyle = b.hillBorder;
+                ctx.fillRect(hx - P, floorY - h + 4 * P, w + 2 * P, h - 4 * P);
+                ctx.fillRect(hx + 4 * P, floorY - h, w - 8 * P, 4 * P);
+                ctx.fillStyle = b.hillFill;
+                ctx.fillRect(hx, floorY - h + 4 * P, w, h - 4 * P);
+                ctx.fillRect(hx + 5 * P, floorY - h + P, w - 10 * P, 3 * P);
+                ctx.fillStyle = b.hillDark;
+                ctx.fillRect(hx + Math.floor(w * 0.35), floorY - Math.floor(h * 0.55), 3 * P, 4 * P);
+                if (big) ctx.fillRect(hx + Math.floor(w * 0.62), floorY - Math.floor(h * 0.38), 3 * P, 3 * P);
+            }
+        }
+
+        // 6. Parallax SMB1 Bushes (0.68x)
+        if (b.hasBushes) {
+            const bushSpan = 112 * P;
+            const bushOff = -Math.floor((((camX * 0.68) * P) % bushSpan + bushSpan) % bushSpan);
+            for (let i = -1; i < Math.ceil(this.width / bushSpan) + 2; i++) {
+                const bx = bushOff + i * bushSpan + 36 * P;
+                const w = (i % 2 === 0 ? 22 : 16) * P;
+                const h = 7 * P;
+                ctx.fillStyle = b.bushBorder;
+                ctx.fillRect(bx - P, floorY - h + 2 * P, w + 2 * P, h - 2 * P);
+                ctx.fillRect(bx + 3 * P, floorY - h, w - 6 * P, 2 * P);
+                ctx.fillStyle = b.bushFill;
+                ctx.fillRect(bx, floorY - h + 2 * P, w, h - 2 * P);
+                ctx.fillRect(bx + 4 * P, floorY - h + P, w - 8 * P, P);
+                ctx.fillStyle = b.bushLight;
+                ctx.fillRect(bx + 5 * P, floorY - h + 2 * P, 3 * P, P);
+            }
+        }
+
+        // 7. Foreground Scrolling 16x16 Ground Brick Tiles
+        const tileW = 16 * P;
+        const groundH = this.height - floorY;
+        const groundOff = -Math.floor(((camX * P) % tileW + tileW) % tileW);
+        ctx.fillStyle = b.groundBase;
+        ctx.fillRect(0, floorY, this.width, groundH);
+        for (let gx = groundOff; gx < this.width + tileW; gx += tileW) {
+            ctx.fillStyle = b.groundTop;
+            ctx.fillRect(gx, floorY, tileW - P, 2 * P);
+            ctx.fillStyle = b.groundShadow;
+            ctx.fillRect(gx + tileW - P, floorY, P, groundH);
+            ctx.fillRect(gx, floorY + 6 * P, tileW, P);
+            ctx.fillRect(gx + 7 * P, floorY + 2 * P, P, 4 * P);
+            ctx.fillRect(gx + 3 * P, floorY + 7 * P, P, groundH - 7 * P);
+            ctx.fillRect(gx + 11 * P, floorY + 7 * P, P, groundH - 7 * P);
+        }
+        if (b.isCastle) {
+            const flicker = this.reducedMotion ? 0 : (Math.floor(this.run.globalTick * 0.22) % 2);
+            ctx.fillStyle = flicker ? '#f97316' : '#ef4444';
+            ctx.fillRect(0, this.height - 2 * P, this.width, 2 * P);
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(0, this.height - P, this.width, P);
+        }
+
+        // 8. Start Green Warp Pipe
+        this.drawWarpPipe(this.startPipeX, 20);
+
+        // 9. Goal Flagpole (before Castle)
+        this.drawFlagpole();
+    }
+
+    drawWarpPipe(worldX, heightWorld = 20) {
+        if (!this.isVisibleX(worldX + 8, 24)) return;
+        const ctx = this.ctx;
+        const P = this.pixel;
+        const sx = this.worldToScreenX(worldX);
+        const sy = this.worldToScreenY(0);
+        const hPx = heightWorld * P;
+        const topY = sy - hPx;
+
+        // Rim lip (18w x 7h)
+        ctx.fillStyle = '#052e16';
+        ctx.fillRect(sx - 2 * P, topY - P, 20 * P, 9 * P);
+        ctx.fillStyle = '#00a800';
+        ctx.fillRect(sx - P, topY, 18 * P, 7 * P);
+        ctx.fillStyle = '#80d010';
+        ctx.fillRect(sx + P, topY + P, 4 * P, 5 * P);
+        ctx.fillRect(sx + 7 * P, topY + P, P, 5 * P);
+        ctx.fillStyle = '#005800';
+        ctx.fillRect(sx + 13 * P, topY, 4 * P, 7 * P);
+        ctx.fillStyle = '#a3e635';
+        ctx.fillRect(sx - P, topY, 18 * P, P);
+
+        // Pipe shaft (14w)
+        const shaftH = Math.max(0, hPx - 7 * P);
+        if (shaftH > 0) {
+            const shaftY = topY + 7 * P;
+            ctx.fillStyle = '#052e16';
+            ctx.fillRect(sx, shaftY, 16 * P, shaftH);
+            ctx.fillStyle = '#00a800';
+            ctx.fillRect(sx + P, shaftY, 14 * P, shaftH);
+            ctx.fillStyle = '#80d010';
+            ctx.fillRect(sx + 2 * P, shaftY, 3 * P, shaftH);
+            ctx.fillRect(sx + 6 * P, shaftY, P, shaftH);
+            ctx.fillStyle = '#005800';
+            ctx.fillRect(sx + 11 * P, shaftY, 4 * P, shaftH);
+        }
+    }
+
+    drawFlagpole() {
+        const fp = this.flagpole;
+        if (!this.isVisibleX(fp.x, 24)) return;
+        const ctx = this.ctx;
+        const P = this.pixel;
+        const sx = this.worldToScreenX(fp.x);
+        const sy = this.worldToScreenY(0);
+        const topY = sy - fp.height * P;
+
+        // Stone base block (8x8)
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(sx - 3 * P, sy - 8 * P, 8 * P, 8 * P);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(sx - 2 * P, sy - 7 * P, 6 * P, 6 * P);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(sx - 2 * P, sy - 7 * P, 5 * P, P);
+
+        // Pole shaft
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(sx, topY, 2 * P, (fp.height - 8) * P);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(sx, topY, P, (fp.height - 8) * P);
+
+        // Gold finial ball
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(sx - P, topY - 3 * P, 4 * P, 4 * P);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(sx, topY - 2 * P, 2 * P, 2 * P);
+
+        // Triangular pennant sliding down on positive finish
+        const dropPx = Math.round(fp.pennantDrop * (fp.height - 18) * P);
+        const py = topY + 2 * P + dropPx;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sx - 9 * P, py, 9 * P, 6 * P);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(sx - 8 * P, py + P, 7 * P, 4 * P);
+        ctx.fillStyle = '#dcfce7';
+        ctx.fillRect(sx - 6 * P, py + 2 * P, 3 * P, 2 * P);
     }
 
     drawSpriteMatrix(matrix, palette, vx, vy, scale = this.pixel, options = {}) {
@@ -2986,18 +3497,17 @@ class MarioRecapScene {
     }
 
     drawDynamicBlockLight(block, sizeWorld = BLOCK_SIZE) {
+        if (block.shattered || block.kind === 'hidden') return;
         const theme = BLOCK_THEMES[block.status] || BLOCK_THEMES.MYSTERY;
         const ctx = this.ctx;
         const centerX = this.worldToScreenX(block.x + sizeWorld / 2);
         const centerY = this.worldToScreenY(block.baseY + (block.bumpOffset || 0) + sizeWorld / 2);
-        const isHit = block.status !== 'MYSTERY';
-        const baseRadius = (isHit ? 48 : 30) * (sizeWorld / BLOCK_SIZE) * this.pixel;
+        const baseRadius = 22 * (sizeWorld / BLOCK_SIZE) * this.pixel;
         const [r, g, b] = theme.rgb;
-        const alphaBoost = isHit ? 0.11 + (block.glowIntensity || 0) * 0.075 : 0.05;
+        const alphaBoost = block.used ? 0.06 + (block.glowIntensity || 0) * 0.05 : 0.05;
 
-        const grad = ctx.createRadialGradient(centerX, centerY, this.pixel * 2, centerX, centerY, baseRadius);
-        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(0.32, alphaBoost)})`);
-        grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${Math.min(0.14, alphaBoost * 0.45)})`);
+        const grad = ctx.createRadialGradient(centerX, centerY, this.pixel, centerX, centerY, baseRadius);
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(0.18, alphaBoost)})`);
         grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
 
         ctx.save();
@@ -3007,7 +3517,7 @@ class MarioRecapScene {
     }
 
     drawBlock(block, unitScale = 1, alpha = 1) {
-        const theme = BLOCK_THEMES[block.status] || BLOCK_THEMES.MYSTERY;
+        if (block.shattered) return;
         const ctx = this.ctx;
         const P = this.pixel * unitScale;
         const blockPx = BLOCK_SIZE * P;
@@ -3020,32 +3530,76 @@ class MarioRecapScene {
         ctx.scale(block.scaleX || 1, block.scaleY || 1);
         ctx.translate(-blockPx * 0.5, -blockPx * 0.5);
 
-        let mainFill = theme.base;
-        if (block.status === 'MYSTERY') {
-            const pulseIdx = Math.floor(this.run.globalTick / 12) % theme.pulseBase.length;
-            mainFill = theme.pulseBase[pulseIdx];
+        // Pre-hit skipped hidden block: subtle dashed silhouette until Mario bumps it
+        if (!block.used && block.kind === 'hidden' && !block.isMegaPreHit) {
+            ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+            ctx.lineWidth = P;
+            ctx.setLineDash([2 * P, 2 * P]);
+            ctx.strokeRect(P * 0.5, P * 0.5, 15 * P, 15 * P);
+            ctx.restore();
+            return;
         }
+
+        // Pre-hit wrong brick block (or merging red fragment): authentic SMB1 running-bond Brick!
+        if ((!block.used && block.kind === 'brick') || (block.status === 'red' && !block.isMegaPreHit)) {
+            const b = this.biome;
+            ctx.fillStyle = b.brickBorder;
+            ctx.fillRect(0, 0, 16 * P, 16 * P);
+            ctx.fillStyle = b.brickBase;
+            ctx.fillRect(P, P, 14 * P, 14 * P);
+            ctx.fillStyle = b.brickLight;
+            ctx.fillRect(P, P, 14 * P, P);
+            ctx.fillRect(P, 5 * P, 14 * P, P);
+            ctx.fillRect(P, 9 * P, 14 * P, P);
+            ctx.fillRect(P, 13 * P, 14 * P, P);
+            ctx.fillStyle = b.brickDark;
+            // Mortar lines
+            ctx.fillRect(P, 4 * P, 14 * P, P);
+            ctx.fillRect(P, 8 * P, 14 * P, P);
+            ctx.fillRect(P, 12 * P, 14 * P, P);
+            ctx.fillRect(7 * P, P, P, 4 * P);
+            ctx.fillRect(3 * P, 5 * P, P, 4 * P);
+            ctx.fillRect(11 * P, 5 * P, P, 4 * P);
+            ctx.fillRect(7 * P, 9 * P, P, 4 * P);
+            ctx.fillRect(3 * P, 13 * P, P, 3 * P);
+            ctx.fillRect(11 * P, 13 * P, P, 3 * P);
+            ctx.restore();
+            return;
+        }
+
+        // Empty bumped ?-block or Stone skip block (authentic SMB1 bronze used block / grey stone)
+        if (block.used && !block.isMegaPreHit) {
+            const t = block.status === 'grey' ? BLOCK_THEMES.grey : USED_BLOCK_THEME;
+            ctx.fillStyle = t.border;
+            ctx.fillRect(P, 0, 14 * P, 16 * P);
+            ctx.fillRect(0, P, 16 * P, 14 * P);
+            ctx.fillStyle = t.base;
+            ctx.fillRect(P, P, 14 * P, 14 * P);
+            ctx.fillStyle = t.light;
+            ctx.fillRect(P, P, 13 * P, P);
+            ctx.fillRect(P, 2 * P, P, 12 * P);
+            ctx.fillStyle = t.dark;
+            ctx.fillRect(2 * P, 14 * P, 13 * P, P);
+            ctx.fillRect(14 * P, 2 * P, P, 13 * P);
+            ctx.fillStyle = t.rivet;
+            ctx.fillRect(2 * P, 2 * P, P, P);
+            ctx.fillRect(13 * P, 2 * P, P, P);
+            ctx.fillRect(2 * P, 13 * P, P, P);
+            ctx.fillRect(13 * P, 13 * P, P, P);
+            ctx.restore();
+            return;
+        }
+
+        // Classic Golden SMB1 ? Block (pre-hit or giant mega pre-hit)
+        const theme = BLOCK_THEMES.MYSTERY;
+        const pulseIdx = Math.floor(this.run.globalTick / 12) % theme.pulseBase.length;
+        const mainFill = theme.pulseBase[pulseIdx];
 
         ctx.fillStyle = theme.border;
         ctx.fillRect(P, 0, 14 * P, 16 * P);
         ctx.fillRect(0, P, 16 * P, 14 * P);
-
         ctx.fillStyle = mainFill;
         ctx.fillRect(P, P, 14 * P, 14 * P);
-
-        if (block.status === 'MYSTERY' || block.isMegaPreHit) {
-            const shimmerPhase = Math.floor(this.run.globalTick * 0.35 + (block.index || 0) * 5) % 40;
-            if (shimmerPhase < 16) {
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-                for (let r = 2; r < 14; r++) {
-                    for (let c = 2; c < 14; c++) {
-                        if (r + c === shimmerPhase + 4 || r + c === shimmerPhase + 5) {
-                            ctx.fillRect(c * P, r * P, P, P);
-                        }
-                    }
-                }
-            }
-        }
 
         ctx.fillStyle = theme.light;
         ctx.fillRect(P, P, 13 * P, P);
@@ -3061,27 +3615,18 @@ class MarioRecapScene {
         ctx.fillRect(2 * P, 13 * P, P, P);
         ctx.fillRect(13 * P, 13 * P, P, P);
 
-        if (block.status === 'MYSTERY' || block.isMegaPreHit) {
-            for (let r = 0; r < 16; r++) {
-                const row = QUESTION_MARK_PIXELS[r];
-                for (let c = 0; c < 16; c++) {
-                    const ch = row[c];
-                    if (ch === 'W') {
-                        ctx.fillStyle = '#fffbeb';
-                        ctx.fillRect(c * P, r * P, P, P);
-                    } else if (ch === 'd') {
-                        ctx.fillStyle = theme.dark;
-                        ctx.fillRect(c * P, r * P, P, P);
-                    }
+        for (let r = 0; r < 16; r++) {
+            const row = QUESTION_MARK_PIXELS[r];
+            for (let c = 0; c < 16; c++) {
+                const ch = row[c];
+                if (ch === 'W') {
+                    ctx.fillStyle = '#fffbeb';
+                    ctx.fillRect(c * P, r * P, P, P);
+                } else if (ch === 'd') {
+                    ctx.fillStyle = theme.dark;
+                    ctx.fillRect(c * P, r * P, P, P);
                 }
             }
-        } else {
-            ctx.fillStyle = theme.dark;
-            ctx.fillRect(4 * P, 4 * P, 8 * P, 8 * P);
-            ctx.fillStyle = theme.light;
-            ctx.fillRect(5 * P, 5 * P, 6 * P, 6 * P);
-            ctx.fillStyle = theme.innerSymbol;
-            ctx.fillRect(6 * P, 6 * P, 4 * P, 4 * P);
         }
 
         ctx.restore();
@@ -3092,13 +3637,14 @@ class MarioRecapScene {
         const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
         const targetX = this.megaBlock.x;
         const targetY = this.megaBlock.baseY;
+        const megaUnit = MEGA_BLOCK_SIZE / BLOCK_SIZE;
 
         for (let i = 0; i < this.finale.mergeFragments.length; i++) {
             const frag = this.finale.mergeFragments[i];
-            const arc = -Math.sin(p * Math.PI) * (10 + (i % 3) * 4);
+            const arc = -Math.sin(p * Math.PI) * (8 + (i % 3) * 3);
             const curX = frag.startX + (targetX - frag.startX) * ease;
             const curY = frag.startY + (targetY - frag.startY) * ease + arc;
-            const unitScale = 1 + ease * 1.0;
+            const unitScale = 1 + ease * (megaUnit - 1);
             const status = p > 0.72 ? this.megaBlock.status : frag.outcome;
             const alpha = p > 0.75 ? clamp(1 - (p - 0.75) / 0.25, 0.2, 1) : 0.92;
             this.drawBlock(
@@ -3108,6 +3654,8 @@ class MarioRecapScene {
                     bumpOffset: 0,
                     scaleX: 1,
                     scaleY: 1,
+                    kind: status === 'red' ? 'brick' : 'question',
+                    used: status !== 'red',
                     status,
                     isMegaPreHit: p > 0.65
                 },
@@ -3125,10 +3673,12 @@ class MarioRecapScene {
                     bumpOffset: 0,
                     scaleX: 0.85 + 0.15 * revealAlpha,
                     scaleY: 0.85 + 0.15 * revealAlpha,
+                    kind: 'question',
+                    used: false,
                     status: this.megaBlock.status,
                     isMegaPreHit: true
                 },
-                2,
+                megaUnit,
                 revealAlpha
             );
         }
@@ -3159,7 +3709,6 @@ class MarioRecapScene {
 
         ctx.save();
 
-        // Flagpole & outcome-reactive pennant on top of upper tower
         const poleX = sx + 22 * P;
         const poleTopY = sy - 54 * P;
         const poleBottomY = sy - 38 * P;
@@ -3186,7 +3735,6 @@ class MarioRecapScene {
             ctx.fillRect(poleX + 2 * P, flagY + P, 4 * P, 2 * P);
         }
 
-        // Rooftop brick chimney on right shoulder of upper tower
         const chimX = sx + 30 * P;
         const chimY = sy - 44 * P;
         ctx.fillStyle = border;
@@ -3196,7 +3744,6 @@ class MarioRecapScene {
         ctx.fillStyle = brickBase;
         ctx.fillRect(chimX - P, chimY - P, 6 * P, 2 * P);
 
-        // Upper tower (26w x 16h, from x+9 to x+35, y-38 to y-22)
         const upX = sx + 9 * P;
         const upY = sy - 38 * P;
         const upW = 26 * P;
@@ -3206,7 +3753,6 @@ class MarioRecapScene {
         ctx.fillStyle = brickBase;
         ctx.fillRect(upX, upY, upW, upH);
 
-        // Upper crenellations (4 battlements)
         for (let i = 0; i < 4; i++) {
             const bx = upX + i * 7 * P;
             ctx.fillStyle = border;
@@ -3215,12 +3761,10 @@ class MarioRecapScene {
             ctx.fillRect(bx, upY - 3 * P, 5 * P, 3 * P);
         }
 
-        // Upper windows
         ctx.fillStyle = archDark;
         ctx.fillRect(upX + 5 * P, upY + 4 * P, 4 * P, 7 * P);
         ctx.fillRect(upX + 17 * P, upY + 4 * P, 4 * P, 7 * P);
 
-        // Lower body (44w x 22h, from x to x+44, y-22 to y)
         const loX = sx;
         const loY = sy - 22 * P;
         const loW = 44 * P;
@@ -3230,7 +3774,6 @@ class MarioRecapScene {
         ctx.fillStyle = brickBase;
         ctx.fillRect(loX, loY, loW, loH);
 
-        // Lower crenellations (5 battlements)
         for (let i = 0; i < 5; i++) {
             const bx = loX + i * 9 * P;
             ctx.fillStyle = border;
@@ -3239,7 +3782,6 @@ class MarioRecapScene {
             ctx.fillRect(bx, loY - 3 * P, 6 * P, 3 * P);
         }
 
-        // Brick mortar lines
         ctx.fillStyle = brickDark;
         for (let row = 1; row <= 4; row++) {
             const ry = loY + row * 4 * P;
@@ -3248,7 +3790,6 @@ class MarioRecapScene {
         ctx.fillStyle = brickLight;
         ctx.fillRect(loX + P, loY + P, loW - 2 * P, P);
 
-        // Arched doorway (12w x 15h centered at x+16..x+28)
         const doorX = sx + 16 * P;
         const doorY = sy - 15 * P;
         const doorW = 12 * P;
@@ -3266,7 +3807,6 @@ class MarioRecapScene {
             ctx.fillRect(doorX + P, doorY + 2 * P, doorW - 2 * P, doorH - 2 * P);
             ctx.restore();
         } else if (!this.verdict.hasVictory) {
-            // Closed or half-raised portcullis grate bars when net Elo <= 0
             const liftCells = this.goomba.visible ? Math.round(this.goomba.alpha * 7) : 0;
             const grateH = Math.max(3, (doorH / P) - 2 - liftCells) * P;
             ctx.fillStyle = '#475569';
@@ -3289,14 +3829,14 @@ class MarioRecapScene {
         const sx = this.worldToScreenX(c.x);
         const sy = this.worldToScreenY(0);
 
-        const brickBase = '#c2593f';
-        const brickLight = '#e07a5f';
-        const brickDark = '#7c2d12';
+        const brickBase = '#8b4338';
+        const brickLight = '#c46b56';
+        const brickDark = '#52221b';
         const stoneBase = '#64748b';
         const stoneLight = '#cbd5e1';
         const stoneDark = '#334155';
-        const border = '#1e1b4b';
-        const archDark = '#090d16';
+        const border = '#0b0e17';
+        const archDark = '#070a12';
 
         const flagPalettes = {
             yellow: { fill: '#facc15', light: '#fef08a', finial: '#facc15' },
@@ -3315,29 +3855,28 @@ class MarioRecapScene {
 
         ctx.save();
 
-        // Main central flagpole rising from the upper keep spire (-96 .. -74)
+        // Central Flagpole proportioned for compact diorama (-66 .. -54)
         const poleX = sx + 38 * P;
-        const poleTopY = sy - 96 * P;
-        const poleBottomY = sy - 74 * P;
+        const poleTopY = sy - 66 * P;
+        const poleBottomY = sy - 54 * P;
         ctx.fillStyle = '#e2e8f0';
         ctx.fillRect(poleX, poleTopY, P, poleBottomY - poleTopY);
         ctx.fillStyle = fp.finial;
         ctx.fillRect(poleX - P, poleTopY - P, 3 * P, 2 * P);
 
         if (c.flagRaise > 0.02) {
-            const flagY = poleBottomY - Math.round(c.flagRaise * 15 * P) - 7 * P;
+            const flagY = poleBottomY - Math.round(c.flagRaise * 6 * P) - 6 * P;
             ctx.fillStyle = fp.fill;
-            ctx.fillRect(poleX + P, flagY, 8 * P, 7 * P);
-            ctx.fillRect(poleX + 9 * P, flagY + wave * P, 3 * P, 5 * P);
+            ctx.fillRect(poleX + P, flagY, 7 * P, 5 * P);
+            ctx.fillRect(poleX + 8 * P, flagY + wave * P, 2 * P, 4 * P);
             ctx.fillStyle = fp.light;
-            ctx.fillRect(poleX + 2 * P, flagY + P, 5 * P, 2 * P);
+            ctx.fillRect(poleX + 2 * P, flagY + P, 4 * P, 2 * P);
         }
 
-        // Twin flanking turret pennants on the corner bastions
         const turretPoleXs = [sx + 7 * P, sx + 69 * P];
         for (const tpx of turretPoleXs) {
-            const tpTop = sy - 46 * P;
-            const tpBot = sy - 37 * P;
+            const tpTop = sy - 38 * P;
+            const tpBot = sy - 30 * P;
             ctx.fillStyle = '#cbd5e1';
             ctx.fillRect(tpx, tpTop, P, tpBot - tpTop);
             ctx.fillStyle = fp.finial;
@@ -3346,29 +3885,26 @@ class MarioRecapScene {
             ctx.fillRect(tpx + P, tpTop + wave * P, 4 * P, 3 * P);
         }
 
-        // Rooftop chimney on right shoulder of Middle Keep (center x+59, rim y-59)
         const chimX = sx + 57 * P;
-        const chimY = sy - 59 * P;
+        const chimY = sy - 49 * P;
         ctx.fillStyle = border;
-        ctx.fillRect(chimX - P, chimY - P, 6 * P, 9 * P);
+        ctx.fillRect(chimX - P, chimY - P, 6 * P, 8 * P);
         ctx.fillStyle = brickDark;
-        ctx.fillRect(chimX, chimY, 4 * P, 8 * P);
+        ctx.fillRect(chimX, chimY, 4 * P, 7 * P);
         ctx.fillStyle = stoneLight;
         ctx.fillRect(chimX - P, chimY - P, 6 * P, 2 * P);
 
-        // Middle Keep (52w x 24h: x+12 .. x+64, y-52 .. y-28)
+        // Middle Keep (52w x 18h: y-42 .. y-24)
         const mkX = sx + 12 * P;
-        const mkY = sy - 52 * P;
+        const mkY = sy - 42 * P;
         const mkW = 52 * P;
-        const mkH = 24 * P;
+        const mkH = 18 * P;
         ctx.fillStyle = border;
         ctx.fillRect(mkX - P, mkY - P, mkW + 2 * P, mkH + 2 * P);
         ctx.fillStyle = brickBase;
         ctx.fillRect(mkX, mkY, mkW, mkH);
 
-        // Middle Keep battlements on exposed left shoulder (chimney occupies right shoulder)
-        const mkMerlons = [0, 5];
-        for (const offset of mkMerlons) {
+        for (const offset of [0, 5]) {
             const bx = mkX + offset * P;
             ctx.fillStyle = border;
             ctx.fillRect(bx - P, mkY - 4 * P, 6 * P, 4 * P);
@@ -3378,47 +3914,29 @@ class MarioRecapScene {
             ctx.fillRect(bx, mkY - 3 * P, 4 * P, P);
         }
 
-        // Middle Keep brick mortar & sill
-        ctx.fillStyle = brickDark;
-        for (let row = 1; row <= 4; row++) {
-            ctx.fillRect(mkX + P, mkY + row * 5 * P, mkW - 2 * P, P);
-        }
-        ctx.fillStyle = brickLight;
-        ctx.fillRect(mkX + P, mkY + P, mkW - 2 * P, P);
-
-        // Upper Spire / Inner Keep (30w x 22h: x+23 .. x+53, y-74 .. y-52)
+        // Upper Spire (30w x 12h: y-54 .. y-42)
         const spX = sx + 23 * P;
-        const spY = sy - 74 * P;
+        const spY = sy - 54 * P;
         const spW = 30 * P;
-        const spH = 22 * P;
+        const spH = 12 * P;
         ctx.fillStyle = border;
         ctx.fillRect(spX - P, spY - P, spW + 2 * P, spH + 2 * P);
         ctx.fillStyle = brickBase;
         ctx.fillRect(spX, spY, spW, spH);
 
-        // Upper Spire 4 symmetric battlements (6w across 30w)
         for (let i = 0; i < 4; i++) {
             const bx = spX + i * 8 * P;
             ctx.fillStyle = border;
-            ctx.fillRect(bx - P, spY - 5 * P, 8 * P, 5 * P);
+            ctx.fillRect(bx - P, spY - 4 * P, 8 * P, 4 * P);
             ctx.fillStyle = brickLight;
-            ctx.fillRect(bx, spY - 4 * P, 6 * P, 4 * P);
+            ctx.fillRect(bx, spY - 3 * P, 6 * P, 3 * P);
             ctx.fillStyle = stoneLight;
-            ctx.fillRect(bx, spY - 4 * P, 6 * P, P);
+            ctx.fillRect(bx, spY - 3 * P, 6 * P, P);
         }
-        ctx.fillStyle = brickDark;
-        for (let row = 1; row <= 3; row++) {
-            ctx.fillRect(spX + P, spY + row * 5 * P, spW - 2 * P, P);
-        }
-        ctx.fillStyle = stoneBase;
-        ctx.fillRect(spX, spY + spH - 2 * P, spW, 2 * P);
 
-        // Helper for drawing stone-trimmed arched windows
         const drawCastleWindow = (wx, wy, ww, wh) => {
             ctx.fillStyle = border;
             ctx.fillRect(wx - P, wy - P, ww + 2 * P, wh + 2 * P);
-            ctx.fillStyle = stoneDark;
-            ctx.fillRect(wx, wy + wh - P, ww, P);
             ctx.fillStyle = archDark;
             ctx.fillRect(wx + P, wy, ww - 2 * P, 2 * P);
             ctx.fillRect(wx, wy + 2 * P, ww, wh - 2 * P);
@@ -3431,37 +3949,20 @@ class MarioRecapScene {
             }
         };
 
-        // Upper Spire tall central window + Middle Keep flanking windows
-        drawCastleWindow(spX + 12 * P, spY + 6 * P, 6 * P, 10 * P);
-        drawCastleWindow(mkX + 4 * P, mkY + 6 * P, 5 * P, 9 * P);
-        drawCastleWindow(mkX + 43 * P, mkY + 6 * P, 5 * P, 9 * P);
+        drawCastleWindow(spX + 12 * P, spY + 3 * P, 6 * P, 7 * P);
+        drawCastleWindow(mkX + 4 * P, mkY + 4 * P, 5 * P, 8 * P);
+        drawCastleWindow(mkX + 43 * P, mkY + 4 * P, 5 * P, 8 * P);
 
-        // Middle Keep center royal / fortress crest
-        const crestX = sx + 34 * P;
-        const crestY = sy - 46 * P;
-        ctx.fillStyle = border;
-        ctx.fillRect(crestX - P, crestY - P, 10 * P, 11 * P);
-        ctx.fillStyle = stoneDark;
-        ctx.fillRect(crestX, crestY, 8 * P, 9 * P);
-        const crestTone = isAngry
-            ? '#ef4444'
-            : (this.verdict.hasVictory ? '#facc15' : '#94a3b8');
-        ctx.fillStyle = crestTone;
-        ctx.fillRect(crestX + P, crestY + P, 6 * P, 7 * P);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(crestX + 3 * P, crestY + 3 * P, 2 * P, 3 * P);
-
-        // Central Lower Rampart Wall (48w x 28h: x+14 .. x+62, y-28 .. y)
+        // Central Lower Rampart Wall (48w x 24h)
         const loX = sx + 14 * P;
-        const loY = sy - 28 * P;
+        const loY = sy - 24 * P;
         const loW = 48 * P;
-        const loH = 28 * P;
+        const loH = 24 * P;
         ctx.fillStyle = border;
         ctx.fillRect(loX - P, loY - P, loW + 2 * P, loH + 2 * P);
         ctx.fillStyle = brickBase;
         ctx.fillRect(loX, loY, loW, loH);
 
-        // Rampart 5 symmetric battlements across central wall
         for (const offset of [2, 11, 21, 31, 40]) {
             const bx = loX + offset * P;
             ctx.fillStyle = border;
@@ -3472,79 +3973,42 @@ class MarioRecapScene {
             ctx.fillRect(bx, loY - 3 * P, 6 * P, P);
         }
 
-        // Rampart brick courses
         ctx.fillStyle = brickDark;
-        for (let row = 1; row <= 5; row++) {
+        for (let row = 1; row <= 4; row++) {
             ctx.fillRect(loX + P, loY + row * 5 * P, loW - 2 * P, P);
         }
-        ctx.fillStyle = brickLight;
-        ctx.fillRect(loX + P, loY + P, loW - 2 * P, P);
 
-        // Twin Flanking Wing Bastions (Left 0..14, Right 62..76, height 34h)
-        const bastionXs = [sx, sx + 62 * P];
-        const basY = sy - 34 * P;
+        // Twin Flanking Wing Bastions
+        const basY = sy - 28 * P;
         const basW = 14 * P;
-        const basH = 34 * P;
-        for (const bx0 of bastionXs) {
+        const basH = 28 * P;
+        for (const bx0 of [sx, sx + 62 * P]) {
             ctx.fillStyle = border;
             ctx.fillRect(bx0 - P, basY - P, basW + 2 * P, basH + 2 * P);
             ctx.fillStyle = brickBase;
             ctx.fillRect(bx0, basY, basW, basH);
-
-            // 3 symmetric battlements per bastion
             for (let i = 0; i < 3; i++) {
                 const mx = bx0 + i * 5 * P;
                 ctx.fillStyle = border;
                 ctx.fillRect(mx - P, basY - 4 * P, 6 * P, 4 * P);
                 ctx.fillStyle = brickLight;
                 ctx.fillRect(mx, basY - 3 * P, 4 * P, 3 * P);
-                ctx.fillStyle = stoneLight;
-                ctx.fillRect(mx, basY - 3 * P, 4 * P, P);
             }
-
-            // Bastion masonry lines + stone trim belt
-            ctx.fillStyle = brickDark;
-            for (let row = 1; row <= 6; row++) {
-                ctx.fillRect(bx0 + P, basY + row * 5 * P, basW - 2 * P, P);
-            }
-            ctx.fillStyle = stoneBase;
-            ctx.fillRect(bx0, basY + 3 * P, basW, P);
-
-            // Narrow arrow-slit loophole
-            const slitX = bx0 + 6 * P;
-            const slitY = basY + 8 * P;
-            ctx.fillStyle = border;
-            ctx.fillRect(slitX - P, slitY - P, 4 * P, 12 * P);
             ctx.fillStyle = archDark;
-            ctx.fillRect(slitX, slitY, 2 * P, 10 * P);
-            if (winGlowAlpha > 0) {
-                ctx.save();
-                ctx.globalAlpha = winGlowAlpha * 0.85;
-                ctx.fillStyle = winGlowColor;
-                ctx.fillRect(slitX, slitY + P, 2 * P, 8 * P);
-                ctx.restore();
-            }
+            ctx.fillRect(bx0 + 6 * P, basY + 7 * P, 2 * P, 9 * P);
         }
 
-        // Ground-level carved ashlar stone plinth across the whole 76w fortress
-        ctx.fillStyle = border;
-        ctx.fillRect(sx - P, sy - 4 * P, 78 * P, P);
-        ctx.fillStyle = stoneDark;
-        ctx.fillRect(sx, sy - 3 * P, 76 * P, 3 * P);
-        ctx.fillStyle = stoneBase;
-        ctx.fillRect(sx + P, sy - 3 * P, 74 * P, P);
-
-        // Grand Arched Gateway (18w x 21h centered at x+29 .. x+47)
+        // Grand Arched Gateway
         const doorX = sx + 29 * P;
-        const doorY = sy - 21 * P;
+        const doorY = sy - 19 * P;
         const doorW = 18 * P;
-        const doorH = 21 * P;
+        const doorH = 19 * P;
         ctx.fillStyle = border;
         ctx.fillRect(doorX - 2 * P, doorY - 2 * P, doorW + 4 * P, doorH + 2 * P);
         ctx.fillStyle = stoneBase;
         ctx.fillRect(doorX - P, doorY - P, doorW + 2 * P, doorH + P);
         ctx.fillStyle = archDark;
-        ctx.fillRect(doorX + 3 * P, doorY, doorW - 6 * P, 1 * P);
+        ctx.fillRect(doorX + 3 * P, doorY, doorW - 6 * P, P);
         ctx.fillRect(doorX + P, doorY + P, doorW - 2 * P, 2 * P);
         ctx.fillRect(doorX, doorY + 3 * P, doorW, doorH - 3 * P);
 
@@ -3555,25 +4019,19 @@ class MarioRecapScene {
             ctx.fillRect(doorX + P, doorY + 3 * P, doorW - 2 * P, doorH - 3 * P);
             ctx.restore();
         } else if (!this.verdict.hasVictory) {
-            const emergeAlpha = isAngry
-                ? this.boss.alpha
-                : (this.goomba.visible ? this.goomba.alpha : 0);
-            const liftCells = Math.round(emergeAlpha * 12);
+            const emergeAlpha = isAngry ? this.boss.alpha : (this.goomba.visible ? this.goomba.alpha : 0);
+            const liftCells = Math.round(emergeAlpha * 11);
             const grateH = Math.max(3, (doorH / P) - 3 - liftCells) * P;
             ctx.fillStyle = '#475569';
             for (let bar = 3; bar <= 14; bar += 4) {
                 ctx.fillRect(doorX + bar * P, doorY + 3 * P, P, grateH);
             }
-            if (grateH >= 6 * P) {
-                ctx.fillRect(doorX, doorY + 3 * P + Math.min(5 * P, grateH - P), doorW, P);
-            }
             ctx.fillRect(doorX, doorY + 3 * P + grateH - P, doorW, P);
         }
 
-        // Twin Gatehouse Wall Torches flanking the grand arch above hero head height
         const flicker = this.reducedMotion ? 0 : (Math.floor(this.run.globalTick * 0.22) % 2);
         for (const tx of [sx + 24 * P, sx + 50 * P]) {
-            const ty = sy - 19 * P;
+            const ty = sy - 17 * P;
             ctx.fillStyle = stoneDark;
             ctx.fillRect(tx, ty + 2 * P, 2 * P, 3 * P);
             ctx.fillStyle = '#f97316';
@@ -3590,19 +4048,12 @@ class MarioRecapScene {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         ctx.clearRect(0, 0, this.width, this.height);
 
-        const floorScreenY = this.worldToScreenY(0);
-        const floorGrad = ctx.createLinearGradient(0, 0, this.width, 0);
-        floorGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
-        floorGrad.addColorStop(0.18, 'rgba(148, 163, 184, 0.22)');
-        floorGrad.addColorStop(0.82, 'rgba(148, 163, 184, 0.22)');
-        floorGrad.addColorStop(1, 'rgba(148, 163, 184, 0)');
-        ctx.fillStyle = floorGrad;
-        ctx.fillRect(0, floorScreenY, this.width, 1);
+        this.drawEnvironment();
 
         for (const b of this.blocks) {
-            if (this.isVisibleX(b.x, 68)) this.drawDynamicBlockLight(b);
+            if (this.isVisibleX(b.x, 48)) this.drawDynamicBlockLight(b);
         }
-        if (this.megaBlock.visible && this.isVisibleX(this.megaBlock.x, 96)) {
+        if (this.megaBlock.visible && this.isVisibleX(this.megaBlock.x, 64)) {
             this.drawDynamicBlockLight(this.megaBlock, MEGA_BLOCK_SIZE);
         }
 
@@ -3620,7 +4071,6 @@ class MarioRecapScene {
             ctx.fillRect(sx - P, sy - P, sz + 2 * P, sz + 2 * P);
             ctx.fillStyle = sp.color;
             ctx.fillRect(sx, sy, sz, sz);
-            ctx.fillRect(sx + P, sy - P, Math.max(P, sz - P), Math.max(P, sz - P));
             ctx.restore();
         }
 
@@ -3629,7 +4079,7 @@ class MarioRecapScene {
             const parentBlock = this.findBlock(m.blockIndex);
             const blockBump = parentBlock ? parentBlock.bumpOffset : 0;
             const emergeOffset = (1 - m.riseProgress) * (BLOCK_SIZE - 2);
-            const bobOffset = (m.riseProgress >= 1 && m.hopOffset === 0) ? Math.sin(m.bobAngle) * 1.6 : 0;
+            const bobOffset = (m.riseProgress >= 1 && m.hopOffset === 0) ? Math.sin(m.bobAngle) * 1.4 : 0;
             const drawY = m.baseY + emergeOffset + m.hopOffset + bobOffset + blockBump;
             const isBlinking = m.blinkTimer > 98;
             const shroomMatrix = isBlinking ? MUSHROOM_MATRIX_BLINK : MUSHROOM_MATRIX_OPEN;
@@ -3648,11 +4098,37 @@ class MarioRecapScene {
             ctx.restore();
         }
 
+        for (const st of this.stars) {
+            if (!this.isVisibleX(st.x, 20)) continue;
+            const pal = STAR_PALETTE_FRAMES[Math.floor(st.frameTimer) % STAR_PALETTE_FRAMES.length];
+            const drawY = st.riseProgress < 1 ? st.baseY + (1 - st.riseProgress) * 12 : st.y;
+            this.drawSpriteMatrix(STAR_MATRIX, pal, st.x, drawY, this.pixel, {
+                alpha: clamp(st.life, 0, 1)
+            });
+        }
+
         for (const c of this.coins) {
             if (c.delay > 0) continue;
             if (this.isVisibleX(c.x, 14)) {
                 this.drawSpriteMatrix(COIN_FRAMES[c.frameIndex], COIN_PALETTE, c.x, c.y, this.pixel);
             }
+        }
+
+        for (const br of this.brickDebris) {
+            if (!this.isVisibleX(br.x, 16)) continue;
+            const sx = this.worldToScreenX(br.x);
+            const sy = this.worldToScreenY(br.y);
+            const P = this.pixel;
+            ctx.save();
+            ctx.translate(sx + 3 * P, sy + 3 * P);
+            ctx.rotate((Math.floor(br.rotTimer / 3) % 4) * (Math.PI * 0.5));
+            ctx.fillStyle = this.biome.brickBorder;
+            ctx.fillRect(-3 * P, -3 * P, 6 * P, 6 * P);
+            ctx.fillStyle = this.biome.brickBase;
+            ctx.fillRect(-2 * P, -2 * P, 4 * P, 4 * P);
+            ctx.fillStyle = this.biome.brickLight;
+            ctx.fillRect(-2 * P, -2 * P, 3 * P, P);
+            ctx.restore();
         }
 
         for (const sw of this.shockwaves) {
@@ -3682,10 +4158,12 @@ class MarioRecapScene {
                     bumpOffset: this.megaBlock.bumpOffset,
                     scaleX: this.megaBlock.scaleX,
                     scaleY: this.megaBlock.scaleY,
+                    kind: 'question',
+                    used: !!this.megaBlock.hit,
                     status: this.megaBlock.status,
                     isMegaPreHit: !this.megaBlock.hit
                 },
-                2,
+                MEGA_BLOCK_SIZE / BLOCK_SIZE,
                 1
             );
         }
@@ -3710,8 +4188,8 @@ class MarioRecapScene {
                 flipX: tr.facing === -1,
                 scaleX: tr.scaleX,
                 scaleY: tr.scaleY,
-                alpha: tr.alpha * 0.55,
-                tintColor: '#38bdf8'
+                alpha: tr.alpha,
+                tintColor: tr.tint || '#38bdf8'
             });
         }
 
@@ -3758,6 +4236,8 @@ class MarioRecapScene {
             marioMatrix = MARIO_SPRITES.dead;
         } else if (this.mario.state === 'GONE') {
             marioMatrix = null;
+        } else if (this.mario.state === 'PIPE_EMERGE') {
+            marioMatrix = MARIO_SPRITES.idle;
         } else if (this.mario.state === 'JUMPING') {
             marioMatrix = this.mario.vy < 0.25 ? MARIO_SPRITES.jump : MARIO_SPRITES.fall;
         } else if (this.mario.state === 'FINISHED') {
@@ -3774,21 +4254,42 @@ class MarioRecapScene {
         }
 
         if (marioMatrix) {
-            this.drawSpriteMatrix(marioMatrix, PALETTE, this.mario.x, this.mario.y, this.pixel, {
-                flipX: this.mario.facing === -1,
-                scaleX: this.mario.scaleX,
-                scaleY: this.mario.scaleY
-            });
+            ctx.save();
+            if (this.mario.state === 'PIPE_EMERGE') {
+                const pipeTopScreenY = this.worldToScreenY(-20);
+                ctx.beginPath();
+                ctx.rect(0, 0, this.width, pipeTopScreenY);
+                ctx.clip();
+                // Draw Mario emerging from inside the pipe, then redraw pipe lip above him
+                this.drawSpriteMatrix(marioMatrix, PALETTE, this.mario.x, this.mario.y, this.pixel, {
+                    flipX: this.mario.facing === -1,
+                    scaleX: this.mario.scaleX,
+                    scaleY: this.mario.scaleY
+                });
+                ctx.restore();
+                this.drawWarpPipe(this.startPipeX, 20);
+            } else {
+                const starTint = (this.mario.starTimer > 0 && Math.floor(this.run.globalTick / 3) % 2 === 0)
+                    ? '#fde047'
+                    : null;
+                this.drawSpriteMatrix(marioMatrix, PALETTE, this.mario.x, this.mario.y, this.pixel, {
+                    flipX: this.mario.facing === -1,
+                    scaleX: this.mario.scaleX,
+                    scaleY: this.mario.scaleY,
+                    tintColor: starTint
+                });
+                ctx.restore();
+            }
         }
 
         if (this.fireShot && this.isVisibleX(this.fireShot.x + 8, 28)) {
             const fs = this.fireShot;
             const glowX = this.worldToScreenX(fs.x + 6);
             const glowY = this.worldToScreenY(fs.y - 5);
-            const glowR = 14 * this.pixel;
+            const glowR = 12 * this.pixel;
             const fireGlow = ctx.createRadialGradient(glowX, glowY, this.pixel, glowX, glowY, glowR);
             fireGlow.addColorStop(0, 'rgba(255, 251, 235, 0.55)');
-            fireGlow.addColorStop(0.38, 'rgba(249, 115, 22, 0.38)');
+            fireGlow.addColorStop(0.4, 'rgba(249, 115, 22, 0.35)');
             fireGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
             ctx.save();
             ctx.fillStyle = fireGlow;
@@ -3835,10 +4336,10 @@ class MarioRecapScene {
             const sy = this.worldToScreenY(ft.y);
             ctx.save();
             ctx.globalAlpha = Math.max(0, Math.min(1, ft.life));
-            ctx.font = `${Math.max(9, this.pixel * 3.2)}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
+            ctx.font = `800 ${Math.max(9, this.pixel * 4.5)}px 'Space Grotesk', system-ui, -apple-system, sans-serif`;
             ctx.textAlign = 'center';
             ctx.fillStyle = '#000000';
-            ctx.fillText(ft.text, sx + this.pixel, sy + this.pixel);
+            ctx.fillText(ft.text, sx + 1, sy + 1);
             ctx.fillStyle = ft.color;
             ctx.fillText(ft.text, sx, sy);
             ctx.restore();
@@ -3847,17 +4348,16 @@ class MarioRecapScene {
         for (const ep of this.eloPops) {
             const sx = this.worldToScreenX(ep.x);
             if (sx < -this.pixel * 64 || sx > this.width + this.pixel * 64) continue;
-            const sy = this.worldToScreenY(ep.y);
+            const sy = Math.max(18, this.worldToScreenY(ep.y));
             const p = clamp(ep.age / ep.duration, 0, 1);
             let scale = 1;
             if (ep.age < 4.2) {
-                scale = 0.35 + (ep.age / 4.2) * 0.87;
+                scale = 0.4 + (ep.age / 4.2) * 0.78;
             } else if (ep.age < 9.0) {
-                scale = 1.22 - ((ep.age - 4.2) / 4.8) * 0.22;
+                scale = 1.18 - ((ep.age - 4.2) / 4.8) * 0.18;
             }
             const alpha = p > 0.68 ? clamp(1 - (p - 0.68) / 0.32, 0, 1) : 1;
-            const baseMult = ep.isMega ? 16.5 : 13.5;
-            const fontSize = Math.max(ep.isMega ? 28 : 24, Math.round(this.pixel * baseMult));
+            const fontSize = ep.isMega ? 20 : 16;
             ctx.save();
             ctx.globalAlpha = alpha;
             ctx.translate(sx, sy);
@@ -3867,20 +4367,37 @@ class MarioRecapScene {
             ctx.textBaseline = 'middle';
             ctx.lineJoin = 'round';
             ctx.miterLimit = 2;
-            ctx.lineWidth = Math.max(4, Math.round(this.pixel * 2.2));
-            ctx.strokeStyle = 'rgba(6, 8, 14, 0.92)';
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = 'rgba(6, 8, 14, 0.94)';
             ctx.strokeText(ep.text, 0, 0);
             ctx.fillStyle = ep.color;
             ctx.fillText(ep.text, 0, 0);
             if (ep.subLabel) {
-                const subFont = Math.max(10, Math.round(this.pixel * 5.2));
-                const subY = Math.round(fontSize * 0.66);
+                const subFont = 9;
+                const subY = Math.round(fontSize * 0.68);
                 ctx.font = `800 ${subFont}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
-                ctx.lineWidth = Math.max(2.5, Math.round(this.pixel * 1.4));
+                ctx.lineWidth = 2.5;
                 ctx.strokeText(ep.subLabel, 0, subY);
-                ctx.fillStyle = ep.isMega ? ep.color : '#e9d5ff';
+                ctx.fillStyle = ep.isMega ? ep.color : '#fef08a';
                 ctx.fillText(ep.subLabel, 0, subY);
             }
+            ctx.restore();
+        }
+
+        // NES Pixel-Stepped Circular Iris Wipe Reveal (0..13 frames)
+        if (this.intro.active && this.intro.timer < this.intro.irisDuration) {
+            const p = clamp(this.intro.timer / this.intro.irisDuration, 0, 1);
+            const ease = 1 - Math.pow(1 - p, 2);
+            const cx = this.worldToScreenX(this.startPipeX + 8);
+            const cy = this.worldToScreenY(-16);
+            const maxR = Math.hypot(this.width, this.height);
+            const r = Math.max(8, ease * maxR);
+            ctx.save();
+            ctx.fillStyle = '#04050a';
+            ctx.beginPath();
+            ctx.rect(0, 0, this.width, this.height);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2, true);
+            ctx.fill();
             ctx.restore();
         }
     }
@@ -3890,61 +4407,52 @@ class MarioRecapScene {
         if (!ctx) return;
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         ctx.clearRect(0, 0, this.width, this.height);
+        this.drawEnvironment();
 
         const count = this.items.length;
-        const available = Math.max(120, this.width - 64);
-        const maxCols = Math.min(count, 24);
-        let P = Math.floor((available / Math.max(1, maxCols)) / 20);
-        P = clamp(P, 1, 2);
-        const blockPx = P * 16;
-        const gap = Math.max(4, P * 2);
+        const available = Math.max(120, this.width - 48);
+        const maxCols = Math.min(count, 16);
+        const P = this.pixel;
+        const blockPx = P * 12;
+        const gap = Math.max(4, P * 3);
         const cols = Math.max(1, Math.min(count, Math.floor((available + gap) / (blockPx + gap))));
-        const rows = Math.ceil(count / cols);
         const totalW = cols * blockPx + (cols - 1) * gap;
         const startX = Math.floor((this.width - totalW) / 2);
-        const startY = Math.max(
-            72,
-            Math.min(this.floorY - 96, this.height - 110 - rows * (blockPx + gap))
-        );
+        const startY = Math.max(20, this.floorY - 76);
 
-        for (let i = 0; i < count; i++) {
-            const col = i % cols;
-            const row = Math.floor(i / cols);
-            const x = startX + col * (blockPx + gap);
-            const y = startY + row * (blockPx + gap);
+        for (let i = 0; i < Math.min(count, cols); i++) {
+            const x = startX + i * (blockPx + gap);
             const item = this.items[i];
-            const outcome = item.outcome;
-            this.drawStaticBlock(x, y, blockPx, outcome);
-            if (outcome !== 'grey' && typeof item.eloDelta === 'number' && Number.isFinite(item.eloDelta)) {
+            this.drawStaticBlock(x, startY, blockPx, item.outcome);
+            if (item.outcome !== 'grey' && typeof item.eloDelta === 'number' && Number.isFinite(item.eloDelta)) {
                 const label = formatEloDelta(item.eloDelta);
                 ctx.save();
-                ctx.font = `800 ${Math.max(13, Math.round(P * 11))}px 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif`;
+                ctx.font = `800 12px 'Space Grotesk', system-ui, sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.lineJoin = 'round';
-                ctx.lineWidth = Math.max(3, P * 1.8);
+                ctx.lineWidth = 3;
                 ctx.strokeStyle = 'rgba(6, 8, 14, 0.9)';
-                ctx.strokeText(label, x + blockPx / 2, y - 5);
+                ctx.strokeText(label, x + blockPx / 2, startY - 4);
                 ctx.fillStyle = eloDeltaColor(item.eloDelta);
-                ctx.fillText(label, x + blockPx / 2, y - 5);
+                ctx.fillText(label, x + blockPx / 2, startY - 4);
                 ctx.restore();
             }
         }
 
-        // Static merged Big Block + Net Elo badge centered below the mini-blocks
-        const megaSize = blockPx * 1.5;
+        const megaSize = Math.round(blockPx * 1.35);
         const megaX = Math.floor((this.width - megaSize) / 2);
-        const megaY = Math.min(this.floorY - megaSize - 10, startY + rows * (blockPx + gap) + 18);
+        const megaY = Math.min(this.floorY - megaSize - 4, startY + blockPx + 12);
         this.drawStaticBlock(megaX, megaY, megaSize, this.verdict.megaOutcome);
         if (this.verdict.popText) {
             ctx.save();
-            ctx.font = `900 ${Math.max(16, Math.round(P * 13))}px 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif`;
+            ctx.font = `900 15px 'Space Grotesk', system-ui, sans-serif`;
             ctx.textAlign = 'center';
             ctx.lineJoin = 'round';
-            ctx.lineWidth = Math.max(3.5, P * 2);
+            ctx.lineWidth = 3;
             ctx.strokeStyle = 'rgba(6, 8, 14, 0.92)';
-            ctx.strokeText(this.verdict.popText, megaX + megaSize / 2, megaY - 6);
+            ctx.strokeText(this.verdict.popText, megaX + megaSize / 2, megaY - 4);
             ctx.fillStyle = this.verdict.popColor;
-            ctx.fillText(this.verdict.popText, megaX + megaSize / 2, megaY - 6);
+            ctx.fillText(this.verdict.popText, megaX + megaSize / 2, megaY - 4);
             ctx.restore();
         }
     }
@@ -3953,20 +4461,6 @@ class MarioRecapScene {
         const ctx = this.ctx;
         const theme = BLOCK_THEMES[outcome] || BLOCK_THEMES.MYSTERY;
         const P = size / 16;
-        const [r, g, b] = theme.rgb;
-
-        const glow = ctx.createRadialGradient(
-            x + size / 2,
-            y + size / 2,
-            P,
-            x + size / 2,
-            y + size / 2,
-            size * 1.1
-        );
-        glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.22)`);
-        glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-        ctx.fillStyle = glow;
-        ctx.fillRect(x - size * 0.6, y - size * 0.6, size * 2.2, size * 2.2);
 
         ctx.fillStyle = theme.border;
         ctx.fillRect(x + P, y, 14 * P, 16 * P);
@@ -3988,13 +4482,6 @@ class MarioRecapScene {
         ctx.fillRect(x + 13 * P, y + 2 * P, P, P);
         ctx.fillRect(x + 2 * P, y + 13 * P, P, P);
         ctx.fillRect(x + 13 * P, y + 13 * P, P, P);
-
-        ctx.fillStyle = theme.dark;
-        ctx.fillRect(x + 4 * P, y + 4 * P, 8 * P, 8 * P);
-        ctx.fillStyle = theme.light;
-        ctx.fillRect(x + 5 * P, y + 5 * P, 6 * P, 6 * P);
-        ctx.fillStyle = theme.innerSymbol || theme.light;
-        ctx.fillRect(x + 6 * P, y + 6 * P, 4 * P, 4 * P);
     }
 
     updateHud() {
@@ -4019,8 +4506,11 @@ class MarioRecapScene {
         };
         this.blocks = [];
         this.mushrooms = [];
+        this.stars = [];
+        this.brickDebris = [];
         this.fireShot = null;
         this.fireworkTimers = [];
+        this.intro.active = false;
         this.finale.phase = 'DONE';
         this.megaBlock.visible = true;
         this.megaBlock.hit = true;
@@ -4032,6 +4522,8 @@ class MarioRecapScene {
         this.run.cameraX = this.megaBlock.x + 48;
         this.settleCastleFlag();
         this.castle.flagRaise = 1;
+        this.flagpole.triggered = true;
+        this.flagpole.pennantDrop = this.flagpole.targetDrop;
 
         if (this.verdict.castleMood === 'positive') {
             this.setMarioPose('idle');
