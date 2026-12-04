@@ -243,6 +243,9 @@ const SR_MERGE_FIELDS = [
     '_hbIncubateAdvanceRatio', // Heartbeat 7m+ overnight incubation escrow advance
     'incubatedAt',             // ISO timestamp of overnight incubation start
     'incubateUntil',           // ISO timestamp when overnight incubation unlocks
+    '_hbAnswerPeeked',         // Heartbeat peeked-answer cap (Edit / Reveal-and-bail)
+    '_hbBlitzFailedDay',       // Heartbeat same-day blitz-fail dissection guard
+    '_hbManualVaultEntry',     // Heartbeat manual Vault 12h maturation flag
 ];
 
 /**
@@ -294,6 +297,9 @@ function _healAdoptedQ(q) {
         if (q.incubatedAt === undefined) q.incubatedAt = null;
         if (q.incubateUntil === undefined) q.incubateUntil = null;
         if (typeof q._hbIncubateAdvanceRatio !== 'number' || !isFinite(q._hbIncubateAdvanceRatio)) q._hbIncubateAdvanceRatio = 0;
+        if (q._hbAnswerPeeked === undefined) q._hbAnswerPeeked = false;
+        if (q._hbBlitzFailedDay === undefined) q._hbBlitzFailedDay = null;
+        if (q._hbManualVaultEntry === undefined) q._hbManualVaultEntry = false;
         _repairQuestionLatexFields(q);
         backfillMemoryFields(q);
         migrateCortexFields(q);
@@ -1206,6 +1212,7 @@ export const AppState = {
     currentPracticeIndex: 0,
     practiceSeconds: 0,
     practiceActiveSeconds: 0,
+    _frozenActiveSeconds: 0,
     selectedMcq: null,
     currentQ: null,
     pendingWrongQ: null,
@@ -1946,6 +1953,9 @@ export function migrateQuestionBankSR() {
         if (q.incubatedAt === undefined) { q.incubatedAt = null; dirty = true; }
         if (q.incubateUntil === undefined) { q.incubateUntil = null; dirty = true; }
         if (typeof q._hbIncubateAdvanceRatio !== 'number' || !isFinite(q._hbIncubateAdvanceRatio)) { q._hbIncubateAdvanceRatio = 0; dirty = true; }
+        if (q._hbAnswerPeeked === undefined) { q._hbAnswerPeeked = false; dirty = true; }
+        if (q._hbBlitzFailedDay === undefined) { q._hbBlitzFailedDay = null; dirty = true; }
+        if (q._hbManualVaultEntry === undefined) { q._hbManualVaultEntry = false; dirty = true; }
         // Anti-cheat flags populated by processGemTextDump on ingest.
         if (q.stampBatchSuspiciousDistribution === undefined) { q.stampBatchSuspiciousDistribution = false; dirty = true; }
         if (q.stampBatchSuspiciousStdev === undefined) { q.stampBatchSuspiciousStdev = false; dirty = true; }

@@ -133,7 +133,7 @@ function seedBank(n, subject, chapter, baseElo, userElo) {
 
 const mk = (id, qElo, extra) => ({
     id, subject: 'physics', chapter: 'Thermo', status: 'unsolved', type: 'mcq',
-    options: ['A', 'B', 'C', 'D'], correctAnswer: 'A', qElo, extractedText: 'Q ' + id,
+    options: ['A', 'B', 'C', 'D'], correctAnswer: 'A', qElo, extractedText: 'Thermodynamics problem statement ' + id,
     ...(extra || {}),
 });
 
@@ -426,12 +426,12 @@ console.log('── 7m+ Overnight Incubation Skip: active-time gate, cooldown, D
     // Heartbeat unit-level escrow checks (too-short, 40% advance, cap=3, Day-2 solve 60%, Day-2 dissect+Vault)
     const hb = globalThis.Heartbeat;
     const neutralTs = new Date().setHours(15, 0, 0, 0);
-    const shortQ = { id: 'hb-inc-short', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped' };
+    const shortQ = { id: 'hb-inc-short', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped', extractedText: 'Calculus definite integral problem short attempt' };
     const rShort = hb.recordProblemUnit(shortQ, 'incubate', { activeSecs: 300, nowMs: neutralTs });
     ok(!rShort.credited && rShort.reason === 'too-short',
         'Heartbeat incubate rejects <7m active time (300s)');
 
-    const incT5 = { id: 'hb-inc-t5', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped' };
+    const incT5 = { id: 'hb-inc-t5', subject: 'maths', qElo: 1920, qEloSource: 'gem-stamped', extractedText: 'Complex numbers locus geometry T5 problem' };
     const rIncT5 = hb.recordProblemUnit(incT5, 'incubate', { activeSecs: 420, nowMs: neutralTs });
     ok(rIncT5.credited && rIncT5.weight === 0.54 && incT5._hbIncubateAdvanceRatio === 0.40,
         'Heartbeat T5 incubate pays 40% advance (0.54u)');
@@ -440,27 +440,29 @@ console.log('── 7m+ Overnight Incubation Skip: active-time gate, cooldown, D
     ok(!rReInc.credited && rReInc.reason === 'already-incubated',
         'Heartbeat blocks re-incubating an already-incubated question');
 
-    const cap2 = hb.recordProblemUnit({ id: 'hb-inc-c2', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
-    const cap3 = hb.recordProblemUnit({ id: 'hb-inc-c3', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
-    const cap4 = hb.recordProblemUnit({ id: 'hb-inc-c4', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    const cap2 = hb.recordProblemUnit({ id: 'hb-inc-c2', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Matrices determinant rank problem cap 2' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    const cap3 = hb.recordProblemUnit({ id: 'hb-inc-c3', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Probability conditional Bayes problem cap 3' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
+    const cap4 = hb.recordProblemUnit({ id: 'hb-inc-c4', subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Vectors scalar triple product problem cap 4' }, 'incubate', { activeSecs: 420, nowMs: neutralTs });
     ok(cap2.credited && cap3.credited && !cap4.credited && cap4.reason === 'daily-cap',
         'Heartbeat enforces per-subject daily incubation cap (3/day)');
 
     const day2Ts = neutralTs + 24 * 3600 * 1000;
-    const rSolveT5 = hb.recordProblemUnit(incT5, 'solve', { nowMs: day2Ts });
+    const rSolveT5 = hb.recordProblemUnit(incT5, 'solve', { activeSecs: 105, nowMs: day2Ts });
     ok(rSolveT5.credited && rSolveT5.weight === 0.81 && incT5._hbIncubateAdvanceRatio === 0 && incT5.incubateUntil === null,
         'Day-2 cold solve on incubated T5 pays remaining 60% (0.81u) and clears escrow');
 
-    const incT7 = { id: 'hb-inc-t7', subject: 'chemistry', qElo: 2350, qEloSource: 'gem-stamped' };
+    const incT7 = { id: 'hb-inc-t7', subject: 'chemistry', qElo: 2350, qEloSource: 'gem-stamped', extractedText: 'Electrochemistry Nernst equation Olympiad T7 problem' };
     const rIncT7 = hb.recordProblemUnit(incT7, 'incubate', { activeSecs: 480, nowMs: day2Ts });
     incT7.errorReason = 'conceptual';
     const rDissectInc = hb.recordProblemUnit(incT7, 'dissection', {
         reason: 'conceptual',
         note: 'Missed boundary condition when separating variables on second look.',
+        activeSecs: 60,
         nowMs: day2Ts + 19 * 3600 * 1000,
     });
     const rVaultUnlockInc = hb.recordProblemUnit(incT7, 'solve', {
         isDue: true,
+        activeSecs: 60,
         nowMs: day2Ts + 48 * 3600 * 1000,
     });
     ok(rIncT7.credited && rIncT7.weight === 0.70 && rDissectInc.credited && rDissectInc.weight === 0.53 && rVaultUnlockInc.credited && rVaultUnlockInc.weight === 0.53,

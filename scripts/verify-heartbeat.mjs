@@ -303,27 +303,27 @@ try {
         const morningTs = new Date().setHours(8, 0, 0, 0);
         const lumBeforeFirstSolve = hb.getVitals(morningTs).luminescence;
 
-        const r1 = hb.recordProblemUnit({ id: 'hb-q1', subject: 'physics', qElo: 950, qEloSource: 'gem-stamped' }, 'solve', { nowMs: neutralTs });
+        const r1 = hb.recordProblemUnit({ id: 'hb-q1', subject: 'physics', qElo: 950, qEloSource: 'gem-stamped', extractedText: 'Kinematics projectile motion range problem 1' }, 'solve', { activeSecs: 45, nowMs: neutralTs });
         const lumAfterFirstSolve = hb.getVitals(morningTs).luminescence;
-        const rDup = hb.recordProblemUnit({ id: 'hb-q1', subject: 'physics', qElo: 950, qEloSource: 'gem-stamped' }, 'solve', { nowMs: neutralTs });
+        const rDup = hb.recordProblemUnit({ id: 'hb-q1', subject: 'physics', qElo: 950, qEloSource: 'gem-stamped', extractedText: 'Kinematics projectile motion range problem 1' }, 'solve', { activeSecs: 45, nowMs: neutralTs });
 
         // Repeat solves across days: non-due repeat -> 0%, due SR review -> 50%
         const rRepeatNotDue = hb.recordProblemUnit(
-            { id: 'hb-prev-notdue', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' },
+            { id: 'hb-prev-notdue', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Newton laws friction pulley block problem not due' },
             'solve',
-            { wasAlreadySolved: true, isDue: false, nowMs: neutralTs }
+            { wasAlreadySolved: true, isDue: false, activeSecs: 60, nowMs: neutralTs }
         );
         const rRepeatDue = hb.recordProblemUnit(
-            { id: 'hb-prev-due', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' },
+            { id: 'hb-prev-due', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Circular motion banking angle problem due review' },
             'solve',
-            { wasAlreadySolved: true, isDue: true, nowMs: neutralTs }
+            { wasAlreadySolved: true, isDue: true, activeSecs: 60, nowMs: neutralTs }
         );
 
         // Error dissection: dropdown-only pays 0u; >=30 char note pays 70% & locks 30% until solved due in Vault
         const rBadDissect = hb.recordProblemUnit(
-            { id: 'hb-bad-dissect', subject: 'chemistry', qElo: 2350, qEloSource: 'gem-stamped', errorReason: 'conceptual' },
+            { id: 'hb-bad-dissect', subject: 'chemistry', qElo: 2350, qEloSource: 'gem-stamped', errorReason: 'conceptual', extractedText: 'Chemical thermodynamics Gibbs energy bad dissect' },
             'dissection',
-            { reason: 'conceptual', note: 'short note', nowMs: neutralTs }
+            { reason: 'conceptual', note: 'short note', activeSecs: 60, nowMs: neutralTs }
         );
         const vaultQ = {
             id: 'hb-q2',
@@ -331,16 +331,18 @@ try {
             qElo: 2350,
             qEloSource: 'gem-stamped',
             errorReason: 'conceptual',
+            extractedText: 'Electrochemistry Nernst equation cell potential vault problem',
         };
         const rDissect70 = hb.recordProblemUnit(vaultQ, 'dissection', {
             reason: 'conceptual',
             note: 'Forgot Gauss law Gaussian cylinder symmetry boundary term for non-uniform charge.',
+            activeSecs: 60,
             nowMs: neutralTs,
         });
-        const rVaultEarly = hb.recordProblemUnit(vaultQ, 'solve', { isDue: false, nowMs: neutralTs });
-        const rVaultDueUnlock30 = hb.recordProblemUnit(vaultQ, 'solve', { isDue: true, nowMs: neutralTs });
+        const rVaultEarly = hb.recordProblemUnit(vaultQ, 'solve', { isDue: false, activeSecs: 60, nowMs: neutralTs });
+        const rVaultDueUnlock30 = hb.recordProblemUnit(vaultQ, 'solve', { isDue: true, activeSecs: 60, nowMs: neutralTs });
 
-        const rMath1 = hb.recordProblemUnit({ id: 'hb-q3', subject: 'maths', qElo: 950, qEloSource: 'gem-stamped' }, 'solve', { nowMs: neutralTs });
+        const rMath1 = hb.recordProblemUnit({ id: 'hb-q3', subject: 'maths', qElo: 950, qEloSource: 'gem-stamped', extractedText: 'Quadratic equations roots discriminant math problem 1' }, 'solve', { activeSecs: 45, nowMs: neutralTs });
 
         // Log 240m Pact with all 3 subjects touched but low (<2u each): minP escrow must keep bulk of +4.0h locked
         const pactRes = hb.recordPactBlock(240, 'physics');
@@ -348,7 +350,7 @@ try {
 
         // Spam physics to 20u only -> Luminescence starved & Pact hours remain locked
         for (let i = 0; i < 20; i++) {
-            hb.recordProblemUnit({ id: `hb-p-${i}`, subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' }, 'solve', { nowMs: neutralTs });
+            hb.recordProblemUnit({ id: `hb-p-${i}`, subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: `Rotational mechanics torque inertia physics problem ${i}` }, 'solve', { activeSecs: 65, nowMs: neutralTs + i * 110000 });
         }
         const imbalancedVitals = hb.getVitals();
 
@@ -360,13 +362,13 @@ try {
         // Now bring Chemistry (30x 70% dissections = 21u) and Maths (20u solves) up to 20u+ -> releases locked Pact hours
         for (let i = 0; i < 30; i++) {
             hb.recordProblemUnit(
-                { id: `hb-c-${i}`, subject: 'chemistry', qElo: 1400, qEloSource: 'gem-stamped', errorReason: 'calculation' },
+                { id: `hb-c-${i}`, subject: 'chemistry', qElo: 1400, qEloSource: 'gem-stamped', errorReason: 'calculation', extractedText: `Organic chemistry stereochemistry mechanism problem ${i}` },
                 'dissection',
-                { reason: 'calculation', note: 'Sign error on differentiating implicit integral limits under radical.', nowMs: neutralTs }
+                { reason: 'calculation', note: 'Sign error on differentiating implicit integral limits under radical.', activeSecs: 60, nowMs: neutralTs }
             );
         }
         for (let i = 0; i < 20; i++) {
-            hb.recordProblemUnit({ id: `hb-m-${i}`, subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped' }, 'solve', { nowMs: neutralTs });
+            hb.recordProblemUnit({ id: `hb-m-${i}`, subject: 'maths', qElo: 1400, qEloSource: 'gem-stamped', extractedText: `Definite integration area under curve maths problem ${i}` }, 'solve', { activeSecs: 65, nowMs: neutralTs + i * 110000 });
         }
         const balancedVitals = hb.getVitals();
 
@@ -841,11 +843,11 @@ try {
         const neutralTs = new Date().setHours(15, 0, 0, 0);
 
         // 1) <7m active time rejected
-        const shortQ = { id: 'hb-inc-short', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped' };
+        const shortQ = { id: 'hb-inc-short', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped', extractedText: 'Electrodynamics Gauss flux incubation short attempt' };
         const rShort = hb.recordProblemUnit(shortQ, 'incubate', { activeSecs: 300, nowMs: neutralTs });
 
         // 2) >=7m (420s) on T5 (1.35u) -> pays 40% = 0.54u and sets 18h cooldown
-        const incQ = { id: 'hb-inc-t5', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped' };
+        const incQ = { id: 'hb-inc-t5', subject: 'physics', qElo: 1920, qEloSource: 'gem-stamped', extractedText: 'Rigid body rolling motion angular momentum T5 problem' };
         const rInc1 = hb.recordProblemUnit(incQ, 'incubate', { activeSecs: 420, nowMs: neutralTs });
         const cooldownMs = incQ.incubateUntil ? (Date.parse(incQ.incubateUntil) - neutralTs) : 0;
 
@@ -853,28 +855,30 @@ try {
         const rReInc = hb.recordProblemUnit(incQ, 'incubate', { activeSecs: 500, nowMs: neutralTs + 3600000 });
 
         // 4) Daily cap: 2 more physics incubations succeed (total 3), 4th rejected as daily-cap
-        const incQ2 = { id: 'hb-inc-cap2', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
-        const incQ3 = { id: 'hb-inc-cap3', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
-        const incQ4 = { id: 'hb-inc-cap4', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped' };
+        const incQ2 = { id: 'hb-inc-cap2', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Simple harmonic motion spring pendulum cap 2' };
+        const incQ3 = { id: 'hb-inc-cap3', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Optics thin lens focal length problem cap 3' };
+        const incQ4 = { id: 'hb-inc-cap4', subject: 'physics', qElo: 1400, qEloSource: 'gem-stamped', extractedText: 'Waves Doppler shift frequency problem cap 4' };
         const rInc2 = hb.recordProblemUnit(incQ2, 'incubate', { activeSecs: 420, nowMs: neutralTs });
         const rInc3 = hb.recordProblemUnit(incQ3, 'incubate', { activeSecs: 420, nowMs: neutralTs });
         const rInc4 = hb.recordProblemUnit(incQ4, 'incubate', { activeSecs: 420, nowMs: neutralTs });
 
         // 5) Cold solve on incQ on Day 2 unlocks exact remaining 60% (0.81u) and clears incubation fields
         const day2Ts = neutralTs + 24 * 3600 * 1000;
-        const rSolveInc = hb.recordProblemUnit(incQ, 'solve', { nowMs: day2Ts });
+        const rSolveInc = hb.recordProblemUnit(incQ, 'solve', { activeSecs: 105, nowMs: day2Ts });
 
         // 6) Incubated T7 (1.75u -> 0.70u advance) -> Day 2 dissection pays remaining 30% up to 70% (0.53u) -> Vault due solve unlocks final 30% (0.53u)
-        const incT7 = { id: 'hb-inc-t7', subject: 'maths', qElo: 2350, qEloSource: 'gem-stamped' };
+        const incT7 = { id: 'hb-inc-t7', subject: 'maths', qElo: 2350, qEloSource: 'gem-stamped', extractedText: 'Differential equations orthogonal trajectories T7 problem' };
         const rIncT7 = hb.recordProblemUnit(incT7, 'incubate', { activeSecs: 480, nowMs: day2Ts });
         incT7.errorReason = 'conceptual';
         const rDissectAfterInc = hb.recordProblemUnit(incT7, 'dissection', {
             reason: 'conceptual',
             note: 'Missed boundary condition when separating variables on second look.',
+            activeSecs: 60,
             nowMs: day2Ts + 19 * 3600 * 1000,
         });
         const rVaultUnlockAfterInc = hb.recordProblemUnit(incT7, 'solve', {
             isDue: true,
+            activeSecs: 60,
             nowMs: day2Ts + 48 * 3600 * 1000,
         });
 

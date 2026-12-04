@@ -385,7 +385,12 @@
 //        Active visible-tab timer gates a 40% Heartbeat advance (max 3/subj/day)
 //        on >=7m "Too hard" skips with an 18h overnight cooldown, Day-2 fresh-eyes
 //        resurfacing, and exact escrow deduction on solve or Vault dissection.
-const VERSION = 'jeemax-v162';
+// v163 - BULLETPROOF ANTI-EXPLOIT ENGINE & +1.0H TRANSITION TOKEN:
+//        Subject x Tier active-time gates (Chem speed-solve safe), 10m velocity
+//        cap, MCQ spray lock, easy-tier daily budget, 7d content-hash dedupe,
+//        dissection entropy + blitz-fail guard, manual Vault 12h maturation,
+//        peeked-answer caps, zero-touch existing hours + 1.0h transition token.
+const VERSION = 'jeemax-v163';
 
 const SHELL = [
   './',

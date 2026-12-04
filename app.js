@@ -6684,6 +6684,10 @@ export function applyFilter() {
 export function openEditQuestionModal(id) {
     const q = AppState.questionBank.find(q => q.id === id);
     if (!q) return;
+    if (_isUnexecutedModeQuestion(q) && !q._hbEverSolved && !q._hbAnswerPeeked) {
+        q._hbAnswerPeeked = true;
+        saveAllAsync().catch(console.error);
+    }
     document.getElementById('edit-question-id').value = q.id;
     document.getElementById('edit-text').value = q.extractedText || '';
     document.getElementById('edit-options').value = (q.options || []).join(', ');
@@ -6783,6 +6787,8 @@ export function startPracticeWithQuestion(questions, index, opts = null) {
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
+    AppState._pqRevealBypassedMcqByIdx = {};
     AppState.practiceDisplayOffset = (opts && opts.displayOffsetSecs) ? Math.max(0, opts.displayOffsetSecs | 0) : 0;
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
@@ -6873,6 +6879,8 @@ export function tryAssignDailyBounty(questionId) {
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
+    AppState._pqRevealBypassedMcqByIdx = {};
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
         _tickPracticeTimerSecond();
@@ -7034,6 +7042,8 @@ function _armBountySession(q) {
     if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
+    AppState._pqRevealBypassedMcqByIdx = {};
     updatePracticeTimerDisplay();
     AppState.practiceTimer = setInterval(() => {
         _tickPracticeTimerSecond();
@@ -7061,6 +7071,59 @@ function _tickPracticeTimerSecond() {
     AppState.practiceSeconds++;
     if (typeof document === 'undefined' || !document.hidden) {
         AppState.practiceActiveSeconds = (AppState.practiceActiveSeconds || 0) + 1;
+    }
+}
+
+function _notifyHeartbeatFeedback(res, q) {
+    if (!res || !res.antiExploitReason) return;
+    const secs = AppState._frozenActiveSeconds || AppState.practiceActiveSeconds || 0;
+    const subjLabel = q && q.subject ? q.subject.toUpperCase() : '';
+    let msg = null;
+    switch (res.antiExploitReason) {
+        case 'blitz-floor':
+            msg = `⚡ Blitz guard (${secs}s ${subjLabel}) — 0u. Slow down & read/work the problem.`;
+            break;
+        case 'tier-time-cap':
+            msg = `⏱ Fast solve (${secs}s) scaled to +${res.weight.toFixed(2)}u.`;
+            break;
+        case 'easy-budget':
+            msg = res.credited
+                ? `📉 Easy-tier budget tapering (+${res.weight.toFixed(2)}u) — solve T3+ for full credit.`
+                : '📉 Easy-tier daily budget full — solve T3+ problems for Heartbeat credit.';
+            break;
+        case 'velocity-throttle':
+            msg = `⚡ High solve velocity — tapered to +${res.weight.toFixed(2)}u.`;
+            break;
+        case 'spray-lock':
+            msg = `🛑 MCQ spray lock active (4+ fast misses) — +${res.weight.toFixed(2)}u (0.25×).`;
+            break;
+        case 'duplicate-content':
+            msg = '♻️ Duplicate problem content already credited in the last 7 days (0u).';
+            break;
+        case 'low-substance':
+            msg = res.credited
+                ? `📝 Short/minimal problem capped at +${res.weight.toFixed(2)}u.`
+                : '📝 Problem text/media too minimal for Heartbeat credit (0u).';
+            break;
+        case 'answer-peeked':
+            msg = `👀 Answer peeked earlier — capped at +${res.weight.toFixed(2)}u (0.25×).`;
+            break;
+        case 'mcq-self-report':
+            msg = `👁 Revealed MCQ without selecting — capped at +${res.weight.toFixed(2)}u (0.50×).`;
+            break;
+        case 'blitz-fail-dissect':
+            msg = '⚡ Sub-floor quick miss cannot be dissected for credit today (0u).';
+            break;
+    }
+    if (msg) _appToast(msg);
+}
+
+function _markAbandonedRevealPeek(q, idx) {
+    if (!q || idx == null) return;
+    if (q._hbRevealedPending && AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[idx]) {
+        q._hbAnswerPeeked = true;
+        delete q._hbRevealedPending;
+        saveAllAsync().catch(console.error);
     }
 }
 
@@ -7502,14 +7565,16 @@ function _pqTryCreditMistakeDissection(q, idx) {
     if (AppState._pqDissectCreditedByIdx && AppState._pqDissectCreditedByIdx[idx]) return null;
     const tappedReason = AppState._pqReasonTappedByIdx && AppState._pqReasonTappedByIdx[idx];
     const note = String((q && q.dissectionNote) || '').trim();
-    if (!tappedReason || note.length < 8) return null;
+    if (!tappedReason || note.length < 12) return null;
 
     let res = null;
+    const activeSecs = AppState._frozenActiveSeconds || AppState.practiceActiveSeconds || 0;
     try {
         res = Heartbeat.recordProblemUnit(q, 'dissection', {
             reason: tappedReason,
             note,
             quickTag: true,
+            activeSecs,
         });
     } catch (_) {}
 
@@ -7524,6 +7589,10 @@ function _pqTryCreditMistakeDissection(q, idx) {
         } catch (_) {}
         try { window.FX?.haptic?.(12); } catch (_) {}
         saveAllAsync().catch(console.error);
+    } else if (res && res.antiExploitReason) {
+        _notifyHeartbeatFeedback(res, q);
+    } else if (res && res.reason === 'dissection-incomplete') {
+        _appToast('📝 Add ≥12 chars & ≥3 real words to earn 70% dissection credit.');
     }
     return res;
 }
@@ -10520,6 +10589,7 @@ function skipQuestion(reason) {
     const q = AppState.practiceQuestions[AppState.currentPracticeIndex];
     if (!q) return;
     if (AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]) return; // already answered
+    _markAbandonedRevealPeek(q, AppState.currentPracticeIndex);
     if (_pqIsActiveRematch(q, AppState.currentPracticeIndex)) {
         _pqClearFailBeat();
         _pqActiveRematch = null;
@@ -10758,6 +10828,8 @@ function _serveModeEntry(entry) {
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
+    AppState._pqRevealBypassedMcqByIdx = {};
     // The question keeps the mode it was SERVED under. If the dial was eased
     // down mid-question, the reward/recap gate honours this stamp, and the
     // next refill adopts the new dial.
@@ -10862,6 +10934,7 @@ function _clearFlowModeUiOnly() {
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
     _clearModeHistory();
     _renderModeBadge();
     _renderModeFooter();
@@ -11106,6 +11179,8 @@ function _setPracticeMode(mode, opts) {
         typeof renderPracticeQuestionModal === 'function') {
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
+        AppState._frozenActiveSeconds = 0;
+        AppState._pqRevealBypassedMcqByIdx = {};
         try {
             const duel = _getActiveDuel();
             if (duel) preRollGhostAttempt(duel, AppState.practiceQuestions[0], _duelCtxForQuestion(AppState.practiceQuestions[0]));
@@ -11211,6 +11286,7 @@ function _rebuildPracticeQuestionsForMode(seenSet, opts) {
         AppState.currentPracticeIndex = 0;
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
+        AppState._frozenActiveSeconds = 0;
         _clearModeHistory();
         if (typeof renderPracticeQuestionModal === 'function') renderPracticeQuestionModal();
         return 'exited';
@@ -11223,6 +11299,7 @@ function _rebuildPracticeQuestionsForMode(seenSet, opts) {
     AppState.currentPracticeIndex = 0;
     AppState.practiceSeconds = 0;
     AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
     AppState._pqAttemptSnapByIdx = {};
     AppState._pqKeyUpdatedByIdx = {};
     return 'served';
@@ -12625,10 +12702,18 @@ function _enterSelfReportFlow(userSelectedOption) {
     // ── Freeze the timer NOW — the time spent deciding correct/wrong after
     //    seeing the answer should NOT inflate the ELO temporal divergence calc.
     AppState._frozenTextQSeconds = AppState.practiceSeconds;
+    AppState._frozenActiveSeconds = AppState.practiceActiveSeconds || 0;
     if (AppState.practiceTimer) { clearInterval(AppState.practiceTimer); AppState.practiceTimer = null; }
     AppState.practiceSubmittedFlags[AppState.currentPracticeIndex] = true;
     AppState._pqPendingSelfReportByIdx = AppState._pqPendingSelfReportByIdx || {};
     AppState._pqPendingSelfReportByIdx[AppState.currentPracticeIndex] = true;
+    AppState._pqRevealBypassedMcqByIdx = AppState._pqRevealBypassedMcqByIdx || {};
+    AppState._pqRevealBypassedMcqByIdx[AppState.currentPracticeIndex] = Boolean(
+        AppState.currentQ && AppState.currentQ.type === 'mcq' && (AppState.currentQ.options || []).length > 0
+    );
+    if (AppState.currentQ && typeof AppState.currentQ === 'object') {
+        AppState.currentQ._hbRevealedPending = true;
+    }
     AppState.currentQ.timeTaken = AppState._frozenTextQSeconds;
     // A reveal alone never marks the question — only the self-report does.
     // Reset 'wrong'/'error' to 'unsolved' so the re-render shows the neutral
@@ -12788,8 +12873,15 @@ export function practiceSubmit() {
             _q.nextReviewAt = new Date(Date.now() + 2 * 86400000).toISOString();
             _q.lastReviewedAt = new Date().toISOString();
             _q.srUpdatedAt = Date.now();
-            try { Heartbeat.recordProblemUnit(_q, 'solve', { isRematchPass: true }); } catch (_) {}
+            try {
+                const _rmRes = Heartbeat.recordProblemUnit(_q, 'solve', {
+                    isRematchPass: true,
+                    activeSecs: AppState.practiceActiveSeconds || 0,
+                });
+                _notifyHeartbeatFeedback(_rmRes, _q);
+            } catch (_) {}
         } else {
+            try { Heartbeat.recordFastWrongAttempt(_q, AppState.practiceActiveSeconds || 0); } catch (_) {}
             if (_q.id != null) _pqRematchFailedIds.add(String(_q.id));
             AppState._pqPriorPickByIdx = AppState._pqPriorPickByIdx || {};
             const _prior = rematchEntry.priorPick || _q.lastWrongPick || null;
@@ -12837,7 +12929,16 @@ export function practiceSubmit() {
         const wasAlreadySolved = (AppState.currentQ.status === 'solved') || Boolean(AppState.currentQ._hbEverSolved);
         const wasDue = Boolean(AppState.currentQ.nextReviewAt && getDueStatus(AppState.currentQ).status === 'ready');
         AppState.currentQ.status = 'solved';
-        try { Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', { wasAlreadySolved, isDue: wasDue }); } catch (_) {}
+        try {
+            const _hbRes = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
+                wasAlreadySolved,
+                isDue: wasDue,
+                activeSecs: AppState.practiceActiveSeconds || 0,
+                isBounty: !!AppState.bountyMode,
+                isParkedResume: (AppState.practiceDisplayOffset || 0) >= 60,
+            });
+            _notifyHeartbeatFeedback(_hbRes, AppState.currentQ);
+        } catch (_) {}
         if (!wasAlreadySolved && !AppState.bountyMode) {
             _directiveMarkSolve(AppState.currentQ, true);
             changeCount(AppState.currentQ.subject, 1);
@@ -12845,6 +12946,7 @@ export function practiceSubmit() {
         }
     } else {
         AppState.currentQ.status = 'wrong';
+        try { Heartbeat.recordFastWrongAttempt(AppState.currentQ, AppState.practiceActiveSeconds || 0); } catch (_) {}
     }
 
     _recordSessionRecap(AppState.currentQ, isCorrect, AppState.practiceSeconds);
@@ -12959,7 +13061,11 @@ export function addTextQuestionFollowUp() {
         const _q = AppState.currentQ;
         const rematchEntry = _pqIsActiveRematch(_q, _idx);
         AppState._pqLastSubmitOutcome = { idx: _idx, isCorrect: true, isRematch: Boolean(rematchEntry) };
+        if (_q && typeof _q === 'object') delete _q._hbRevealedPending;
         if (AppState._pqPendingSelfReportByIdx) delete AppState._pqPendingSelfReportByIdx[_idx];
+        const _frozenAct = (AppState._frozenActiveSeconds != null && AppState._frozenActiveSeconds > 0)
+            ? AppState._frozenActiveSeconds
+            : (AppState.practiceActiveSeconds || 0);
         if (rematchEntry) {
             AppState._pqRematchResultByIdx = AppState._pqRematchResultByIdx || {};
             AppState._pqRematchResultByIdx[_idx] = 'passed';
@@ -12969,7 +13075,13 @@ export function addTextQuestionFollowUp() {
             _q.nextReviewAt = new Date(Date.now() + 2 * 86400000).toISOString();
             _q.lastReviewedAt = new Date().toISOString();
             _q.srUpdatedAt = Date.now();
-            try { Heartbeat.recordProblemUnit(_q, 'solve', { isRematchPass: true }); } catch (_) {}
+            try {
+                const _rmTxtRes = Heartbeat.recordProblemUnit(_q, 'solve', {
+                    isRematchPass: true,
+                    activeSecs: _frozenAct,
+                });
+                _notifyHeartbeatFeedback(_rmTxtRes, _q);
+            } catch (_) {}
             _pqSyncQuestionToBank(_q);
             try { _invalidateMatrixCtx(); } catch (_) {}
             saveAllAsync().catch(console.error);
@@ -13001,7 +13113,18 @@ export function addTextQuestionFollowUp() {
         // Lock first-attempt result — only the first attempt counts for accuracy.
         if (!AppState.currentQ.firstAttemptResult) AppState.currentQ.firstAttemptResult = 'correct';
         AppState.currentQ.status = 'solved';
-        try { Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', { wasAlreadySolved, isDue: wasDue }); } catch (_) {}
+        const _isMcqSelfReportBypass = Boolean(AppState._pqRevealBypassedMcqByIdx && AppState._pqRevealBypassedMcqByIdx[_idx]);
+        try {
+            const _hbTxtRes = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
+                wasAlreadySolved,
+                isDue: wasDue,
+                activeSecs: _frozenAct,
+                isMcqSelfReportBypass: _isMcqSelfReportBypass,
+                isBounty: !!AppState.bountyMode,
+                isParkedResume: (AppState.practiceDisplayOffset || 0) >= 60,
+            });
+            _notifyHeartbeatFeedback(_hbTxtRes, AppState.currentQ);
+        } catch (_) {}
         _recordSessionRecap(AppState.currentQ, true, AppState._frozenTextQSeconds || AppState.practiceSeconds);
         // ── Cognitive MMR: Elo Migration (text self-report: correct) ──
         let _eloRes = null;
@@ -13101,6 +13224,13 @@ export function addTextQuestionFollowUp() {
         // Lock first-attempt result — only the first attempt counts for accuracy.
         if (!AppState.currentQ.firstAttemptResult) AppState.currentQ.firstAttemptResult = 'incorrect';
         AppState.currentQ.status = 'wrong';
+        if (AppState.currentQ && typeof AppState.currentQ === 'object') delete AppState.currentQ._hbRevealedPending;
+        try {
+            const _failAct = (AppState._frozenActiveSeconds != null && AppState._frozenActiveSeconds > 0)
+                ? AppState._frozenActiveSeconds
+                : (AppState.practiceActiveSeconds || 0);
+            Heartbeat.recordFastWrongAttempt(AppState.currentQ, _failAct);
+        } catch (_) {}
         _recordSessionRecap(AppState.currentQ, false, AppState._frozenTextQSeconds || AppState.practiceSeconds);
         // ── Cognitive MMR: Elo Migration (text self-report: wrong) ──
         let _eloRes = null;
@@ -13212,7 +13342,13 @@ export function confirmErrorLog() {
     if (note) AppState.pendingWrongQ.dissectionNote = note;
     if (noteEl) noteEl.value = '';
     let hbDissectRes = null;
-    try { hbDissectRes = Heartbeat.recordProblemUnit(AppState.pendingWrongQ, 'dissection', { reason, note }); } catch (_) {}
+    try {
+        hbDissectRes = Heartbeat.recordProblemUnit(AppState.pendingWrongQ, 'dissection', {
+            reason,
+            note,
+            activeSecs: AppState._frozenActiveSeconds || AppState.practiceActiveSeconds || 0,
+        });
+    } catch (_) {}
     saveAllAsync().catch(console.error);
     // Non-blocking confirmation [AUDIT P2]: the old alert() fired mid-practice
     // at the user's emotional low point (just got it wrong) and froze the page
@@ -13220,9 +13356,13 @@ export function confirmErrorLog() {
     if (typeof window.__jmaxAppToast === 'function') {
         const msg = hbDissectRes && hbDissectRes.credited
             ? '🗂 Dissection logged (+70% Heartbeat; remaining 30% unlocks when solved due in Vault).'
-            : (hbDissectRes && hbDissectRes.reason === 'dissection-incomplete'
-                ? '🗂 Logged to Vault at 0u — add ≥30 chars failure note to earn 70% Heartbeat credit.'
-                : '🗂 Logged to the Vault — it will resurface when memory fades.');
+            : (hbDissectRes && hbDissectRes.antiExploitReason === 'blitz-floor'
+                ? '⚡ Quick sub-floor miss logged to Vault at 0u — review when due for credit.'
+                : (hbDissectRes && hbDissectRes.antiExploitReason === 'blitz-fail-dissect'
+                    ? '⚡ Same-day sub-floor miss logged at 0u — review on a later day for credit.'
+                    : (hbDissectRes && hbDissectRes.reason === 'dissection-incomplete'
+                        ? '🗂 Logged to Vault at 0u — add ≥30 chars & ≥5 real words to earn 70% Heartbeat credit.'
+                        : '🗂 Logged to the Vault — it will resurface when memory fades.')));
         window.__jmaxAppToast(msg);
     }
     closeModalStr('error-reason-modal');
@@ -13238,6 +13378,7 @@ export function practiceNext() {
     if (AppState.practiceFlowMode && AppState.practiceFlowMode !== 'standard') return;
     _pqClearFailBeat();
     const _curIdx = AppState.currentPracticeIndex;
+    _markAbandonedRevealPeek(AppState.practiceQuestions[_curIdx], _curIdx);
     if (!AppState.practiceSubmittedFlags[_curIdx] || (AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[_curIdx])) {
         _noteSessionSkip(AppState.practiceQuestions[_curIdx]);
     }
@@ -13257,6 +13398,7 @@ export function practiceNext() {
         AppState.currentPracticeIndex++;
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
+        AppState._frozenActiveSeconds = 0;
         updatePracticeTimerDisplay();
         
         // FIX: Re-initialize the background interval loop if it was killed by a text question reveal
@@ -13291,12 +13433,14 @@ export function practicePrev() {
     _pqClearFailBeat();
     if (AppState.currentPracticeIndex > 0) {
         const _curIdx = AppState.currentPracticeIndex;
+        _markAbandonedRevealPeek(AppState.practiceQuestions[_curIdx], _curIdx);
         if (!AppState.practiceSubmittedFlags[_curIdx] || (AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[_curIdx])) {
             _noteSessionSkip(AppState.practiceQuestions[_curIdx]);
         }
         AppState.currentPracticeIndex--;
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
+        AppState._frozenActiveSeconds = 0;
         updatePracticeTimerDisplay();
 
         // FIX: Re-initialize the background interval loop if it was killed by a text question reveal
@@ -13402,11 +13546,14 @@ export function closePracticeModal(opts) {
     try {
         const _curIdx = AppState.currentPracticeIndex;
         const _curQ = (AppState.practiceQuestions && _curIdx != null) ? AppState.practiceQuestions[_curIdx] : null;
+        _markAbandonedRevealPeek(_curQ, _curIdx);
         if (_curQ && AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[_curIdx]) {
             _noteSessionSkip(_curQ);
         }
     } catch (_) {}
     AppState._pqPendingSelfReportByIdx = {};
+    AppState._pqRevealBypassedMcqByIdx = {};
+    AppState._frozenActiveSeconds = 0;
     try {
         const _recapCtx = _buildRecapPlayOptions(recapTone);
         if (typeof SessionRecap.setContextProvider === 'function') SessionRecap.setContextProvider(() => _recapCtx);

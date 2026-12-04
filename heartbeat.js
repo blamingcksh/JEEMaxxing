@@ -64,7 +64,24 @@ export const STOPWATCH_MAX_FREEZE_MS = 3 * 3600 * 1000; // 3h continuous freeze 
 export const INCUBATE_MIN_ACTIVE_SECS = 420;            // 7m active visible time before incubate-skip pays advance
 export const INCUBATE_ADVANCE_RATIO = 0.40;             // 40% advance (strictly below Dissection's 70%)
 export const INCUBATE_DAILY_CAP = 3;                    // max 3 credited incubations per subject per day
+export const INCUBATE_GLOBAL_DAILY_CAP = 4;             // max 4 credited incubations per day across all subjects
 export const INCUBATE_COOLDOWN_MS = 18 * 60 * 60 * 1000; // 18h overnight incubation window
+export const INTEGRITY_BONUS_HOURS = 1.0;               // one-time transition token for existing students
+export const EASY_BUDGET_FULL = { physics: 5.0, chemistry: 8.0, maths: 5.0 };
+export const EASY_BUDGET_HARD_CAP = { physics: 6.5, chemistry: 10.0, maths: 6.5 };
+export const EASY_OVER_UNIT = { physics: 0.20, chemistry: 0.25, maths: 0.20 };
+export const VELOCITY_WINDOW_MS = 10 * 60 * 1000;       // 10m rolling anti-blitz window
+export const VELOCITY_MAX_SOLVES = { physics: 6, chemistry: 14, maths: 6 };
+export const VELOCITY_THROTTLE_MULT = 0.35;
+export const SPRAY_WINDOW_MS = 10 * 60 * 1000;          // 10m rolling fast-wrong window
+export const SPRAY_FAST_WRONG_SECS = 15;                // <15s wrong counts toward MCQ spray lock
+export const SPRAY_THRESHOLD = 4;                       // 4 fast wrongs arm a 10m spray lock
+export const SPRAY_LOCK_MS = 10 * 60 * 1000;
+export const SPRAY_LOCK_MULT = 0.25;
+export const CONTENT_HASH_TTL_MS = 7 * 24 * 3600 * 1000; // 7-day delete+reimport content dedupe
+export const MANUAL_VAULT_MATURE_MS = 12 * 3600 * 1000;  // 12h maturation for manual Vault inserts
+export const UNCALIBRATED_SUBSTANTIVE_WEIGHT = 0.75;
+export const UNCALIBRATED_LOW_WEIGHT = 0.60;
 
 const STORAGE_KEY = 'jeemax_heartbeat_v1';
 const HB_SYNC_CHANNEL = 'jmax-hb-sync';
@@ -221,6 +238,10 @@ function _freshDaily(dateKey) {
         effectiveUnits: { physics: 0, chemistry: 0, maths: 0 },
         morningRawUnits: { physics: 0, chemistry: 0, maths: 0 },
         incubatedCount: { physics: 0, chemistry: 0, maths: 0 },
+        easyUnits: { physics: 0, chemistry: 0, maths: 0 },
+        recentSolveTs: { physics: [], chemistry: [], maths: [] },
+        recentFastWrongTs: [],
+        sprayLockUntil: 0,
         pactMins: 0,
         creditedIds: [],
         creditedPactHours: 0,
@@ -237,6 +258,10 @@ function _freshHeartbeatState(now = Date.now()) {
         seededAt: now,
         lastParity: 1.0,
         flatlined: false,
+        integrityTokenRedeemed: false,
+        integrityTokenRedeemedAt: null,
+        integrityNoticeSeen: false,
+        recentContentHashes: [],
         daily: _freshDaily(_safeTodayKey(now)),
         leash: _freshLeashState(),
     };
@@ -245,8 +270,10 @@ function _freshHeartbeatState(now = Date.now()) {
 // ── Module State ────────────────────────────────────────────────────────────
 let _hb = _freshHeartbeatState();
 let _initialized = false;
+let _hadPersistedRecordOnBoot = false;
 let _clockTimer = null;
 let _bootTimer = null;
+let _integrityBootTimer = null;
 let _bootStartedAt = 0;
 let _pulseBoost = 0;
 let _pendingShockwave = false;
@@ -304,6 +331,47 @@ function _isValidEpoch(v) {
     return Number.isFinite(n) && n >= MIN_VALID_EPOCH_MS;
 }
 
+function _normalizeTsList(arr, cutoffMs, maxLen) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const v of arr) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0 && (!cutoffMs || n >= cutoffMs)) out.push(n);
+    }
+    out.sort((x, y) => x - y);
+    return maxLen > 0 ? out.slice(-maxLen) : out;
+}
+
+function _mergeTsLists(arrA, arrB, cutoffMs, maxLen) {
+    const set = new Set([
+        ..._normalizeTsList(arrA, cutoffMs, 0),
+        ..._normalizeTsList(arrB, cutoffMs, 0),
+    ]);
+    const sorted = Array.from(set).sort((x, y) => x - y);
+    return maxLen > 0 ? sorted.slice(-maxLen) : sorted;
+}
+
+function _normalizeContentHashes(arr, now = Date.now()) {
+    if (!Array.isArray(arr)) return [];
+    const cutoff = now - CONTENT_HASH_TTL_MS;
+    const byHash = new Map();
+    for (const item of arr) {
+        if (!item || typeof item !== 'object' || typeof item.h !== 'string' || !item.h) continue;
+        const ts = Number(item.ts);
+        if (!Number.isFinite(ts) || ts < cutoff) continue;
+        const prev = byHash.get(item.h) || 0;
+        if (ts > prev) byHash.set(item.h, ts);
+    }
+    return Array.from(byHash.entries())
+        .map(([h, ts]) => ({ h, ts }))
+        .sort((x, y) => x.ts - y.ts)
+        .slice(-600);
+}
+
+function _mergeContentHashes(arrA, arrB, now = Date.now()) {
+    return _normalizeContentHashes([...(Array.isArray(arrA) ? arrA : []), ...(Array.isArray(arrB) ? arrB : [])], now);
+}
+
 function _normalizeLoadedState(raw, now = Date.now()) {
     const base = _freshHeartbeatState(now);
     if (!raw || typeof raw !== 'object') return base;
@@ -329,6 +397,18 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         chemistry: Math.max(0, Math.floor(Number(d.incubatedCount && d.incubatedCount.chemistry) || 0)),
         maths: Math.max(0, Math.floor(Number(d.incubatedCount && d.incubatedCount.maths) || 0)),
     };
+    const normEasyUnits = {
+        physics: round2(Math.max(0, Number(d.easyUnits && d.easyUnits.physics) || 0)),
+        chemistry: round2(Math.max(0, Number(d.easyUnits && d.easyUnits.chemistry) || 0)),
+        maths: round2(Math.max(0, Number(d.easyUnits && d.easyUnits.maths) || 0)),
+    };
+    const velCut = now - VELOCITY_WINDOW_MS;
+    const normRecentSolveTs = {
+        physics: _normalizeTsList(d.recentSolveTs && d.recentSolveTs.physics, velCut, 40),
+        chemistry: _normalizeTsList(d.recentSolveTs && d.recentSolveTs.chemistry, velCut, 40),
+        maths: _normalizeTsList(d.recentSolveTs && d.recentSolveTs.maths, velCut, 40),
+    };
+    const normFastWrongTs = _normalizeTsList(d.recentFastWrongTs, now - SPRAY_WINDOW_MS, 30);
     const normSubjHrs = {
         physics: Math.max(0, Number(d.creditedSubjHours && d.creditedSubjHours.physics) || 0),
         chemistry: Math.max(0, Number(d.creditedSubjHours && d.creditedSubjHours.chemistry) || 0),
@@ -364,12 +444,20 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         seededAt: _isValidEpoch(raw.seededAt) ? Number(raw.seededAt) : now,
         lastParity: safeParity,
         flatlined: Boolean(raw.flatlined) && safeHrs <= 0,
+        integrityTokenRedeemed: Boolean(raw.integrityTokenRedeemed),
+        integrityTokenRedeemedAt: _isValidEpoch(raw.integrityTokenRedeemedAt) ? Number(raw.integrityTokenRedeemedAt) : null,
+        integrityNoticeSeen: Boolean(raw.integrityNoticeSeen),
+        recentContentHashes: _normalizeContentHashes(raw.recentContentHashes, now),
         daily: {
             date: typeof d.date === 'string' && d.date ? d.date : _safeTodayKey(now),
             units: normUnits,
             effectiveUnits: normEffUnits,
             morningRawUnits: normMorningRaw,
             incubatedCount: normIncubated,
+            easyUnits: normEasyUnits,
+            recentSolveTs: normRecentSolveTs,
+            recentFastWrongTs: normFastWrongTs,
+            sprayLockUntil: Math.max(0, Number(d.sprayLockUntil) || 0),
             pactMins: Math.max(0, Number(d.pactMins) || 0),
             creditedIds: Array.isArray(d.creditedIds) ? d.creditedIds.slice(-1500).map(String) : [],
             creditedPactHours: Math.max(0, Number(d.creditedPactHours) || 0),
@@ -430,6 +518,18 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
                 chemistry: Math.max((a.daily.incubatedCount && a.daily.incubatedCount.chemistry) || 0, (b.daily.incubatedCount && b.daily.incubatedCount.chemistry) || 0),
                 maths: Math.max((a.daily.incubatedCount && a.daily.incubatedCount.maths) || 0, (b.daily.incubatedCount && b.daily.incubatedCount.maths) || 0),
             },
+            easyUnits: {
+                physics: Math.max((a.daily.easyUnits && a.daily.easyUnits.physics) || 0, (b.daily.easyUnits && b.daily.easyUnits.physics) || 0),
+                chemistry: Math.max((a.daily.easyUnits && a.daily.easyUnits.chemistry) || 0, (b.daily.easyUnits && b.daily.easyUnits.chemistry) || 0),
+                maths: Math.max((a.daily.easyUnits && a.daily.easyUnits.maths) || 0, (b.daily.easyUnits && b.daily.easyUnits.maths) || 0),
+            },
+            recentSolveTs: {
+                physics: _mergeTsLists(a.daily.recentSolveTs && a.daily.recentSolveTs.physics, b.daily.recentSolveTs && b.daily.recentSolveTs.physics, now - VELOCITY_WINDOW_MS, 40),
+                chemistry: _mergeTsLists(a.daily.recentSolveTs && a.daily.recentSolveTs.chemistry, b.daily.recentSolveTs && b.daily.recentSolveTs.chemistry, now - VELOCITY_WINDOW_MS, 40),
+                maths: _mergeTsLists(a.daily.recentSolveTs && a.daily.recentSolveTs.maths, b.daily.recentSolveTs && b.daily.recentSolveTs.maths, now - VELOCITY_WINDOW_MS, 40),
+            },
+            recentFastWrongTs: _mergeTsLists(a.daily.recentFastWrongTs, b.daily.recentFastWrongTs, now - SPRAY_WINDOW_MS, 30),
+            sprayLockUntil: Math.max(a.daily.sprayLockUntil || 0, b.daily.sprayLockUntil || 0),
             pactMins: Math.max(a.daily.pactMins, b.daily.pactMins),
             creditedIds: ids,
             creditedPactHours: Math.max(a.daily.creditedPactHours, b.daily.creditedPactHours),
@@ -480,6 +580,10 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
         seededAt: Math.max(a.seededAt, b.seededAt),
         lastParity: Math.max(a.lastParity, b.lastParity),
         flatlined: false,
+        integrityTokenRedeemed: Boolean(a.integrityTokenRedeemed || b.integrityTokenRedeemed),
+        integrityTokenRedeemedAt: Math.max(Number(a.integrityTokenRedeemedAt) || 0, Number(b.integrityTokenRedeemedAt) || 0) || null,
+        integrityNoticeSeen: Boolean(a.integrityNoticeSeen || b.integrityNoticeSeen),
+        recentContentHashes: _mergeContentHashes(a.recentContentHashes, b.recentContentHashes, now),
         daily,
         leash,
     };
@@ -509,6 +613,7 @@ async function _loadState() {
     const now = Date.now();
     const { lsRaw, idbRaw, idbFailed } = await _readPersistedHeartbeat();
     _hbStorageDegraded = Boolean(idbFailed || isDegradedBoot());
+    _hadPersistedRecordOnBoot = Boolean(lsRaw || idbRaw);
 
     let chosen = null;
     if (lsRaw && idbRaw) {
@@ -772,17 +877,179 @@ export function tickClock(nowMs = Date.now(), opts = {}) {
     }
 }
 
-// ── Problem Weighting & Reservoir Recharge ──────────────────────────────────
-export function getQuestionUnitWeight(q) {
+// ── Problem Weighting, Anti-Exploit Guards & Reservoir Recharge ──────────────
+function _fnv1a(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function _normalizeQuestionText(q) {
+    const raw = String((q && (q.extractedText || q.text || q.question)) || '').trim().toLowerCase();
+    return raw
+        .replace(/^(?:q(?:uestion)?\s*\d+[\.\:\)\-]?|\(\d+\)|\d+[\.\)])\s*/i, '')
+        .replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
+        .trim();
+}
+
+function _hasQuestionMedia(q) {
+    return Boolean(q && (q.imageDataUrl || q.diagramImageUrl || q.driveImageId || q.driveDiagramId));
+}
+
+function _isPlaceholderText(normText) {
+    return !normText || normText === 'manual logged friction point';
+}
+
+function _getQuestionSubstance(q) {
+    const hasMedia = _hasQuestionMedia(q);
+    const norm = _normalizeQuestionText(q);
+    if (!hasMedia && (_isPlaceholderText(norm) || norm.length < 12)) return 'none';
+    if (!hasMedia && norm.length < 20) return 'low';
+    return 'substantive';
+}
+
+function _computeContentHash(q) {
+    const norm = _normalizeQuestionText(q);
+    if (norm.length >= 20 && !_isPlaceholderText(norm)) {
+        return 't:' + _fnv1a(norm.slice(0, 200));
+    }
+    if (q && q.driveImageId) {
+        return 'd:' + String(q.driveImageId);
+    }
+    const img = q && (q.imageDataUrl || q.diagramImageUrl);
+    if (typeof img === 'string' && img.length > 120) {
+        const mid = Math.floor(img.length / 2);
+        const sample = `${img.length}|${img.slice(mid, mid + 48)}|${img.slice(-48)}`;
+        return 'i:' + _fnv1a(sample);
+    }
+    return null;
+}
+
+function _hasRealNoteEntropy(note, minChars, minWords) {
+    const s = String(note || '').trim();
+    if (s.length < minChars) return false;
+    if (/(.)\1{5,}/.test(s)) return false;
+    const tokens = s.toLowerCase().match(/[a-z0-9\u0900-\u097f]{2,}/g) || [];
+    const uniq = new Set(tokens);
+    return uniq.size >= minWords;
+}
+
+function _getQuestionTier(q) {
     const qElo = Number(q && q.qElo);
-    if (!Number.isFinite(qElo) || qElo <= 0) return 1.00;
-    if (qElo === 1200 && (!q.qEloSource || q.qEloSource === 'uncalibrated')) return 1.00;
+    if (!Number.isFinite(qElo) || qElo <= 0) return 'UNCAL';
+    if (qElo === 1200 && (!q.qEloSource || q.qEloSource === 'uncalibrated')) return 'UNCAL';
     const band = getEloBand(qElo);
-    if (band === 'T1_FOUNDATION' || band === 'T2_CORE_MAINS') return 0.75;
-    if (band === 'T3_STD_MAINS' || band === 'T4_ADV_EASY') return 1.00;
-    if (band === 'T5_PAPER_ADV') return 1.35;
-    if (band === 'T6_ELITE' || band === 'T7_OLYMP') return 1.75;
-    return qElo < 800 ? 0.75 : (qElo > 2550 ? 1.75 : 1.00);
+    if (band === 'T1_FOUNDATION') return 'T1';
+    if (band === 'T2_CORE_MAINS') return 'T2';
+    if (band === 'T3_STD_MAINS') return 'T3';
+    if (band === 'T4_ADV_EASY') return 'T4';
+    if (band === 'T5_PAPER_ADV') return 'T5';
+    if (band === 'T6_ELITE') return 'T6';
+    if (band === 'T7_OLYMP') return 'T7';
+    return qElo < 800 ? 'T1' : (qElo > 2550 ? 'T7' : 'T3');
+}
+
+function _getTimeThresholds(subj, tier, q, isReducedFloor) {
+    let hard = 25;
+    let full = 60;
+    let midCap = null;
+    if (subj === 'chemistry') {
+        if (tier === 'T5' || tier === 'T6' || tier === 'T7') {
+            hard = 20; full = 55; midCap = 0.90;
+        } else if (q && q.type === 'numeric') {
+            hard = 20; full = 45; midCap = null;
+        } else {
+            hard = 7; full = 14; midCap = null;
+        }
+    } else {
+        if (tier === 'T1' || tier === 'T2') {
+            hard = 15; full = 35; midCap = null;
+        } else if (tier === 'T5') {
+            hard = 45; full = 105; midCap = 0.80;
+        } else if (tier === 'T6' || tier === 'T7') {
+            hard = 60; full = 150; midCap = 0.85;
+        } else {
+            hard = 25; full = 60; midCap = 0.75;
+        }
+    }
+    if (isReducedFloor) {
+        hard = Math.max(subj === 'chemistry' ? 6 : 12, Math.round(hard * 0.5));
+        full = Math.max(hard + 6, Math.round(full * 0.5));
+    }
+    return { hard, full, midCap };
+}
+
+function _hasCalibratedHigherTierInBank(subj) {
+    const bank = AppState && Array.isArray(AppState.questionBank) ? AppState.questionBank : null;
+    if (!bank || bank.length === 0) return false;
+    let count = 0;
+    for (let i = 0; i < bank.length; i++) {
+        const b = bank[i];
+        if (!b || normSubjKeyStrict(b.subject) !== subj) continue;
+        if (b.status && b.status !== 'unsolved' && b.status !== 'unexecuted') continue;
+        if (b.qEloSource && b.qEloSource !== 'uncalibrated' && Number(b.qElo) >= 1300) {
+            count++;
+            if (count >= 5) return true;
+        }
+    }
+    return false;
+}
+
+export function getQuestionUnitWeight(q) {
+    const tier = _getQuestionTier(q);
+    let w = 1.00;
+    if (tier === 'UNCAL') {
+        const norm = _normalizeQuestionText(q);
+        const substantiveUncal = _hasQuestionMedia(q) || (norm.length >= 50 && !_isPlaceholderText(norm));
+        w = substantiveUncal ? UNCALIBRATED_SUBSTANTIVE_WEIGHT : UNCALIBRATED_LOW_WEIGHT;
+    } else if (tier === 'T1' || tier === 'T2') {
+        w = 0.75;
+    } else if (tier === 'T3' || tier === 'T4') {
+        w = 1.00;
+    } else if (tier === 'T5') {
+        w = 1.35;
+    } else if (tier === 'T6' || tier === 'T7') {
+        w = 1.75;
+    }
+    if (q && (q.stampBatchSuspiciousDistribution || q.stampBatchSuspiciousStdev)) {
+        w = Math.min(w, 0.75);
+    }
+    return w;
+}
+
+export function recordFastWrongAttempt(q, activeSecs = 0, opts = {}) {
+    const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
+    const circNowMs = explicitNow ? opts.nowMs : Date.now();
+    _ensureTodayBucket(circNowMs);
+    const subj = normSubjKeyStrict((q && q.subject) || (AppState && AppState.currentSubject)) || 'physics';
+    const cleanSecs = Math.max(0, Number(activeSecs) || 0);
+    const effNow = Math.max(circNowMs, _hb.highWaterMark || 0);
+
+    if (!Array.isArray(_hb.daily.recentFastWrongTs)) _hb.daily.recentFastWrongTs = [];
+    if (cleanSecs < SPRAY_FAST_WRONG_SECS) {
+        _hb.daily.recentFastWrongTs.push(effNow);
+    }
+    _hb.daily.recentFastWrongTs = _normalizeTsList(_hb.daily.recentFastWrongTs, effNow - SPRAY_WINDOW_MS, 30);
+    if (_hb.daily.recentFastWrongTs.length >= SPRAY_THRESHOLD) {
+        _hb.daily.sprayLockUntil = Math.max(_hb.daily.sprayLockUntil || 0, effNow + SPRAY_LOCK_MS);
+    }
+
+    const tier = _getQuestionTier(q);
+    const baseThresh = _getTimeThresholds(subj, tier, q, false);
+    const dissectMinSecs = Math.max(subj === 'chemistry' ? 6 : 12, Math.round(baseThresh.hard * 0.5));
+    const blitzFailed = cleanSecs < dissectMinSecs;
+    if (blitzFailed && q && typeof q === 'object') {
+        q._hbBlitzFailedDay = _safeTodayKey(circNowMs);
+    }
+    _saveState();
+    return {
+        sprayLocked: effNow < (_hb.daily.sprayLockUntil || 0),
+        sprayLockUntil: _hb.daily.sprayLockUntil || 0,
+        blitzFailed,
+    };
 }
 
 export function getCircadianContext(nowMs = Date.now(), opts = {}) {
@@ -866,12 +1133,28 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     const qid = (q && q.id != null && q.id !== '') ? String(q.id) : null;
     const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
     const circNowMs = explicitNow ? opts.nowMs : Date.now();
+    _ensureTodayBucket(circNowMs);
+    const effNow = Math.max(circNowMs, _hb.highWaterMark || 0);
+    const activeSecs = Math.max(0, Number(opts && opts.activeSecs) || 0);
+
+    const substance = _getQuestionSubstance(q);
+    if (substance === 'none') {
+        return { credited: false, reason: 'low-substance', antiExploitReason: 'low-substance', subject: subj, weight: 0, hoursAdded: 0 };
+    }
+
+    const tier = _getQuestionTier(q);
     const baseWeight = getQuestionUnitWeight(q);
     let weight = baseWeight;
     let isVaultEveningExempt = false;
+    const antiExploitReasons = [];
+    const pushReason = (r) => { if (r && !antiExploitReasons.includes(r)) antiExploitReasons.push(r); };
+
+    let cHash = null;
+    let recordSolveVelocity = false;
+    let addEasyUnits = 0;
+    let onCommitMutateQ = null;
 
     if (kind === 'incubate') {
-        const activeSecs = Math.max(0, Number(opts && opts.activeSecs) || 0);
         if (activeSecs < INCUBATE_MIN_ACTIVE_SECS) {
             return { credited: false, reason: 'too-short', subject: subj, weight: 0, hoursAdded: 0 };
         }
@@ -889,10 +1172,15 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
             _hb.daily.incubatedCount = { physics: 0, chemistry: 0, maths: 0 };
         }
         const curInc = _hb.daily.incubatedCount[subj] || 0;
-        if (curInc >= INCUBATE_DAILY_CAP) {
+        const totalInc = (_hb.daily.incubatedCount.physics || 0) + (_hb.daily.incubatedCount.chemistry || 0) + (_hb.daily.incubatedCount.maths || 0);
+        if (curInc >= INCUBATE_DAILY_CAP || totalInc >= INCUBATE_GLOBAL_DAILY_CAP) {
             return { credited: false, reason: 'daily-cap', subject: subj, weight: 0, hoursAdded: 0 };
         }
         weight = round2(baseWeight * INCUBATE_ADVANCE_RATIO);
+        if (substance === 'low') {
+            weight = Math.min(weight, 0.25);
+            pushReason('low-substance');
+        }
         if (incKey) _hb.daily.creditedIds.push(incKey);
         _hb.daily.incubatedCount[subj] = curInc + 1;
         if (q && typeof q === 'object') {
@@ -904,69 +1192,207 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
         const reason = String((opts && opts.reason) ?? (q && q.errorReason) ?? '').trim();
         const note = String((opts && opts.note) ?? (q && q.dissectionNote) ?? '').trim();
         const quickTag = Boolean(opts && opts.quickTag);
-        const minNoteLen = quickTag ? 8 : 30;
-        if (!reason || note.length < minNoteLen) {
+        const minNoteLen = quickTag ? 12 : 30;
+        const minWords = quickTag ? 3 : 5;
+        if (!reason || !_hasRealNoteEntropy(note, minNoteLen, minWords)) {
             return { credited: false, reason: 'dissection-incomplete', subject: subj, weight: 0, hoursAdded: 0 };
         }
         const dissectKey = qid ? `dissect:${qid}` : null;
         if (qid && (_hb.daily.creditedIds.includes(qid) || _hb.daily.creditedIds.includes(dissectKey))) {
             return { credited: false, reason: 'duplicate', subject: subj };
         }
-        if (dissectKey) _hb.daily.creditedIds.push(dissectKey);
+        const todayKey = _safeTodayKey(circNowMs);
+        if (q && q._hbBlitzFailedDay && q._hbBlitzFailedDay === todayKey) {
+            return { credited: false, reason: 'blitz-fail-dissect', antiExploitReason: 'blitz-fail-dissect', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        const baseThresh = _getTimeThresholds(subj, tier, q, false);
+        const dissectMinSecs = Math.max(subj === 'chemistry' ? 6 : 12, Math.round(baseThresh.hard * 0.5));
+        if (activeSecs < dissectMinSecs) {
+            return { credited: false, reason: 'blitz-floor', antiExploitReason: 'blitz-floor', subject: subj, weight: 0, hoursAdded: 0 };
+        }
         const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.70);
+        weight = round2(baseWeight * Math.max(0, round3(0.70 - prevIncRatio)));
+        if (substance === 'low') {
+            weight = Math.min(weight, 0.25);
+            pushReason('low-substance');
+        }
+        if (dissectKey) _hb.daily.creditedIds.push(dissectKey);
         if (q && typeof q === 'object') {
             q._hbVaultLocked30 = true;
             q._hbIncubateAdvanceRatio = 0;
             q.incubateUntil = null;
             if (note) q.dissectionNote = note;
         }
-        weight = round2(baseWeight * Math.max(0, round3(0.70 - prevIncRatio)));
-        isVaultEveningExempt = true;
+        const priorCreated = q && q.createdAt && Number.isFinite(Date.parse(q.createdAt)) && _safeTodayKey(Date.parse(q.createdAt)) < todayKey;
+        const priorReviewed = q && q.lastReviewedAt && Number.isFinite(Date.parse(q.lastReviewedAt)) && _safeTodayKey(Date.parse(q.lastReviewedAt)) < todayKey;
+        isVaultEveningExempt = Boolean(opts && opts.fromVaultDrawer) && Boolean(priorCreated || priorReviewed);
     } else {
         if (qid && _hb.daily.creditedIds.includes(qid)) {
             return { credited: false, reason: 'duplicate', subject: subj };
         }
-        if (q && q._hbVaultLocked30) {
-            const isDue = Boolean(
-                opts && opts.isDue !== undefined
-                    ? opts.isDue
-                    : (q.nextReviewAt ? getDueStatus(q).status === 'ready' : true)
-            );
-            const isRematchPass = Boolean(opts && opts.isRematchPass);
-            if (!isDue && !isRematchPass) {
-                return { credited: false, reason: 'not-due', subject: subj, weight: 0, hoursAdded: 0 };
+        const isVault30 = Boolean(q && q._hbVaultLocked30);
+        const wasAlreadySolved = !isVault30 && Boolean(
+            (opts && opts.wasAlreadySolved !== undefined)
+                ? opts.wasAlreadySolved
+                : (q && (q._hbEverSolved || (q.solveCount || 0) > 0))
+        );
+        const isDue = Boolean(
+            opts && opts.isDue !== undefined
+                ? opts.isDue
+                : (q && q.nextReviewAt ? getDueStatus(q).status === 'ready' : isVault30)
+        );
+        const isRematchPass = Boolean(opts && opts.isRematchPass);
+
+        if (isVault30 && !isDue && !isRematchPass) {
+            return { credited: false, reason: 'not-due', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        if (!isVault30 && wasAlreadySolved && !isDue) {
+            return { credited: false, reason: 'repeat-not-due', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+        if (opts && opts.fromVaultDrawer && q && q._hbManualVaultEntry && q.createdAt && Number.isFinite(Date.parse(q.createdAt))) {
+            if ((circNowMs - Date.parse(q.createdAt)) < MANUAL_VAULT_MATURE_MS) {
+                return { credited: false, reason: 'vault-immature', antiExploitReason: 'vault-immature', subject: subj, weight: 0, hoursAdded: 0 };
             }
-            weight = round2(baseWeight * 0.30);
-            q._hbVaultLocked30 = false;
-            q._hbEverSolved = true;
+        }
+
+        const isFreshSolve = !isVault30 && !wasAlreadySolved;
+        if (isFreshSolve) {
+            _hb.recentContentHashes = _normalizeContentHashes(_hb.recentContentHashes, effNow);
+            cHash = _computeContentHash(q);
+            if (cHash && _hb.recentContentHashes.some(x => x && x.h === cHash)) {
+                return { credited: false, reason: 'duplicate-content', antiExploitReason: 'duplicate-content', subject: subj, weight: 0, hoursAdded: 0 };
+            }
+        }
+
+        const isIncubateRetry = Boolean(
+            q && (Number(q._hbIncubateAdvanceRatio) > 0 || (q.incubateUntil && Number.isFinite(Date.parse(q.incubateUntil)) && Date.parse(q.incubateUntil) <= circNowMs))
+        );
+        const isReducedFloor = Boolean(
+            isVault30 ||
+            (wasAlreadySolved && isDue) ||
+            isRematchPass ||
+            isIncubateRetry ||
+            (opts && opts.isParkedResume) ||
+            (opts && opts.isBounty)
+        );
+
+        const { hard, full, midCap } = _getTimeThresholds(subj, tier, q, isReducedFloor);
+        if (activeSecs < hard) {
+            return { credited: false, reason: 'blitz-floor', antiExploitReason: 'blitz-floor', subject: subj, weight: 0, hoursAdded: 0 };
+        }
+
+        let escrowRatio = 1.00;
+        if (isVault30) {
+            escrowRatio = 0.30;
+            const todayKey = _safeTodayKey(circNowMs);
+            const createdPriorDay = !q.createdAt || !Number.isFinite(Date.parse(q.createdAt)) || _safeTodayKey(Date.parse(q.createdAt)) < todayKey;
+            isVaultEveningExempt = !isRematchPass && createdPriorDay;
+        } else if (wasAlreadySolved && isDue) {
+            escrowRatio = 0.50;
             isVaultEveningExempt = true;
-            if (qid) _hb.daily.creditedIds.push(qid);
         } else {
-            const wasAlreadySolved = (opts && opts.wasAlreadySolved !== undefined)
-                ? Boolean(opts.wasAlreadySolved)
-                : Boolean(q && (q._hbEverSolved || (q.solveCount || 0) > 0));
-            const isDue = Boolean(
-                opts && opts.isDue !== undefined
-                    ? opts.isDue
-                    : (q && q.nextReviewAt ? getDueStatus(q).status === 'ready' : false)
-            );
-            if (wasAlreadySolved && !isDue) {
-                return { credited: false, reason: 'repeat-not-due', subject: subj, weight: 0, hoursAdded: 0 };
+            const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.99);
+            escrowRatio = Math.max(0, round3(1.00 - prevIncRatio));
+        }
+
+        weight = round2(baseWeight * escrowRatio);
+        if (activeSecs < full) {
+            const isFreshCreated = q && q.createdAt && Number.isFinite(Date.parse(q.createdAt)) && (circNowMs - Date.parse(q.createdAt)) < 10 * 60 * 1000;
+            const isSuspiciousFresh = isFreshCreated && (tier === 'UNCAL' || q.stampBatchSuspiciousDistribution || q.stampBatchSuspiciousStdev);
+            const floorFrac = isSuspiciousFresh ? 0.25 : 0.30;
+            const rampMult = clamp(floorFrac + (1 - floorFrac) * ((activeSecs - hard) / Math.max(1, full - hard)), floorFrac, 1.0);
+            weight = round2(weight * rampMult);
+            if (midCap != null) {
+                const applyMidCap = (tier === 'T5' || tier === 'T6' || tier === 'T7') || activeSecs < (isReducedFloor ? 22 : 45);
+                if (applyMidCap) weight = Math.min(weight, round2(midCap * escrowRatio));
             }
-            if (wasAlreadySolved && isDue) {
-                weight = round2(baseWeight * 0.50);
-                isVaultEveningExempt = true;
-            } else {
-                const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.99);
-                weight = round2(baseWeight * Math.max(0, round3(1.00 - prevIncRatio)));
-                if (q && typeof q === 'object') {
-                    q._hbEverSolved = true;
+            pushReason('tier-time-cap');
+        }
+
+        if (q && q._hbAnswerPeeked) {
+            weight = round2(weight * 0.25);
+            pushReason('answer-peeked');
+        } else if (opts && opts.isMcqSelfReportBypass) {
+            weight = round2(weight * 0.50);
+            pushReason('mcq-self-report');
+        }
+
+        if (substance === 'low') {
+            weight = Math.min(weight, 0.25);
+            pushReason('low-substance');
+        }
+
+        if (!_hb.daily.recentSolveTs || typeof _hb.daily.recentSolveTs !== 'object') {
+            _hb.daily.recentSolveTs = { physics: [], chemistry: [], maths: [] };
+        }
+        _hb.daily.recentSolveTs[subj] = _normalizeTsList(_hb.daily.recentSolveTs[subj], effNow - VELOCITY_WINDOW_MS, 40);
+        if (_hb.daily.recentSolveTs[subj].length >= (VELOCITY_MAX_SOLVES[subj] || 6)) {
+            weight = round2(weight * VELOCITY_THROTTLE_MULT);
+            pushReason('velocity-throttle');
+        }
+
+        const isMcq = Boolean(q && (q.type === 'mcq' || (Array.isArray(q.options) && q.options.length > 0)));
+        if (isMcq && effNow < (_hb.daily.sprayLockUntil || 0)) {
+            weight = round2(weight * SPRAY_LOCK_MULT);
+            pushReason('spray-lock');
+        }
+
+        const isEasyTier = isFreshSolve && (
+            tier === 'T1' || tier === 'T2' ||
+            (tier === 'UNCAL' && _hasCalibratedHigherTierInBank(subj))
+        );
+        if (isEasyTier) {
+            if (!_hb.daily.easyUnits || typeof _hb.daily.easyUnits !== 'object') {
+                _hb.daily.easyUnits = { physics: 0, chemistry: 0, maths: 0 };
+            }
+            const usedEasy = Number(_hb.daily.easyUnits[subj]) || 0;
+            const fullLim = EASY_BUDGET_FULL[subj] || 5.0;
+            const hardCap = EASY_BUDGET_HARD_CAP[subj] || 6.5;
+            const overUnit = EASY_OVER_UNIT[subj] || 0.20;
+            if (usedEasy >= hardCap) {
+                return { credited: false, reason: 'easy-budget', antiExploitReason: 'easy-budget', subject: subj, weight: 0, hoursAdded: 0 };
+            }
+            if (usedEasy >= fullLim) {
+                weight = Math.min(weight, overUnit, round2(hardCap - usedEasy));
+                pushReason('easy-budget');
+            } else if (usedEasy + weight > fullLim) {
+                const fullPart = round2(fullLim - usedEasy);
+                const overPart = Math.min(round2(weight - fullPart), overUnit, round2(hardCap - fullLim));
+                weight = round2(fullPart + Math.max(0, overPart));
+                pushReason('easy-budget');
+            }
+            addEasyUnits = weight;
+        }
+
+        recordSolveVelocity = true;
+        onCommitMutateQ = () => {
+            if (q && typeof q === 'object') {
+                if (isVault30) q._hbVaultLocked30 = false;
+                q._hbEverSolved = true;
+                if (isFreshSolve) {
                     q._hbIncubateAdvanceRatio = 0;
                     q.incubateUntil = null;
                 }
             }
-            if (qid) _hb.daily.creditedIds.push(qid);
+        };
+    }
+
+    if (onCommitMutateQ) onCommitMutateQ();
+    if (qid && kind === 'solve') _hb.daily.creditedIds.push(qid);
+    if (recordSolveVelocity) {
+        if (!_hb.daily.recentSolveTs || typeof _hb.daily.recentSolveTs !== 'object') {
+            _hb.daily.recentSolveTs = { physics: [], chemistry: [], maths: [] };
         }
+        _hb.daily.recentSolveTs[subj] = _normalizeTsList([...(_hb.daily.recentSolveTs[subj] || []), effNow], effNow - VELOCITY_WINDOW_MS, 40);
+    }
+    if (addEasyUnits > 0) {
+        if (!_hb.daily.easyUnits || typeof _hb.daily.easyUnits !== 'object') {
+            _hb.daily.easyUnits = { physics: 0, chemistry: 0, maths: 0 };
+        }
+        _hb.daily.easyUnits[subj] = round2((_hb.daily.easyUnits[subj] || 0) + addEasyUnits);
+    }
+    if (cHash) {
+        _hb.recentContentHashes = _normalizeContentHashes([...(_hb.recentContentHashes || []), { h: cHash, ts: effNow }], effNow);
     }
 
     const circ = getCircadianContext(circNowMs, { isVaultEveningExempt, fromExplicitNow: explicitNow });
@@ -1017,6 +1443,8 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
         multiplier: billableRaw > 0 ? round2(effectiveWeight / billableRaw) : circ.multiplier,
         circadianWindow: circ.window,
         hoursAdded,
+        antiExploitReason: antiExploitReasons[0] || null,
+        antiExploitReasons,
     };
 }
 
@@ -3894,6 +4322,78 @@ function _ensureDomContainers() {
         if (resetBtn) resetBtn.addEventListener('click', resetFromFlatline);
     }
 
+    if (!document.getElementById('heartbeat-integrity-banner')) {
+        const banner = document.createElement('div');
+        banner.id = 'heartbeat-integrity-banner';
+        banner.className = 'hb-integrity-banner';
+        banner.hidden = true;
+        banner.innerHTML = `
+            <span class="hb-integrity-banner-txt">INTEGRITY ENGINE · HOURS UNTOUCHED · +1.0H TOKEN READY</span>
+            <div class="hb-integrity-banner-btns">
+                <button type="button" class="hb-int-btn is-primary" id="hb-int-banner-claim">CLAIM +1.0H</button>
+                <button type="button" class="hb-int-btn" id="hb-int-banner-rules">RULES</button>
+                <button type="button" class="hb-int-btn is-dim" id="hb-int-banner-dismiss" aria-label="Dismiss">✕</button>
+            </div>
+        `;
+        document.body.appendChild(banner);
+        document.getElementById('hb-int-banner-claim')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const r = redeemIntegrityToken();
+            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
+            }
+        });
+        document.getElementById('hb-int-banner-rules')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openIntegrityBriefing();
+        });
+        document.getElementById('hb-int-banner-dismiss')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dismissIntegrityNotice();
+        });
+    }
+
+    if (!document.getElementById('heartbeat-integrity-overlay')) {
+        const ov = document.createElement('div');
+        ov.id = 'heartbeat-integrity-overlay';
+        ov.className = 'hb-vitals-overlay hb-integrity-overlay';
+        ov.hidden = true;
+        ov.innerHTML = `<div class="hb-vitals-card hb-integrity-modal" role="dialog" aria-modal="true" aria-labelledby="hb-int-title">
+            <div class="hb-vitals-head">
+                <div>
+                    <div class="hb-vitals-kicker">KLSR // FAIR-PLAY INTEGRITY ENGINE</div>
+                    <div class="hb-int-title" id="hb-int-title">NEW HEARTBEAT RULES</div>
+                    <div class="hb-vitals-sub">Your existing reservoir hours &amp; progress are 100% untouched.</div>
+                </div>
+                <button type="button" class="hb-vitals-close" id="hb-int-close" aria-label="Close rules">✕</button>
+            </div>
+            <div class="hb-integrity-rules">
+                <div class="hb-int-rule"><b>1. SUBJECT × TIER TIME FLOORS</b><span>Physics &amp; Maths: T1–T2 ≥15s (full ≥35s), T3–T4 ≥25s (full ≥60s), T5 ≥45s, T6–T7 ≥60s. Chemistry MCQ/recall stays fast: ≥7s floor, 100% credit at ≥14s (Chem Numerical/T5+ ≥20s).</span></div>
+                <div class="hb-int-rule"><b>2. EASY-TIER DAILY BUDGET</b><span>T1/T2 warmups pay full up to 5.0u/day (Phy/Math) or 8.0u/day (Chem), then taper to 0.20–0.25u (hard cap 6.5u / 10.0u). T3+ drives your daily floor.</span></div>
+                <div class="hb-int-rule"><b>3. ANTI-BLITZ &amp; ANTI-SPRAY</b><span>Max 6 full solves/10m in Phy/Math (14/10m in Chem) before velocity taper (0.35×). ≥4 fast wrong (&lt;15s) clicks arm a 10m 0.25× spray lock.</span></div>
+                <div class="hb-int-rule"><b>4. 7M+ OVERNIGHT INCUBATION</b><span>Skipping "Too hard" after ≥7m active time pays 40% advance (max 3/subj, 4 global/day) &amp; resurfaces tomorrow with a 50% time floor so fresh-eyes clutches pay full remaining 60%.</span></div>
+                <div class="hb-int-rule"><b>5. GENUINE VAULT &amp; NO DUPES</b><span>Real dissection notes &amp; ≥12h Vault maturation required; delete+reimport content duplicates and low-substance/peeked solves are blocked or capped.</span></div>
+            </div>
+            <div class="hb-integrity-actions" id="hb-int-actions">
+                <button type="button" class="hb-int-btn is-primary" id="hb-int-claim-btn">CLAIM +1.0H TRANSITION TOKEN</button>
+                <button type="button" class="hb-int-btn" id="hb-int-save-btn">SAVE TOKEN IN VITALS</button>
+            </div>
+        </div>`;
+        ov.addEventListener('click', (e) => { if (e.target === ov) closeIntegrityBriefing(); });
+        document.body.appendChild(ov);
+        document.getElementById('hb-int-close')?.addEventListener('click', closeIntegrityBriefing);
+        document.getElementById('hb-int-save-btn')?.addEventListener('click', () => {
+            dismissIntegrityNotice();
+            closeIntegrityBriefing();
+        });
+        document.getElementById('hb-int-claim-btn')?.addEventListener('click', () => {
+            const r = redeemIntegrityToken();
+            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
+            }
+        });
+    }
+
     const voidEl = document.getElementById('heartbeat-void');
     if (voidEl && !document.getElementById('hb-hold-reticle')) {
         const ret = document.createElement('div');
@@ -4076,6 +4576,22 @@ function _renderVitals() {
         const calLogHtml = (cal && Array.isArray(cal.tightened) && cal.tightened.length > 0)
             ? `<div class="hb-leash-log">EPOCH ${String(cal.epoch).padStart(2, '0')} TIGHTENED: ${cal.tightened.map(s => `${SUBJ_META[s].short} +${(cal.nextFloors[s] - cal.prevFloors[s]).toFixed(1)}u`).join(' · ')}</div>`
             : '';
+        const intStatus = getIntegrityStatus();
+        const intHtml = intStatus.redeemed
+            ? `<div class="hb-integrity-card is-claimed">
+                    <span class="hb-presc-title">INTEGRITY ENGINE // ACTIVE · EXISTING HOURS PRESERVED</span>
+                    <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">VIEW RULES</button>
+               </div>`
+            : `<div class="hb-integrity-card">
+                    <div>
+                        <div class="hb-presc-title">TRANSITION TOKEN // +${INTEGRITY_BONUS_HOURS.toFixed(1)}H READY</div>
+                        <div class="hb-int-sub">One-time +1.0h bonus for existing students. Existing hours untouched.</div>
+                    </div>
+                    <div class="hb-integrity-banner-btns">
+                        <button type="button" class="hb-int-btn is-primary" id="hb-vitals-claim-btn">CLAIM +1.0H</button>
+                        <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">RULES</button>
+                    </div>
+               </div>`;
 
         prescEl.innerHTML = `
             <div class="hb-presc-title">DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · 00–08 FREEZE)</div>
@@ -4097,8 +4613,98 @@ function _renderVitals() {
                 <div class="hb-leash-grid">${leashCellsHtml}</div>
                 ${calLogHtml}
             </div>
+            ${intHtml}
         `;
+        document.getElementById('hb-vitals-claim-btn')?.addEventListener('click', () => {
+            const r = redeemIntegrityToken();
+            if (r && r.redeemed && typeof window.__jmaxAppToast === 'function') {
+                window.__jmaxAppToast(`⚡ +${INTEGRITY_BONUS_HOURS.toFixed(1)}h transition token added (${r.reservoirHours.toFixed(2)}h).`);
+            }
+        });
+        document.getElementById('hb-vitals-rules-btn')?.addEventListener('click', () => {
+            openIntegrityBriefing();
+        });
     }
+}
+
+export function getIntegrityStatus() {
+    return {
+        redeemed: Boolean(_hb && _hb.integrityTokenRedeemed),
+        redeemedAt: (_hb && _hb.integrityTokenRedeemedAt) || null,
+        noticeSeen: Boolean(_hb && _hb.integrityNoticeSeen),
+        bonusHours: INTEGRITY_BONUS_HOURS,
+    };
+}
+
+function _syncIntegrityBannerVisibility() {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('heartbeat-integrity-banner');
+    if (!banner) return;
+    const show = Boolean(
+        _hadPersistedRecordOnBoot &&
+        _hb &&
+        !_hb.flatlined &&
+        _hb.reservoirHours > 0 &&
+        !_hb.integrityTokenRedeemed &&
+        !_hb.integrityNoticeSeen
+    );
+    banner.hidden = !show;
+}
+
+export function openIntegrityBriefing() {
+    _ensureDomContainers();
+    const ov = document.getElementById('heartbeat-integrity-overlay');
+    const claimBtn = document.getElementById('hb-int-claim-btn');
+    const saveBtn = document.getElementById('hb-int-save-btn');
+    const redeemed = Boolean(_hb && _hb.integrityTokenRedeemed);
+    if (claimBtn) {
+        claimBtn.disabled = redeemed || Boolean(_hb.flatlined) || (_hb.reservoirHours <= 0);
+        claimBtn.textContent = redeemed ? 'TOKEN ALREADY CLAIMED ✓' : `CLAIM +${INTEGRITY_BONUS_HOURS.toFixed(1)}H TRANSITION TOKEN`;
+    }
+    if (saveBtn) {
+        saveBtn.textContent = redeemed ? 'CLOSE' : 'SAVE TOKEN IN VITALS';
+    }
+    if (ov) ov.hidden = false;
+}
+
+export function closeIntegrityBriefing() {
+    if (typeof document === 'undefined') return;
+    const ov = document.getElementById('heartbeat-integrity-overlay');
+    if (ov) ov.hidden = true;
+}
+
+export function dismissIntegrityNotice() {
+    if (!_hb.integrityNoticeSeen) {
+        _hb.integrityNoticeSeen = true;
+        _saveState();
+    }
+    _syncIntegrityBannerVisibility();
+    _refreshHudAndVitals();
+    return true;
+}
+
+export function redeemIntegrityToken() {
+    tickClock();
+    if (_hb.flatlined || _hb.reservoirHours <= 0) {
+        return { redeemed: false, reason: 'flatlined', hoursAdded: 0, reservoirHours: _hb.reservoirHours || 0 };
+    }
+    if (_hb.integrityTokenRedeemed) {
+        return { redeemed: false, reason: 'already-redeemed', hoursAdded: 0, reservoirHours: _hb.reservoirHours };
+    }
+    const prev = _hb.reservoirHours;
+    _hb.reservoirHours = Math.min(LEGACY_MAX_RESERVOIR_HOURS, round3(prev + INTEGRITY_BONUS_HOURS));
+    const added = round3(_hb.reservoirHours - prev);
+    _hb.integrityTokenRedeemed = true;
+    _hb.integrityTokenRedeemedAt = Date.now();
+    _hb.integrityNoticeSeen = true;
+    _pulseBoost = 1.0;
+    _pendingShockwave = true;
+    try { HeartbeatAudio.playChamberLoad(); } catch (_) {}
+    _saveState();
+    closeIntegrityBriefing();
+    _syncIntegrityBannerVisibility();
+    _refreshHudAndVitals();
+    return { redeemed: true, hoursAdded: added, reservoirHours: _hb.reservoirHours };
 }
 
 function _refreshHudAndVitals() {
@@ -4314,6 +4920,9 @@ export async function resetFromFlatline() {
     _hb = _freshHeartbeatState(now);
     // Guarantee strictly newer life epoch (>500ms) so an immediate reload can never merge back into the dead flatline record.
     _hb.seededAt = Math.max(now, prevSeeded + 1000);
+    _hb.integrityTokenRedeemed = true;
+    _hb.integrityNoticeSeen = true;
+    _hadPersistedRecordOnBoot = false;
     _saveState();
     try { if (typeof indexedDB !== 'undefined') await idbSet(STORAGE_KEY, _hb); } catch (_) {}
 
@@ -4599,6 +5208,10 @@ export async function initHeartbeat() {
 
     if (!_hb.flatlined && _hb.reservoirHours > 0) {
         _startBootIntro();
+        if (_integrityBootTimer) clearTimeout(_integrityBootTimer);
+        if (typeof setTimeout === 'function') {
+            _integrityBootTimer = setTimeout(() => { _syncIntegrityBannerVisibility(); }, BOOT_TOTAL_MS + 180);
+        }
     }
     syncVoidState();
     _refreshHudAndVitals();
@@ -4650,10 +5263,18 @@ export const Heartbeat = {
     openPactFromVoid,
     resetFromFlatline,
     interpolateSpectrum,
+    recordFastWrongAttempt,
+    redeemIntegrityToken,
+    dismissIntegrityNotice,
+    openIntegrityBriefing,
+    closeIntegrityBriefing,
+    getIntegrityStatus,
     INCUBATE_MIN_ACTIVE_SECS,
     INCUBATE_ADVANCE_RATIO,
     INCUBATE_DAILY_CAP,
+    INCUBATE_GLOBAL_DAILY_CAP,
     INCUBATE_COOLDOWN_MS,
+    INTEGRITY_BONUS_HOURS,
 };
 
 try {

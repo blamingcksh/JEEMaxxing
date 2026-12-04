@@ -584,6 +584,8 @@ let _drawerState = {
     timeSpentMins: 0,
     targetTimeMins: 5,
     stopwatchSeconds: 0,
+    activeSeconds: 0,
+    frozenActiveSeconds: null,
     stopwatchInterval: null,
     eloResult: null,        // 🧠 Elo migration result captured at the decision instant
     frozenTimeMins: 0,      // ⏱ Stopwatch time frozen at the moment of truth
@@ -616,6 +618,8 @@ function _resetDrawerState() {
         timeSpentMins: 0,
         targetTimeMins: 5,
         stopwatchSeconds: 0,
+        activeSeconds: 0,
+        frozenActiveSeconds: null,
         stopwatchInterval: null,
         eloResult: null,        // 🧠 Elo migration result captured at the decision instant
         frozenTimeMins: 0,      // ⏱ Stopwatch time frozen at the moment of truth
@@ -639,6 +643,9 @@ function _startStopwatch() {
     if (_drawerState.stopwatchInterval) return;
     _drawerState.stopwatchInterval = setInterval(() => {
         _drawerState.stopwatchSeconds++;
+        if (typeof document === 'undefined' || !document.hidden) {
+            _drawerState.activeSeconds = (_drawerState.activeSeconds || 0) + 1;
+        }
         const el = document.getElementById('sr-stopwatch-display');
         if (el) {
             const m = Math.floor(_drawerState.stopwatchSeconds / 60).toString().padStart(2, '0');
@@ -2414,6 +2421,9 @@ export function srSelfReport(result) {
 export function srRevealAnswer() {
     const q = _currentDrawerQuestion();
     if (!q) return;
+    if (_drawerState.frozenActiveSeconds == null) {
+        _drawerState.frozenActiveSeconds = _drawerState.activeSeconds || 0;
+    }
     const stage = document.getElementById('sr-answer-stage');
     if (!stage) return;
     const overlay = document.getElementById('sr-practice-overlay');
@@ -2911,13 +2921,32 @@ export function submitPracticeLog(opts) {
 
     // Feed KLSR Heartbeat equally for verified Vault fixes and honest dissections.
     try {
-        if (window.Heartbeat && typeof window.Heartbeat.recordProblemUnit === 'function') {
-            window.Heartbeat.recordProblemUnit(q, _drawerState.result === 'correct' ? 'solve' : 'dissection', {
-                wasAlreadySolved: _drawerState.preSolveStatus === 'solved' || Boolean(q._hbEverSolved),
-                isDue: Boolean(_drawerState.preSolveDue),
-                reason: q.errorReason,
-                note: q.dissectionNote,
-            });
+        if (window.Heartbeat) {
+            const activeSecs = _drawerState.frozenActiveSeconds != null
+                ? _drawerState.frozenActiveSeconds
+                : (_drawerState.activeSeconds || 0);
+            if (_drawerState.result === 'incorrect' && typeof window.Heartbeat.recordFastWrongAttempt === 'function') {
+                window.Heartbeat.recordFastWrongAttempt(q, activeSecs);
+            }
+            if (typeof window.Heartbeat.recordProblemUnit === 'function') {
+                const hbRes = window.Heartbeat.recordProblemUnit(q, _drawerState.result === 'correct' ? 'solve' : 'dissection', {
+                    wasAlreadySolved: _drawerState.preSolveStatus === 'solved' || Boolean(q._hbEverSolved),
+                    isDue: Boolean(_drawerState.preSolveDue),
+                    reason: q.errorReason,
+                    note: q.dissectionNote,
+                    activeSecs,
+                    fromVaultDrawer: true,
+                });
+                if (hbRes && hbRes.antiExploitReason && typeof window.__jmaxAppToast === 'function') {
+                    if (hbRes.antiExploitReason === 'blitz-floor') {
+                        window.__jmaxAppToast(`⚡ Too fast (${activeSecs}s) for Heartbeat credit — slow down.`);
+                    } else if (hbRes.antiExploitReason === 'vault-immature') {
+                        window.__jmaxAppToast('⏳ Manual Vault entries need ≥12h maturation before paying solve credit.');
+                    } else if (hbRes.antiExploitReason === 'blitz-fail-dissect') {
+                        window.__jmaxAppToast('⚡ Same-day sub-floor blitz fail cannot be dissected for credit today.');
+                    }
+                }
+            }
         }
     } catch (_) {}
 
@@ -3994,13 +4023,14 @@ export function addErrorBlock() {
         srUpdatedAt: Date.now(),
         // Cognitive Cortex v3 — creation anchor for age-at-solve priors.
         createdAt: new Date().toISOString(),
+        _hbManualVaultEntry: true,
     };
 
     AppState.questionBank.push(newErrorQ);
     _bumpBankRev();
     try {
         if (window.Heartbeat && typeof window.Heartbeat.recordProblemUnit === 'function') {
-            window.Heartbeat.recordProblemUnit(newErrorQ, 'dissection');
+            window.Heartbeat.recordProblemUnit(newErrorQ, 'dissection', { activeSecs: 0, fromVaultDrawer: true });
         }
     } catch (_) {}
     saveAllAsync().catch(console.error);
