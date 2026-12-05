@@ -623,6 +623,8 @@ export function createInstrumentEngine(ac, opts = {}) {
         const freq = clamp(p.freq || midiToFreq(p.midi || 60), 65, 2400);
         const vel = clamp(p.vel != null ? p.vel : 0.75, 0.02, 1.35);
         const dur = clamp(p.dur || 1.45, 0.14, 4.5);
+        const softness = clamp(p.softness != null ? p.softness : 1.0, 1.0, 4.5);
+        const atk = clamp(p.atk != null ? p.atk : 0.006 * softness, 0.003, dur * 0.35);
         const peak = clamp((p.amp != null ? p.amp : 0.105) * vel, 0.0005, 0.28);
         const drift = (Math.random() - 0.5) * 3.8;
 
@@ -651,18 +653,18 @@ export function createInstrumentEngine(ac, opts = {}) {
         tineModG.gain.setValueAtTime(freq * (0.45 + 0.75 * clamp(vel, 0.1, 1.1)), t);
         tineModG.gain.exponentialRampToValueAtTime(1.0, t + 0.036);
         tineG.gain.setValueAtTime(0.0001, t);
-        tineG.gain.linearRampToValueAtTime(peak * (0.20 + 0.18 * clamp(vel, 0.1, 1.0)), t + 0.003);
+        tineG.gain.linearRampToValueAtTime((peak * (0.20 + 0.18 * clamp(vel, 0.1, 1.0))) / softness, t + 0.003);
         tineG.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
 
         const sum = ac.createGain();
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(_nyquistSafe(ac, 1900 + vel * 2100), t);
+        lp.frequency.setValueAtTime(_nyquistSafe(ac, (1900 + vel * 2100) / Math.sqrt(softness)), t);
         lp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, Math.max(420, freq * 2.4)), t + Math.min(dur, 0.85));
 
         const g = ac.createGain();
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + 0.006);
+        g.gain.linearRampToValueAtTime(peak, t + atk);
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
         const pan = _createPanner(ac, p.pan || 0);

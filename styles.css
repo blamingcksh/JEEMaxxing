@@ -5342,6 +5342,35 @@ button, .btn, .nav-item, .counter-btn, .cal-day, .mcq-option, .matrix-pill {
     border-color: rgba(252, 211, 77, 0.55);
     box-shadow: 0 0 14px rgba(252, 211, 77, 0.18);
 }
+#fx-settings-card .fx-row--bed {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    border-radius: 10px;
+    transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+#fx-settings-card .fx-row--bed.is-dragover {
+    background: rgba(125, 211, 252, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.5);
+}
+.hb-bed-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.hb-bed-range {
+    flex: 1 1 110px;
+    min-width: 90px;
+}
+.hb-bed-clear {
+    border-color: rgba(248, 113, 113, 0.35);
+    color: rgba(254, 202, 202, 0.88);
+}
+.hb-bed-clear:hover {
+    background: rgba(248, 113, 113, 0.14);
+    border-color: rgba(248, 113, 113, 0.6);
+}
 #fx-settings-card .fx-row:last-of-type { border-bottom: none; }
 .fx-row-label { font-size: 13px; font-weight: 600; color: var(--text-primary, #fff); }
 .fx-switch { position: relative; display: inline-block; width: 46px; height: 26px; flex: 0 0 auto; }

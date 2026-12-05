@@ -669,6 +669,22 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
         </div>
     </div>
     <div class="fx-row">
+        <span class="fx-row-label"><svg class="g"><use href="#g-spark"></use></svg> 3D Chamber Space (HRTF)</span>
+        <label class="fx-switch"><input type="checkbox" id="hb-spatial-3d"><span class="fx-slider"></span></label>
+    </div>
+    <div class="fx-row fx-row--bed" id="hb-bed-dropzone">
+        <div class="fx-vibe-head">
+            <span class="fx-row-label"><svg class="g"><use href="#g-volume"></use></svg> Far-Hall Chamber Bed</span>
+            <span class="hb-vibe-desc" id="hb-bed-status">Built-in Velvet Hall · Drop an AI bed (.mp3/.wav/.ogg) for this vibe</span>
+        </div>
+        <div class="hb-bed-controls">
+            <input type="file" id="hb-bed-input" accept=".mp3,.wav,.ogg,audio/*" hidden>
+            <button type="button" class="hb-vibe-chip" id="hb-bed-load">Load Bed</button>
+            <button type="button" class="hb-vibe-chip hb-bed-clear" id="hb-bed-clear" hidden>Clear</button>
+            <input type="range" id="hb-bed-level" class="fx-range hb-bed-range" min="0" max="100" value="55" title="Far-Hall Bed Balance" aria-label="Far-Hall Bed Balance">
+        </div>
+    </div>
+    <div class="fx-row">
         <span class="fx-row-label"><svg class="g"><use href="#g-spark"></use></svg> Ambient Colour Wash</span>
         <div class="cw-settings-actions">
             <button type="button" class="cw-shuffle-btn" id="cw-shuffle" title="Roll a fresh painterly colour wash">Shuffle</button>

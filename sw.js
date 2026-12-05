@@ -9,9 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v172 — Retire Daily Directive (directive.js / directive.css removed)
-//        alongside v171 deadweight purge.
-const VERSION = 'jeemax-v172';
+// v173 — Hybrid #3 OST Composer Brain, Far-Hall Chamber Bed Deck & Persistent-Bus 3D Space
+const VERSION = 'jeemax-v173';
 
 const SHELL = [
   './',

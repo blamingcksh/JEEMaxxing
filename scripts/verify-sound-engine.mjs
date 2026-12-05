@@ -133,8 +133,91 @@ try {
         return { sealed, sim };
     });
     check(sfxOk.sealed === true, 'All UI SFX & playPactSeal fired cleanly');
-    check(sfxOk.sim.chordTransitions >= 6 && sfxOk.sim.avgSemitoneMovePerVoice > 0 && sfxOk.sim.avgSemitoneMovePerVoice < 6,
-        `Voice-leading 64-bar sim smooth (transitions=${sfxOk.sim.chordTransitions}, avgMove=${sfxOk.sim.avgSemitoneMovePerVoice} semi, chapters=${sfxOk.sim.chapters.join(',')})`);
+    check(sfxOk.sim.chordTransitions >= 6 && sfxOk.sim.avgSemitoneMovePerVoice > 0 && sfxOk.sim.avgSemitoneMovePerVoice < 4.5,
+        `Voice-leading 64-bar sim smooth (transitions=${sfxOk.sim.chordTransitions}, avgMove=${sfxOk.sim.avgSemitoneMovePerVoice} semi, arcs=${sfxOk.sim.arcsVisited}, chapters=${sfxOk.sim.chapters.join(',')})`);
+    check(sfxOk.sim.arcsVisited >= 2, `OST harmonic arc rotation active (${sfxOk.sim.arcsVisited} arcs visited)`);
+
+    console.log('── [3b] OST Composer Brain, 3D Chamber Space & Dual-Layer Far-Hall Bed ──');
+    const ostDiag = await page.evaluate(() => window.HeartbeatAudio.getDiagnostics());
+    check(
+        typeof ostDiag.chordName === 'string' && ostDiag.chordName.length > 0 &&
+        (ostDiag.phraseRole === 'antecedent' || ostDiag.phraseRole === 'consequent'),
+        `OST Composer Brain state live (chord=${ostDiag.chordName}, phrase=${ostDiag.phraseRole}, arc=${ostDiag.arcIndex})`
+    );
+
+    await page.evaluate(() => window.HeartbeatAudio.setSpatial3d(true));
+    await page.waitForTimeout(450);
+    const spStats = await page.evaluate(async () => {
+        let maxPeak = 0, bad = false;
+        for (let i = 0; i < 6; i++) {
+            const d = window.HeartbeatAudio.getDiagnostics();
+            if (!Number.isFinite(d.rmsL) || !Number.isFinite(d.rmsR) || !Number.isFinite(d.peak)) bad = true;
+            if (d.peak > maxPeak) maxPeak = d.peak;
+            await new Promise((r) => setTimeout(r, 60));
+        }
+        return { d: window.HeartbeatAudio.getDiagnostics(), maxPeak, bad };
+    });
+    check(
+        spStats.d.spatial3d === true && !spStats.bad && spStats.maxPeak < 0.98,
+        `3D Chamber Space (HRTF) active & clean (peak=${spStats.maxPeak.toFixed(3)})`
+    );
+    await page.evaluate(() => window.HeartbeatAudio.setSpatial3d(false));
+
+    const bedTest = await page.evaluate(async () => {
+        const ha = window.HeartbeatAudio;
+        // Synthesize a clean 3-second stereo WAV ArrayBuffer (D2 + A2 open fifth)
+        const sr = 24000;
+        const secs = 3;
+        const ch = 2;
+        const frames = sr * secs;
+        const buf = new ArrayBuffer(44 + frames * ch * 2);
+        const view = new DataView(buf);
+        const wStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        wStr(0, 'RIFF');
+        view.setUint32(4, 36 + frames * ch * 2, true);
+        wStr(8, 'WAVE');
+        wStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, ch, true);
+        view.setUint32(24, sr, true);
+        view.setUint32(28, sr * ch * 2, true);
+        view.setUint16(32, ch * 2, true);
+        view.setUint16(34, 16, true);
+        wStr(36, 'data');
+        view.setUint32(40, frames * ch * 2, true);
+        let p = 44;
+        for (let i = 0; i < frames; i++) {
+            const t = i / sr;
+            const sL = Math.round(0.18 * Math.sin(2 * Math.PI * 73.42 * t) * 32767);
+            const sR = Math.round(0.16 * Math.sin(2 * Math.PI * 110.0 * t) * 32767);
+            view.setInt16(p, sL, true);
+            view.setInt16(p + 2, sR, true);
+            p += 4;
+        }
+        const loadedInfo = await ha.loadFarBed(buf, { fileName: 'test-bed.wav', persist: false });
+        const duringDiag = ha.getDiagnostics();
+        let maxRms = 0, maxPeak = 0, bad = false;
+        for (let i = 0; i < 10; i++) {
+            const d = ha.getDiagnostics();
+            if (!Number.isFinite(d.rmsL) || !Number.isFinite(d.rmsR) || !Number.isFinite(d.peak)) bad = true;
+            if (d.rmsL > maxRms) maxRms = d.rmsL;
+            if (d.peak > maxPeak) maxPeak = d.peak;
+            await new Promise((r) => setTimeout(r, 80));
+        }
+        await ha.clearFarBed();
+        const afterDiag = ha.getDiagnostics();
+        return { loadedInfo, duringDiag, maxRms, maxPeak, bad, afterDiag };
+    });
+    check(
+        bedTest.duringDiag.farBed.loaded === true &&
+        bedTest.duringDiag.farBed.active === true &&
+        bedTest.duringDiag.farBed.keyLocked === true &&
+        !bedTest.bad && bedTest.maxRms > 0.001 && bedTest.maxPeak < 0.98 &&
+        bedTest.afterDiag.farBed.loaded === false &&
+        bedTest.afterDiag.farBed.active === false,
+        `Dual-Layer Far-Hall Bed load, key-lock, crossfade & clear clean (dur=${bedTest.loadedInfo.duration.toFixed(1)}s, rms=${bedTest.maxRms.toFixed(4)}, peak=${bedTest.maxPeak.toFixed(3)})`
+    );
 
     console.log('── [4] Stage 1 Zero-KB Procedural Fallback Verification ──');
     const pageOff = await context.newPage();
