@@ -41,10 +41,6 @@ import {
     SessionFocus,
 } from './storage.js';
 
-// Daily Directive: SR fix completions price at 1.4 LU via the pending-detail
-// handshake (directive.js must not import this module — no cycle).
-import { Directive } from './directive.js';
-
 // Mario recap — same singleton the Arena stage uses. Zero-dependency module.
 import { SessionRecap } from './mario-recap.js';
 
@@ -1875,15 +1871,9 @@ const _KEEP_GOING_LINES = ['keep going', 'stay locked in', 'one at a time', 'kee
 function _targetRemaining(subject, pendingDelta) {
     try {
         const sub = _normSubj(subject);
-        let left;
-        if (typeof Directive !== 'undefined' && Directive.hasContract) {
-            left = Directive.problemsRemaining(sub);
-        } else {
-            const tgt = (AppState.activeTargets && AppState.activeTargets[sub]) || 0;
-            const done = (solved && solved[sub]) || 0;
-            left = tgt - done;
-        }
-        return Math.max(0, left - (pendingDelta || 0));
+        const tgt = (AppState.activeTargets && AppState.activeTargets[sub]) || 0;
+        const done = (solved && solved[sub]) || 0;
+        return Math.max(0, (tgt - done) - (pendingDelta || 0));
     } catch (_) { return null; }
 }
 function _keepGoingHTML(q, pendingDelta) {
@@ -2882,21 +2872,6 @@ export function submitPracticeLog(opts) {
     if (_drawerState.result === 'correct' && q.status !== 'solved') {
         q.status = 'solved';
         if (subjKey && !_isBountyDrawer) {
-            // Cortex fix completion → price this unit at 1.4 LU (memory work).
-            try {
-                Directive.markPending({
-                    type: 'fix',
-                    subject: subjKey,
-                    chapter: q.chapter,
-                    qElo: q.qElo || 0,
-                    // The RESOLVED time (manual entry when the user typed one,
-                    // stopwatch otherwise), including an explicit 0 for an
-                    // instant answer — so directive.js's rushed-vanity clamp
-                    // (timeMins != null) fires and prices it at 0.3 instead of
-                    // full LU. Only a non-finite reading disables the clamp.
-                    timeMins: Number.isFinite(timeSpent) ? timeSpent : undefined,
-                });
-            } catch (_) { /* Directive must never block the fix path */ }
             changeCount(subjKey, 1);   // canonical key — NaN guard
             // Ledger of what THIS question put into the global counters, so
             // removeErrorLog can hand it back instead of leaving the user's

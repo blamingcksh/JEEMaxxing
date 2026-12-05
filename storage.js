@@ -143,78 +143,6 @@ export function _invalidateMatrixCtx() {
     try { document.dispatchEvent(new CustomEvent('error-matrix:bank-mutated')); } catch (_) {}
 }
 
-// ── Multi-tab question-bank guard (audit residual of item [11]) ─────────────
-/**
- * The canonical cross-device question-bank merge. Both cloud-pull entry points
- * (`executeUnifiedSync` and `loadStateFromCloud`) MUST route through this.
- * An earlier fix patched only `loadStateFromCloud`, leaving the other running
- * the original status-only merge — so the manual Sync button (and the poll)
- * silently reverted every SR field the background pull had just carried
- * across. One merge, one rule.
- *
- * @param {Array} cloudBank  parsed questionBank from the cloud snapshot
- * @param {Array} tombstones parsed tombstones from the cloud snapshot
- * @returns {Promise<number>} number of questions adopted or updated
- */
-async function _mergeCloudQuestionBank(cloudBank, tombstones) {
-    if (!Array.isArray(cloudBank)) return 0;
-    // id → question Map (was .find() per cloud question — O(n·m))
-    const localById = new Map(AppState.questionBank.map(q => [q.id, q]));
-    // Union remote deletions BEFORE filtering, so a question deleted on
-    // another device is dropped here too.
-    await _mergeRemoteTombstones(tombstones);
-    let touched = 0;
-    cloudBank.forEach(cloudQ => {
-        if (!cloudQ || cloudQ.id === undefined || cloudQ.id === null) return;
-        if (_isTombstoned(cloudQ.id)) return; // user deleted this — never resurrect
-        const localQ = localById.get(cloudQ.id);
-        if (!localQ) {
-            // A device that pushed this question stamped its own SR state; a
-            // brand-new local row means this device booted before the pull, so
-            // heal the imported copy in place rather than shipping raw cloud
-            // fields straight into the bank.
-            _healAdoptedQ(cloudQ);
-            AppState.questionBank.push(cloudQ);
-            localById.set(cloudQ.id, cloudQ);
-            touched++;
-            return;
-        }
-        // SR state is not a counter: it is a per-question revision clock
-        // (srUpdatedAt, stamped by every SR write — see matrix.js
-        // submitPracticeLog). The OLD rule merged only `status === 'solved'`
-        // and ignored every schedule field, so a solve on one device never
-        // reached the other: device B kept its stale due date and re-surfaced
-        // an item already solved on device A. Nothing was overwritten there —
-        // SR state simply never crossed the wire.
-        const cloudSR = Number(cloudQ.srUpdatedAt) || 0;
-        const localSR = Number(localQ.srUpdatedAt) || 0;
-        // `status` is an SR field, so it moves only with the schedule it
-        // belongs to. The old unconditional `status === 'solved'` flip ran
-        // BEFORE this clock check, so a stale snapshot could stamp a card
-        // 'solved' while the NEWER row's schedule/EF/historyLogs said it had
-        // just failed — the card read "solved", the vault stopped surfacing
-        // it, and the daily solved count diverged from the bank. One clock
-        // decides the whole row: solved, interval and logs cannot disagree.
-        // Strict `>`: on equal clocks neither side is newer, so keep local.
-        // `>=` let a same-ms remote snapshot arbitrarily win and drop a local
-        // solve; the tab path already uses `>`.
-        if (cloudSR > localSR) {
-            for (const k of SR_MERGE_FIELDS) {
-                if (Object.prototype.hasOwnProperty.call(cloudQ, k)) localQ[k] = cloudQ[k];
-            }
-            localQ.srUpdatedAt = cloudSR;
-            // Adopted rows can arrive from a client that never ran
-            // migrateQuestionBankSR, so heal what the pull took: a NaN ease
-            // factor or an unparsable due date must not enter the bank.
-            // _healAdoptedQ only repairs missing/corrupt fields, so this is a
-            // no-op on a row this device wrote itself.
-            _healAdoptedQ(localQ);
-            touched++;
-        }
-    });
-    return touched;
-}
-
 // Spaced-repetition fields that a cross-device / cross-tab merge is allowed to
 // move. These are exactly the fields the SR engine owns (SM-2 baseline from
 // computeSR, kernel state from memory.js, cortex schedule from cortex.js) plus
@@ -537,27 +465,6 @@ export async function idbGetMany(keys) {
     });
 }
 
-// ── Full Backup / Restore [AUDIT P1-1] · format v3 ─────────────────────────
-// Until now the only exports were a lossy analytics .txt and a Gem-feed .json
-// projection — no ids, no images, no counters/ELO/mocks/history/vault, and no
-// import at all. A lost iPad meant total loss. This dumps EVERYTHING this app
-// persists into one portable .json and puts it back:
-//   · the whole main IndexedDB key-value store (bank, chapters, image vault,
-//     gallery blobs, ELO, mocks, ledgers, directive, tokens) — idb[]
-//   · the checkpoint subsystem's OWN database (checkpoint-db/kv), which used
-//     to survive only via its localStorage dual-writes — cpdb[]
-//   · a full localStorage snapshot (themes, prefs, soundscape, ledger…) — ls{}
-//   · a manifest: per-section byte sizes + SHA-256 hashes, so restore can
-//     PROVE nothing was left behind — manifest{}
-// Deliberately NOT included (no user data there): ServiceWorker caches,
-// sessionStorage, in-memory-only state (live streak, drafts), Drive-side
-// blobs (their driveImageId refs + offline vault copies ARE included).
-const BACKUP_MARKER = '__jmaxBackup';
-const BACKUP_VERSION = 3;
-// Rows above this size skip re-hashing on verify (byte-length compare
-// instead) so an 80MB image vault doesn't stall the restore report.
-const BACKUP_HASH_CAP = 8 * 1024 * 1024;
-
 export async function idbGetAllEntries() {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -570,17 +477,6 @@ export async function idbGetAllEntries() {
         tx.oncomplete = () => resolve(keys.map((k, i) => [k, vals[i] ? vals[i].value : null]));
         tx.onerror = () => reject(tx.error);
     });
-}
-
-function _lsSnapshot() {
-    const out = {};
-    try {
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            out[k] = localStorage.getItem(k);
-        }
-    } catch (_) {}
-    return out;
 }
 
 // ── checkpoint-db access (kept HERE, not imported from checkpoint.js — that
@@ -625,24 +521,6 @@ export async function cpdbGetAllEntries() {
             };
             tx.onerror = () => resolve([]);
         } catch (_) { resolve([]); }
-    });
-}
-
-async function cpdbSetMany(entries) {
-    const db = await openCpDb();
-    if (!db) throw new Error('checkpoint store unavailable');
-    return new Promise((resolve, reject) => {
-        try {
-            const tx = db.transaction(CPDB_STORE, 'readwrite');
-            const store = tx.objectStore(CPDB_STORE);
-            for (const [key, value] of entries) store.put(value, key);
-            tx.oncomplete = () => {
-                try { db.close(); } catch (_) {}
-                _cpDbPromise = null;
-                resolve();
-            };
-            tx.onerror = () => reject(tx.error || new Error('checkpoint restore failed'));
-        } catch (e) { reject(e); }
     });
 }
 
@@ -698,54 +576,11 @@ export async function getWipeEpochAsync() {
     return best;
 }
 
-async function _pushWipedCloudState(token, folderId, newEpoch) {
-    if (!token || !folderId) return;
-    try {
-        const query = `name='system_state.json' and '${folderId}' in parents and trashed=false`;
-        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, {
-            headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!searchRes.ok) return;
-        const searchData = await searchRes.json();
-        let fileId = (searchData.files && searchData.files.length > 0) ? searchData.files[0].id : null;
-        const emptyPayload = {
-            date: todayLocalKey(),
-            questionBank: [],
-            chapters: { physics: [], chemistry: [], maths: [] },
-            solved: { physics: 0, chemistry: 0, maths: 0 },
-            studySecs: { physics: 0, chemistry: 0, maths: 0 },
-            elo: { physics: 1200, chemistry: 1200, maths: 1200, global: 1200 },
-            eloUpdatedAt: 0,
-            examDate: null,
-            dailyHistory: [],
-            tombstones: [],
-            wipeEpoch: newEpoch,
-        };
-        if (!fileId) {
-            const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: 'system_state.json', parents: [folderId] }),
-            });
-            if (!createRes.ok) return;
-            const created = await createRes.json();
-            fileId = created.id;
-        }
-        if (fileId) {
-            await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
-                method: 'PATCH',
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify(emptyPayload),
-            });
-        }
-    } catch (_) { /* cloud push on wipe is best-effort when offline */ }
-}
-
 /**
  * Total Scorched-Earth Wipe executed when the KLSR Heartbeat flatlines at 0.0h.
  * Clears jeemaxxing_db, checkpoint-db, and localStorage, stamps a monotonically
- * increasing wipeEpoch so pre-wipe cloud snapshots or JSON backups cannot be
- * resurrected, and resets all live in-memory AppState.
+ * increasing wipeEpoch so pre-wipe backups cannot be resurrected, and resets
+ * all live in-memory AppState.
  */
 export async function wipeAllAppData() {
     if (_degradedBootRead) {
@@ -766,8 +601,6 @@ export async function wipeAllAppData() {
 
     const prevEpoch = await getWipeEpochAsync();
     const newEpoch = Math.max(Date.now(), prevEpoch + 1);
-    const driveToken = AppState.driveAccessToken;
-    const driveFolder = AppState.cloudFolderId;
 
     await Promise.all([idbClearAll(), cpdbClearAll()]);
     try {
@@ -810,38 +643,7 @@ export async function wipeAllAppData() {
     } catch (_) {}
     try { await idbSet(WIPE_EPOCH_KEY, newEpoch); } catch (_) {}
 
-    if (driveToken && driveFolder) {
-        await _pushWipedCloudState(driveToken, driveFolder, newEpoch);
-    }
     return newEpoch;
-}
-
-// ── Backup integrity primitives ──────────────────────────────────────────
-const _te = (typeof TextEncoder !== 'undefined') ? new TextEncoder() : null;
-function _bytesOf(str) {
-    try {
-        if (_te) return _te.encode(str).length;
-        return (str || '').length;
-    } catch (_) { return 0; }
-}
-
-// SHA-256 over the canonical JSON of a section. Falls back to FNV-1a (tagged
-// so a fallback hash can never compare equal to a real one) on non-secure
-// contexts where crypto.subtle is unavailable (e.g. file://).
-async function _hashSection(value) {
-    const str = (typeof value === 'string') ? value : JSON.stringify(value);
-    try {
-        if (typeof crypto !== 'undefined' && crypto.subtle) {
-            const digest = await crypto.subtle.digest('SHA-256', _te.encode(str));
-            return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-        }
-    } catch (_) { /* fall through to FNV-1a */ }
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return 'fnv1a-' + h.toString(16).padStart(8, '0');
 }
 
 export async function buildFullBackup() {
@@ -850,185 +652,6 @@ export async function buildFullBackup() {
 
 export async function applyFullBackup() {
     throw new Error('Backups are permanently disabled — data exists solely inside the live Heartbeat.');
-}
-
-// Legacy backup helpers retired (backups permanently disabled for Heartbeat stakes)
-async function _legacyBuildFullBackupDisabled() {
-    flushSaves().catch(() => {});          // fold any pending coalesced save in
-    await new Promise(r => setTimeout(r, 650)); // > 600ms coalesce window
-    const [idbEntries, cpEntries] = await Promise.all([idbGetAllEntries(), cpdbGetAllEntries()]);
-    const ls = _lsSnapshot();
-    // Manifest: one fingerprint per section. Giant rows record bytes only.
-    const sections = [];
-    let totalBytes = 0;
-    const fingerprint = async (store, key, value) => {
-        const str = (typeof value === 'string') ? value : JSON.stringify(value);
-        const b = _bytesOf(str);
-        totalBytes += b;
-        sections.push({ s: store, k: key, b, h: b > BACKUP_HASH_CAP ? null : await _hashSection(value) });
-    };
-    for (const [k, v] of idbEntries) await fingerprint('idb', k, v);
-    for (const [k, v] of cpEntries) await fingerprint('cpdb', k, v);
-    for (const k of Object.keys(ls)) await fingerprint('ls', k, ls[k]);
-    const wipeEpoch = await getWipeEpochAsync();
-    return {
-        [BACKUP_MARKER]: true,
-        version: BACKUP_VERSION,
-        app: 'JEEMaxxing',
-        exportedAt: new Date().toISOString(),
-        wipeEpoch,
-        counts: { idbKeys: idbEntries.length, cpdbKeys: cpEntries.length, lsKeys: Object.keys(ls).length },
-        manifest: { sections, totalBytes },
-        cpdb: cpEntries,
-        idb: idbEntries,
-        ls,
-    };
-}
-
-/**
- * Validate + apply a backup payload. Writes straight through to IndexedDB /
- * localStorage (NOT through _doSaveAll), then the caller reloads so every
- * module re-hydrates from the restored rows. Accepts v2 payloads (no
- * manifest/cpdb) and v3. Never prunes: keys created after the backup stay.
- * Returns a verification report (see _verifyBackupAgainst).
- */
-async function _legacyApplyFullBackupDisabled(payload) {
-    if (!payload || payload[BACKUP_MARKER] !== true) throw new Error('Not a JEEMaxxing backup file');
-    if (!Array.isArray(payload.idb)) throw new Error('Backup is missing its data section');
-    const minEpoch = await getWipeEpochAsync();
-    if (minEpoch > 0) {
-        const backupEpoch = Number(payload.wipeEpoch) || 0;
-        if (backupEpoch < minEpoch) {
-            throw new Error('Backup predates a Heartbeat Flatline wipe and cannot be restored.');
-        }
-    }
-    // Structural sanity before touching anything.
-    for (const entry of payload.idb) {
-        if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string') {
-            throw new Error('Backup data section is malformed');
-        }
-    }
-    if (payload.cpdb !== undefined) {
-        if (!Array.isArray(payload.cpdb)) throw new Error('Backup checkpoint section is malformed');
-        for (const entry of payload.cpdb) {
-            if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string') {
-                throw new Error('Backup checkpoint section is malformed');
-            }
-        }
-    }
-    if (payload.ls && typeof payload.ls !== 'object') throw new Error('Backup prefs section is malformed');
-    // Freeze Heartbeat pagehide/timer auto-saves while applying a backup so the
-    // outgoing page cannot overwrite the restored Heartbeat state on reload.
-    try { if (typeof window !== 'undefined') window.__jmaxBackupRestoring = true; } catch (_) {}
-    try {
-        await idbSetMany(payload.idb);
-    } catch (err) {
-        try { if (typeof window !== 'undefined') window.__jmaxBackupRestoring = false; } catch (_) {}
-        throw err;
-    }
-    let cpRestored = 0, cpError = null;
-    if (Array.isArray(payload.cpdb) && payload.cpdb.length) {
-        try { await cpdbSetMany(payload.cpdb); cpRestored = payload.cpdb.length; }
-        catch (e) { cpError = (e && e.message) || String(e); }
-    }
-    try {
-        localStorage.clear();
-        for (const k of Object.keys(payload.ls || {})) {
-            try { localStorage.setItem(k, String(payload.ls[k])); } catch (_) {}
-        }
-    } catch (_) {}
-    if (minEpoch > 0) {
-        const keepEpoch = Math.max(minEpoch, Number(payload.wipeEpoch) || 0);
-        try { localStorage.setItem(WIPE_EPOCH_KEY, String(keepEpoch)); } catch (_) {}
-        try { await idbSet(WIPE_EPOCH_KEY, keepEpoch); } catch (_) {}
-    }
-    const report = await _verifyBackupAgainst(payload);
-    report.cpKeys = cpRestored;
-    if (cpError) report.mismatches.push('cpdb: write failed (' + cpError + ')');
-    // Rebase a living Heartbeat clock to now after integrity verification so
-    // migrating a valid backup older than 30h does not self-destruct on reload.
-    // Flatlined backups remain flatlined so dead saves cannot bypass permadeath.
-    try {
-        const hbEntry = payload.idb.find(([k]) => k === 'jeemax_heartbeat_v1');
-        let hbRaw = hbEntry && hbEntry[1] && typeof hbEntry[1] === 'object' ? { ...hbEntry[1] } : null;
-        if (!hbRaw && payload.ls && typeof payload.ls.jeemax_heartbeat_v1 === 'string') {
-            hbRaw = JSON.parse(payload.ls.jeemax_heartbeat_v1);
-        }
-        const hrs = hbRaw ? Number(hbRaw.reservoirHours) : NaN;
-        if (hbRaw && !hbRaw.flatlined && Number.isFinite(hrs) && hrs > 0) {
-            const now = Date.now();
-            hbRaw.lastTickAt = now;
-            hbRaw.highWaterMark = now;
-            try { localStorage.setItem('jeemax_heartbeat_v1', JSON.stringify(hbRaw)); } catch (_) {}
-            try { await idbSet('jeemax_heartbeat_v1', hbRaw); } catch (_) {}
-        }
-    } catch (_) {}
-    return { keys: payload.idb.length, lsKeys: Object.keys(payload.ls || {}).length, ...report };
-}
-
-/**
- * Re-read every store and compare against the backup's manifest (v3) or, for
- * v2 payloads, against the payload's own key sets. Extra live keys are NOT
- * mismatches (restore never prunes). Giant rows compare by byte length.
- */
-async function _verifyBackupAgainst(payload) {
-    const mismatches = [];
-    let checked = 0;
-    const note = (m) => { if (mismatches.length < 12) mismatches.push(m); mismatches.total = (mismatches.total || 0) + 1; };
-    try {
-        const liveIdb = new Map(await idbGetAllEntries());
-        const liveCpdb = new Map(await cpdbGetAllEntries());
-        let liveLs = {};
-        try {
-            for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                liveLs[k] = localStorage.getItem(k);
-            }
-        } catch (_) {}
-        const liveOf = (s) => (s === 'idb' ? liveIdb : s === 'cpdb' ? liveCpdb : null);
-        const checkOne = async (store, key, wantHash, wantBytes) => {
-            checked++;
-            let live;
-            if (store === 'ls') {
-                if (!(key in liveLs)) { note('ls: missing "' + key + '"'); return; }
-                live = liveLs[key];
-            } else {
-                const map = liveOf(store);
-                if (!map.has(key)) { note(store + ': missing "' + key + '"'); return; }
-                live = map.get(key);
-            }
-            if (wantHash) {
-                const got = await _hashSection(live);
-                if (got !== wantHash) note(store + ': content differs for "' + key + '"');
-            } else if (typeof wantBytes === 'number' && wantBytes > 0) {
-                const str = (typeof live === 'string') ? live : JSON.stringify(live);
-                if (_bytesOf(str) !== wantBytes) note(store + ': size differs for "' + key + '"');
-            }
-        };
-        const manifestSections = payload.manifest && Array.isArray(payload.manifest.sections)
-            ? payload.manifest.sections : null;
-        if (manifestSections) {
-            for (const sec of manifestSections) {
-                if (!sec || typeof sec.k !== 'string') continue;
-                await checkOne(sec.s, sec.k, sec.h || null, sec.b);
-            }
-        } else {
-            // v2 payloads: prove presence of every backed-up key.
-            for (const [k] of payload.idb) {
-                checked++;
-                if (!liveIdb.has(k)) note('idb: missing "' + k + '"');
-            }
-            for (const k of Object.keys(payload.ls || {})) {
-                checked++;
-                if (!(k in liveLs)) note('ls: missing "' + k + '"');
-            }
-        }
-    } catch (e) {
-        note('verify crashed: ' + ((e && e.message) || String(e)));
-    }
-    const bad = mismatches.total || 0;
-    delete mismatches.total;
-    return { checked, mismatches: mismatches, mismatchCount: bad, ok: bad === 0 };
 }
 
 export async function idbRemove(key) {
@@ -1112,31 +735,6 @@ function _collectImageCacheFromBank() {
         cache[id] = { imageDataUrl: img, diagramImageUrl: diag, optionImageUrls: opts, solutionImageUrl: sol, ts };
     }
     return cache;
-}
-
-/**
- * Strip heavy image payloads off a bank question before it touches the
- * lightweight bank write — the image vault re-attaches them on load.
- * Tiny (≤100 char) solution/option payloads are preserved: the vault only
- * caches heavy ones and the IDB bank keeps the same two-field shape, so
- * nulling them here lost them cross-device for good.
- */
-function _stripBankImages(q) {
-    const copy = { ...q };
-    copy.imageDataUrl = null;
-    copy.diagramImageUrl = null;
-    if (typeof copy.solutionImageUrl === 'string' && copy.solutionImageUrl.length > 100) {
-        copy.solutionImageUrl = null;
-    }
-    if (copy.optionImageUrls && typeof copy.optionImageUrls === 'object') {
-        const kept = {};
-        for (const k of Object.keys(copy.optionImageUrls)) {
-            const v = copy.optionImageUrls[k];
-            if (typeof v === 'string' && v.length <= 100) kept[k] = v;
-        }
-        copy.optionImageUrls = Object.keys(kept).length ? kept : null;
-    }
-    return copy;
 }
 
 /**
@@ -1973,12 +1571,8 @@ export function migrateQuestionBankSR() {
     if (dirty) saveAllAsync().catch(console.error);
 }
 
-// ==================== CLOUD INFRASTRUCTURE (G-DRIVE) ====================
+// ==================== GEMINI / LEGACY DRIVE MEDIA SHIMS ====================
 export const MODEL_FALLBACK = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"];
-export const CLIENT_ID = '463564668669-2vplpgdd8li1kn47f65f1d0t1q3bb57p.apps.googleusercontent.com';
-export const SCOPES = 'https://www.googleapis.com/auth/drive.file';
-
-let syncIntervalId = null;
 
 export function waitForDriveToken(callback) {
     if (AppState.driveAccessToken) {
@@ -1996,26 +1590,6 @@ export function waitForDriveToken(callback) {
             }
         }, 500);
     }
-}
-
-export function handleDriveAuth() {
-    return;
-}
-
-export async function handleAuthExpiry() {
-    await idbRemove('jeemax_drive_token');
-    AppState.driveAccessToken = null;
-    AppState.cloudFolderId = null;
-
-    document.getElementById('btn-drive-auth').style.display = 'inline-block';
-    document.getElementById('drive-status').style.display = 'none';
-
-    const subText = document.getElementById('sync-sub-text');
-    if (subText) {
-        subText.textContent = "Session Expired. Reconnect Drive.";
-        subText.style.color = "var(--glow-red)";
-    }
-    hideLoading();
 }
 
 // ==================== UTILITY FUNCTIONS ====================
@@ -2987,38 +2561,6 @@ export async function loadDataAsync() {
 
 // ==================== DRIVE MEDIA HANDLERS ====================
 
-export async function uploadMediaToDrive(base64, filename, folderId, token) {
-    const boundary = '-------314159265358979323846';
-    const delimiter = "\r\n--" + boundary + "\r\n";
-    const close_delim = "\r\n--" + boundary + "--";
-
-    const contentType = base64.split(';')[0].split(':')[1];
-    const base64Data = base64.split(',')[1];
-
-    const metadata = { name: filename, mimeType: contentType, parents: [folderId] };
-
-    const multipartRequestBody =
-        delimiter +
-        'Content-Type: application/json\r\n\r\n' +
-        JSON.stringify(metadata) +
-        delimiter +
-        'Content-Type: ' + contentType + '\r\n' +
-        'Content-Transfer-Encoding: base64\r\n\r\n' +
-        base64Data +
-        close_delim;
-
-    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-        method: 'POST',
-        headers: {
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'multipart/related; boundary=' + boundary
-        },
-        body: multipartRequestBody
-    });
-    const data = await res.json();
-    return data.id;
-}
-
 export async function fetchMediaFromDrive(fileId, token) {
     if (AppState.imageFetchCache[fileId]) {
         return AppState.imageFetchCache[fileId];
@@ -3052,30 +2594,6 @@ export async function fetchMediaFromDrive(fileId, token) {
     return fetchPromise;
 }
 
-export async function cacheAllDriveImages() {
-    return;
-}
-async function _legacyCacheAllDriveImagesDisabled() {
-  if (!AppState.driveAccessToken) { alert('Please connect Google Drive first.'); return; }
-  showLoading('Caching all Drive images locally…');
-  let fixed = 0;
-  try {
-    for (const q of AppState.questionBank) {
-      if (q.driveImageId && !q.imageDataUrl) {
-        try { const url = await fetchMediaFromDrive(q.driveImageId, AppState.driveAccessToken); if (url) { q.imageDataUrl = url; fixed++; } } catch (e) {}
-      }
-      if (q.driveDiagramId && !q.diagramImageUrl) {
-        try { const url = await fetchMediaFromDrive(q.driveDiagramId, AppState.driveAccessToken); if (url) { q.diagramImageUrl = url; fixed++; } } catch (e) {}
-      }
-    }
-    await saveAllAsync();
-  } finally {
-    hideLoading();
-  }
-  if (fixed > 0) { alert(`✅ Cached ${fixed} images locally — they're kept on this device for good.`); }
-  else { alert('All images are already cached locally.'); }
-}
-
 // ==================== DRIVE MEDIA DELETION ENGINE ====================
 export async function deleteMediaFromDrive(fileId, token) {
     if (!fileId || !token) return;
@@ -3089,404 +2607,12 @@ export async function deleteMediaFromDrive(fileId, token) {
     } catch (err) { console.error(`Network fault while trying to delete file ${fileId} from Drive:`, err); }
 }
 
-// ==================== DRIVE INIT & HEARTBEAT ====================
-
-export async function initDrive() {
-    return;
-}
-async function _legacyInitDriveDisabled() {
-    // Guard: Google Identity Services is loaded from a CDN. If that script
-    // failed to load (network block, offline boot), google.accounts is
-    // undefined — a TypeError here would abort initApp() before the math
-    // watchdog attached, leaving every $...$ fragment raw forever.
-    //
-    // PERF: the GSI <script> is now async (off the DCL critical path), so it
-    // may legitimately still be downloading when initDrive runs. Wait a
-    // bounded window for it before declaring it absent — full Drive
-    // functionality preserved, zero main-thread blocking either way.
-    const gsiDeadline = Date.now() + 8000;
-    while ((typeof google === 'undefined' || !google.accounts || typeof google.accounts.oauth2 !== 'object')
-        && Date.now() < gsiDeadline) {
-        await new Promise(r => setTimeout(r, 250));
-    }
-    if (typeof google === 'undefined' || !google.accounts || typeof google.accounts.oauth2 !== 'object') {
-        console.warn('[initDrive] Google Identity Services unavailable — Drive sync disabled.');
-        return;
-    }
-    AppState.tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: CLIENT_ID,
-        scope: SCOPES,
-        callback: (tokenResponse) => {
-            if (tokenResponse && tokenResponse.access_token) {
-                AppState.driveAccessToken = tokenResponse.access_token;
-                idbSet('jeemax_drive_token', AppState.driveAccessToken);
-                document.getElementById('btn-drive-auth').style.display = 'none';
-                document.getElementById('drive-status').style.display = 'block';
-                initializeCloudFolder();
-                setupSyncHeartbeat();
-            }
-        },
-    });
-
-    let savedToken = await idbGet('jeemax_drive_token');
-    if (savedToken) {
-        AppState.driveAccessToken = savedToken;
-        isDriveTokenValid().then(isValid => {
-            if (isValid) {
-                document.getElementById('btn-drive-auth').style.display = 'none';
-                document.getElementById('drive-status').style.display = 'block';
-                initializeCloudFolder().catch(console.error);
-                setupSyncHeartbeat();
-            } else { AppState.driveAccessToken = null; }
-        }).catch(err => console.error("Background token validation failed", err));
-    } else {
-        document.getElementById('btn-drive-auth').style.display = 'inline-block';
-        document.getElementById('drive-status').style.display = 'none';
-    }
-}
-
-export function setupSyncHeartbeat() {
-    if (syncIntervalId) { clearInterval(syncIntervalId); syncIntervalId = null; }
-}
-
-export async function isDriveTokenValid() {
-    if (!AppState.driveAccessToken) return false;
-    try {
-        const response = await fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
-            headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-        });
-        if (response.ok) return true;
-        await idbRemove('jeemax_drive_token');
-        AppState.driveAccessToken = null;
-        AppState.cloudFolderId = null;
-        document.getElementById('btn-drive-auth').style.display = 'inline-block';
-        document.getElementById('drive-status').style.display = 'none';
-        const syncSubText = document.getElementById('sync-sub-text');
-        if (syncSubText) { syncSubText.textContent = "Drive disconnected – reconnect in Settings"; syncSubText.style.color = "var(--glow-red)"; }
-        return false;
-    } catch (err) { console.error("Token validation error:", err); return false; }
-}
-
-export async function initializeCloudFolder() {
-    const query = "mimeType='application/vnd.google-apps.folder' and name='JEEMaxxing_Cloud' and trashed=false";
-    try {
-        let response = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, {
-            headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-        });
-        let data = await response.json();
-        if (data.files && data.files.length > 0) {
-            AppState.cloudFolderId = data.files[0].id;
-            await loadStateFromCloud();
-        } else {
-            let createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: 'JEEMaxxing_Cloud', mimeType: 'application/vnd.google-apps.folder' })
-            });
-            let createData = await createRes.json();
-            AppState.cloudFolderId = createData.id;
-            syncStateToCloud();
-        }
-    } catch (e) { console.error("Cloud Folder Init Failed:", e); }
-}
-
-// ==================== CLOUD SYNC OPERATIONS ====================
-
-export async function getCloudSnapshotStatus() {
-    try {
-        const query = `name='system_state.json' and '${AppState.cloudFolderId}' in parents and trashed=false`;
-        let searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, {
-            headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-        });
-        let searchData = await searchRes.json();
-        if (searchData.files && searchData.files.length > 0) {
-            let fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${searchData.files[0].id}?alt=media`, {
-                headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-            });
-            let cloudState = await fileRes.json();
-            return {
-                total: (cloudState.solved?.physics || 0) + (cloudState.solved?.chemistry || 0) + (cloudState.solved?.maths || 0),
-                wipeEpoch: Number(cloudState.wipeEpoch) || 0,
-            };
-        }
-        return { total: 0, wipeEpoch: 0 };
-    } catch (e) {}
-    return null;
-}
-
-export async function getCloudSolvedTotal() {
-    const st = await getCloudSnapshotStatus();
-    return st ? st.total : null;
-}
-
 export async function syncIdentityMediaToDrive() {
-    if (!AppState.driveAccessToken || !AppState.cloudFolderId) return false;
-    let changed = false;
-    try {
-        if (!AppState.profileMediaMeta || typeof AppState.profileMediaMeta !== 'object') {
-            AppState.profileMediaMeta = { pfpDriveId: null, pfpUpdatedAt: 0 };
-        }
-        if (AppState.profilePicData && typeof AppState.profilePicData === 'string' && AppState.profilePicData.startsWith('data:image/') && !AppState.profileMediaMeta.pfpDriveId) {
-            try {
-                const ext = AppState.profilePicData.includes('image/webp') ? 'webp' : 'jpg';
-                const fid = await uploadMediaToDrive(AppState.profilePicData, `PFP_current.${ext}`, AppState.cloudFolderId, AppState.driveAccessToken);
-                if (fid) {
-                    AppState.profileMediaMeta.pfpDriveId = fid;
-                    if (!AppState.profileMediaMeta.pfpUpdatedAt) AppState.profileMediaMeta.pfpUpdatedAt = Date.now();
-                    changed = true;
-                }
-            } catch (e) { console.warn('[cloud] PFP upload fault:', e); }
-        }
-        if (Array.isArray(AppState.personalPlates)) {
-            for (const plate of AppState.personalPlates) {
-                if (plate && plate.dataUrl && typeof plate.dataUrl === 'string' && plate.dataUrl.startsWith('data:image/') && !plate.driveImageId) {
-                    try {
-                        const ext = plate.dataUrl.includes('image/webp') ? 'webp' : 'jpg';
-                        const fid = await uploadMediaToDrive(plate.dataUrl, `Plate_${plate.id}.${ext}`, AppState.cloudFolderId, AppState.driveAccessToken);
-                        if (fid) {
-                            plate.driveImageId = fid;
-                            changed = true;
-                        }
-                    } catch (e) { console.warn('[cloud] Plate upload fault:', e); }
-                }
-            }
-        }
-        if (changed) {
-            await idbSetMany([
-                ['jeemax_profile_meta', AppState.profileMediaMeta],
-                ['jeemax_personal_plates_v1', Array.isArray(AppState.personalPlates) ? AppState.personalPlates.slice(0, 5) : []],
-            ]);
-        }
-    } catch (e) {
-        console.warn('[cloud] syncIdentityMediaToDrive fault:', e);
-    }
-    return changed;
+    return false;
 }
-
-export async function executeUnifiedSync() {
-    return;
-}
-async function _legacyExecuteUnifiedSyncDisabled() {
-    const valid = await isDriveTokenValid();
-    if (!valid || !AppState.driveAccessToken || !AppState.cloudFolderId) {
-        alert("Google Drive connection lost. Please reconnect in Settings."); return;
-    }
-    const btn = document.getElementById('manual-sync-btn');
-    const subText = document.getElementById('sync-sub-text');
-    if (btn) btn.classList.add('spinning');
-    if (subText) subText.textContent = "Downloading cloud dataset...";
-
-    try {
-        const query = `name='system_state.json' and '${AppState.cloudFolderId}' in parents and trashed=false`;
-        let searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, {
-            headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-        });
-        let fileId = null;
-        const localWipeEpoch = await getWipeEpochAsync();
-        let blockedPreWipeCloud = false;
-        if (searchRes.ok) {
-            let searchData = await searchRes.json();
-            if (searchData.files && searchData.files.length > 0) {
-                fileId = searchData.files[0].id;
-                let fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
-                    headers: { Authorization: `Bearer ${AppState.driveAccessToken}` }
-                });
-                if (fileRes.ok) {
-                    let cloudState = await fileRes.json();
-                    const cloudWipeEpoch = Number(cloudState && cloudState.wipeEpoch) || 0;
-                    if (localWipeEpoch > 0 && cloudWipeEpoch < localWipeEpoch) {
-                        blockedPreWipeCloud = true;
-                        console.warn('[cloud] Refusing pre-wipe cloud snapshot; overwriting cloud with post-wipe state.');
-                    } else {
-                        if (subText) subText.textContent = "Merging runtime variables...";
-                        if (cloudState.questionBank) {
-                            const adopted = await _mergeCloudQuestionBank(cloudState.questionBank, cloudState.tombstones);
-                            if (adopted > 0) _invalidateMatrixCtx();
-                        }
-                        if (cloudState.chapters) {
-                            for (let subj in cloudState.chapters) {
-                                if (!AppState.chapters[subj]) AppState.chapters[subj] = [];
-                                cloudState.chapters[subj].forEach(ch => { if (!AppState.chapters[subj].includes(ch)) AppState.chapters[subj].push(ch); });
-                            }
-                        }
-                        const todayStr = todayLocalKey();
-                        if (cloudState.date === todayStr) {
-                            if (cloudState.solved) {
-                                solved.physics   = Math.max(solved.physics,   cloudState.solved.physics || 0);
-                                solved.chemistry = Math.max(solved.chemistry, cloudState.solved.chemistry || 0);
-                                solved.maths    = Math.max(solved.maths,    cloudState.solved.maths || 0);
-                            }
-                            if (cloudState.studySecs) {
-                                studySecs.physics   = Math.max(studySecs.physics,   cloudState.studySecs.physics || 0);
-                                studySecs.chemistry = Math.max(studySecs.chemistry, cloudState.studySecs.chemistry || 0);
-                                studySecs.maths    = Math.max(studySecs.maths,    cloudState.studySecs.maths || 0);
-                            }
-                        }
-                        _mergeEloFromCloud(cloudState.elo, cloudState.eloUpdatedAt);
-                        if (!AppState.examDate && typeof cloudState.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cloudState.examDate) && !isNaN(new Date(cloudState.examDate).getTime())) {
-                            AppState.examDate = cloudState.examDate;
-                            try { saveAllAsync().catch(() => {}); } catch (_) {}
-                        }
-                        let identityMediaPulled = false;
-                        if (cloudState.profileMeta && typeof cloudState.profileMeta === 'object') {
-                            const remotePfpAt = Number(cloudState.profileMeta.pfpUpdatedAt) || 0;
-                            const localPfpAt = Number(AppState.profileMediaMeta && AppState.profileMediaMeta.pfpUpdatedAt) || 0;
-                            if (remotePfpAt > localPfpAt) {
-                                const remoteDriveId = cloudState.profileMeta.pfpDriveId || null;
-                                if (remoteDriveId) {
-                                    try {
-                                        const fetchedPfp = await fetchMediaFromDrive(remoteDriveId, AppState.driveAccessToken);
-                                        if (fetchedPfp) {
-                                            AppState.profilePicData = fetchedPfp;
-                                            AppState.profileMediaMeta = { pfpDriveId: remoteDriveId, pfpUpdatedAt: remotePfpAt };
-                                            identityMediaPulled = true;
-                                        }
-                                    } catch (_) {}
-                                } else {
-                                    AppState.profilePicData = null;
-                                    AppState.profileMediaMeta = { pfpDriveId: null, pfpUpdatedAt: remotePfpAt };
-                                    identityMediaPulled = true;
-                                }
-                            }
-                        }
-                        if (Array.isArray(cloudState.personalPlates)) {
-                            const remotePlatesAt = Number(cloudState.personalPlatesUpdatedAt) || 0;
-                            const localPlatesAt = Number(AppState.personalPlatesUpdatedAt) || 0;
-                            const localList = Array.isArray(AppState.personalPlates) ? AppState.personalPlates : [];
-                            if (remotePlatesAt > localPlatesAt || (localList.length === 0 && cloudState.personalPlates.length > 0)) {
-                                const byId = new Map(localList.map(p => [p.id, p]));
-                                const nextPlates = [];
-                                for (const rp of cloudState.personalPlates.slice(0, 5)) {
-                                    if (!rp || !rp.id) continue;
-                                    const existing = byId.get(rp.id);
-                                    let dataUrl = (existing && existing.dataUrl) || null;
-                                    let thumbUrl = (existing && existing.thumbUrl) || null;
-                                    if (!dataUrl && rp.driveImageId) {
-                                        try { dataUrl = await fetchMediaFromDrive(rp.driveImageId, AppState.driveAccessToken); } catch (_) {}
-                                    }
-                                    if (dataUrl || rp.driveImageId) {
-                                        nextPlates.push({
-                                            id: String(rp.id),
-                                            caption: typeof rp.caption === 'string' ? rp.caption.slice(0, 120) : '',
-                                            dataUrl: dataUrl || null,
-                                            thumbUrl: thumbUrl || dataUrl || null,
-                                            pixelRgb: Array.isArray(rp.pixelRgb) && rp.pixelRgb.length === 420 ? rp.pixelRgb : (existing ? existing.pixelRgb : null),
-                                            driveImageId: rp.driveImageId || null,
-                                            createdAt: Number(rp.createdAt) || Date.now(),
-                                            updatedAt: Number(rp.updatedAt) || Date.now(),
-                                        });
-                                    }
-                                }
-                                AppState.personalPlates = nextPlates;
-                                AppState.personalPlatesUpdatedAt = remotePlatesAt || Date.now();
-                                identityMediaPulled = true;
-                            }
-                        }
-                        if (identityMediaPulled) {
-                            try {
-                                const pfpEl = document.getElementById('display-pfp');
-                                if (pfpEl && AppState.profilePicData) pfpEl.src = AppState.profilePicData;
-                            } catch (_) {}
-                            try {
-                                if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-                                    document.dispatchEvent(new CustomEvent('jeemax:mediaupdate', { detail: { kind: 'all' } }));
-                                }
-                            } catch (_) {}
-                        }
-                    }
-                }
-            }
-        }
-        if (subText) subText.textContent = "Updating interface fields...";
-        // Same two-field shape as _doSaveAll — the pull's four-field strip
-        // nulled solutionImageUrl/optionImageUrls, which the image vault
-        // never cached (payloads ≤100 chars), so they were lost for good.
-        await idbSet('jeemax_question_bank', AppState.questionBank.map(q => ({ ...q, imageDataUrl: null, diagramImageUrl: null })));
-        await persistImageCacheIfChanged();
-        await idbSet('jeemax_chapters', AppState.chapters);
-        await idbSet('jeemax_solved', solved);
-        await idbSet('jeemax_study_secs', studySecs);
-        await idbSet('jeemax_profile_pic', AppState.profilePicData || null);
-        await idbSet('jeemax_profile_meta', AppState.profileMediaMeta || { pfpDriveId: null, pfpUpdatedAt: 0 });
-        await idbSet('jeemax_personal_plates_v1', Array.isArray(AppState.personalPlates) ? AppState.personalPlates.slice(0, 5) : []);
-        await idbSet('jeemax_plates_updated_at', Number(AppState.personalPlatesUpdatedAt) || 0);
-        await updateDailyHistory();
-        _ui('updateUI'); _ui('updateStudyTimeHeader'); _ui('renderErrorMatrixFromBank');
-
-        if (subText) subText.textContent = "Uploading consolidated data...";
-        const localTotal = (solved.physics || 0) + (solved.chemistry || 0) + (solved.maths || 0);
-        if (!blockedPreWipeCloud && localTotal === 0 && AppState.questionBank.length === 0) {
-            const cloudTotal = await getCloudSolvedTotal();
-            // cloudTotal > 0: cloud holds data — never overwrite it with an
-            // empty local state. cloudTotal === null: cloud could not be
-            // verified — refuse as well rather than risk a blind clobber.
-            if (cloudTotal !== 0) {
-                if (subText) { subText.textContent = "Sync skipped – preserving cloud data"; subText.style.color = "#fbbf24"; setTimeout(() => { subText.textContent = "System Idle"; subText.style.color = "#fff"; }, 3000); }
-                return;
-            }
-        }
-        // Upload any un-synced PFP / Personal Plates before pushing state JSON
-        try { await syncIdentityMediaToDrive(); } catch (_) {}
-        // Strip inline images from the cloud payload (mirrors syncStateToCloud)
-        // — driveImageId re-fetches them on demand; keeps Drive JSON lean.
-        const strippedPlates = (Array.isArray(AppState.personalPlates) ? AppState.personalPlates : []).slice(0, 5).map(p => ({
-            id: p.id,
-            caption: p.caption || '',
-            pixelRgb: Array.isArray(p.pixelRgb) ? p.pixelRgb : null,
-            driveImageId: p.driveImageId || null,
-            createdAt: Number(p.createdAt) || 0,
-            updatedAt: Number(p.updatedAt) || 0,
-        }));
-        const payload = {
-            date: todayLocalKey(),
-            questionBank: AppState.questionBank.map(_stripBankImages),
-            chapters: AppState.chapters,
-            solved,
-            studySecs,
-            elo: { ...AppState.elo },
-            eloUpdatedAt: AppState.eloUpdatedAt || 0,
-            examDate: AppState.examDate || null,
-            profileMeta: {
-                pfpDriveId: (AppState.profileMediaMeta && AppState.profileMediaMeta.pfpDriveId) || null,
-                pfpUpdatedAt: Number(AppState.profileMediaMeta && AppState.profileMediaMeta.pfpUpdatedAt) || 0,
-            },
-            personalPlatesUpdatedAt: Number(AppState.personalPlatesUpdatedAt) || 0,
-            personalPlates: strippedPlates,
-            dailyHistory: await getDailyHistory(),
-            tombstones: [...(await _getTombstones())],
-            wipeEpoch: localWipeEpoch,
-        };
-        if (!fileId) {
-            let createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
-                method: 'POST', headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: 'system_state.json', parents: [AppState.cloudFolderId] })
-            });
-            let createData = await createRes.json(); fileId = createData.id;
-        }
-        await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
-            method: 'PATCH', headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        if (subText) { subText.textContent = "Synced & Secured ✔"; subText.style.color = "var(--glow-green)"; setTimeout(() => { subText.textContent = "System Idle"; subText.style.color = "#fff"; }, 3000); }
-    } catch (e) {
-        console.error("Unified Manual Synchronization pipeline error:", e);
-        if (subText) { subText.textContent = "Execution Error ✖"; subText.style.color = "var(--glow-red)"; }
-    } finally { if (btn) btn.classList.remove('spinning'); }
-}
-
-// Coalesce auto cloud pushes: the full bank (minus images) is uploaded on
-// every save when Drive is linked — that is megabytes of JSON + image uploads
-// per solve on iPad. Throttle to one push per 30s (manual sync bypasses).
-const CLOUD_PUSH_THROTTLE_MS = 30000;
-let _lastCloudPushAt = 0;
-let _cachedCloudFileId = null;   // system_state.json fileId, resolved once per session
-let _cloudSyncInFlight = false;
-let _cloudSyncQueued = false;
 
 // ── Cloud tombstones ──
-// Question ids the user explicitly deleted are recorded here (persisted in
-// IDB) so a later heartbeat/manual merge from a stale cloud snapshot can
-// never resurrect them. Lazy-loaded on first use.
+// Question ids the user explicitly deleted are recorded here (persisted in IDB).
 const CLOUD_TOMBSTONE_KEY = 'jeemax_cloud_tombstones';
 let _tombstones = null;
 
@@ -3498,7 +2624,7 @@ async function _getTombstones() {
     return _tombstones;
 }
 
-/** Record a question id the user deleted so cloud merges never revive it. */
+/** Record a question id the user deleted. */
 export async function recordCloudTombstone(id) {
     if (id === undefined || id === null || id === '') return;
     try {
@@ -3506,267 +2632,6 @@ export async function recordCloudTombstone(id) {
         t.add(String(id));
         await idbSet(CLOUD_TOMBSTONE_KEY, [...t]);
     } catch (e) { /* tombstones are best-effort */ }
-}
-
-function _isTombstoned(id) {
-    return !!_tombstones && _tombstones.has(String(id));
-}
-
-/**
- * Union remote tombstones into the local set and persist once [AUDIT P2].
- * Without this, a deletion on device A never reached device B: B kept the
- * deleted question, and its next push resurrected it in the cloud forever.
- */
-async function _mergeRemoteTombstones(remoteList) {
-    if (!Array.isArray(remoteList) || remoteList.length === 0) return;
-    const t = await _getTombstones();
-    let added = false;
-    for (const id of remoteList) {
-        const s = String(id);
-        if (s && !t.has(s)) { t.add(s); added = true; }
-    }
-    if (!added) return;
-    try { await idbSet(CLOUD_TOMBSTONE_KEY, [...t]); } catch (e) { /* best-effort */ }
-}
-
-// ── Elo last-write-wins ──
-// Both payloads carry `eloUpdatedAt` (epoch ms, stamped on every local Elo
-// write). The side with the NEWER stamp wins wholesale; if both sides are
-// legacy (stamp 0), fall back to the old high-water-mark merge so no one
-// loses progress during migration.
-function _mergeEloFromCloud(cloudElo, cloudUpdatedAt) {
-    if (!cloudElo || typeof cloudElo !== 'object') return;
-    const cloudAt = Number(cloudUpdatedAt) || 0;
-    const localAt = Number(AppState.eloUpdatedAt) || 0;
-    if (cloudAt > localAt) {
-        AppState.elo.physics   = (typeof cloudElo.physics   === 'number' && isFinite(cloudElo.physics))   ? cloudElo.physics   : AppState.elo.physics;
-        AppState.elo.chemistry = (typeof cloudElo.chemistry === 'number' && isFinite(cloudElo.chemistry)) ? cloudElo.chemistry : AppState.elo.chemistry;
-        AppState.elo.maths     = (typeof cloudElo.maths     === 'number' && isFinite(cloudElo.maths))     ? cloudElo.maths     : AppState.elo.maths;
-        AppState.elo.global    = (typeof cloudElo.global    === 'number' && isFinite(cloudElo.global))    ? cloudElo.global    : AppState.elo.global;
-        AppState.eloUpdatedAt = cloudAt;
-        return;
-    }
-    if (cloudAt === 0 && localAt === 0) {
-        if (typeof cloudElo.physics   === 'number' && isFinite(cloudElo.physics))   AppState.elo.physics   = Math.max(AppState.elo.physics,   cloudElo.physics);
-        if (typeof cloudElo.chemistry === 'number' && isFinite(cloudElo.chemistry)) AppState.elo.chemistry = Math.max(AppState.elo.chemistry, cloudElo.chemistry);
-        if (typeof cloudElo.maths     === 'number' && isFinite(cloudElo.maths))     AppState.elo.maths     = Math.max(AppState.elo.maths,     cloudElo.maths);
-        if (typeof cloudElo.global    === 'number' && isFinite(cloudElo.global))    AppState.elo.global    = Math.max(AppState.elo.global,    cloudElo.global);
-    }
-    // cloudAt < localAt (or equal stamps): local state is newer — keep local.
-}
-
-export async function syncStateToCloud() {
-    return;
-}
-async function _legacySyncStateToCloudDisabled(force = false) {
-    if (!AppState.driveAccessToken || !AppState.cloudFolderId) return;
-    if (_cloudSyncInFlight) { _cloudSyncQueued = true; return; } // coalesce overlapping pushes
-    if (!force) {
-        const now = Date.now();
-        if (now - _lastCloudPushAt < CLOUD_PUSH_THROTTLE_MS) return; // coalesced
-        if (document.hidden) return;                                  // skip when backgrounded
-        _lastCloudPushAt = now;
-    }
-    _cloudSyncInFlight = true;
-    try {
-        const subText = document.getElementById('sync-sub-text');
-        if (subText) subText.textContent = "Processing media files...";
-
-        // ── Wipe-propagation guards (mirror executeUnifiedSync's protection) ──
-        // 1) A failed boot read leaves the in-memory state empty; pushing it
-        //    would destroy the off-device copy. The manual sync path already
-        //    refuses this — the automatic path must refuse it too.
-        if (_degradedBootRead) {
-            console.warn('[cloud] Auto-push skipped: boot read degraded this session — refusing to overwrite cloud state with an unverified local state.');
-            return;
-        }
-        // 2) Genuinely-empty local state (fresh-looking): verify the cloud is
-        //    also empty before overwriting. If the cloud holds data — or can't
-        //    be checked — refuse rather than clobber.
-        const localWipeEpoch = await getWipeEpochAsync();
-        {
-            const _localTotal = (solved.physics || 0) + (solved.chemistry || 0) + (solved.maths || 0);
-            if (_localTotal === 0 && AppState.questionBank.length === 0) {
-                let _cloudSt = null;
-                try { _cloudSt = await getCloudSnapshotStatus(); } catch (_) { _cloudSt = null; }
-                const _preWipeOverride = (_cloudSt && localWipeEpoch > 0 && _cloudSt.wipeEpoch < localWipeEpoch);
-                if (!_preWipeOverride && (!_cloudSt || _cloudSt.total !== 0)) {
-                    console.warn('[cloud] Auto-push refused: local bank/counters are empty' +
-                        (_cloudSt && _cloudSt.total > 0 ? ' while the cloud mirror holds data.' : ' and the cloud state could not be verified.') +
-                        ' Possible storage degradation — nothing was overwritten.');
-                    return;
-                }
-            }
-        }
-
-        let cloudQuestionBank = [];
-        let newlyUploaded = false;
-        for (let i = 0; i < AppState.questionBank.length; i++) {
-            let q = AppState.questionBank[i];
-            if (q.imageDataUrl && q.imageDataUrl.length > 100 && !q.driveImageId) {
-                try { q.driveImageId = await uploadMediaToDrive(q.imageDataUrl, `Q_${q.id}.png`, AppState.cloudFolderId, AppState.driveAccessToken); newlyUploaded = true; } catch (err) { console.error(`Failed to upload asset frame for Q_${q.id}:`, err); }
-            }
-            if (q.diagramImageUrl && q.diagramImageUrl.length > 100 && !q.driveDiagramId) {
-                try { q.driveDiagramId = await uploadMediaToDrive(q.diagramImageUrl, `Diag_${q.id}.png`, AppState.cloudFolderId, AppState.driveAccessToken); newlyUploaded = true; } catch (err) { console.error(`Failed to upload diagram frame for Q_${q.id}:`, err); }
-            }
-            let cloudQ = _stripBankImages(q);
-            cloudQuestionBank.push(cloudQ);
-        }
-        if (newlyUploaded) {
-            // Local IDB keeps the small in-bank image fields; only the four-
-            // field strip above is the cloud payload shape. The vault only
-            // caches payloads >100 chars, so nulling solutionImageUrl /
-            // optionImageUrls here destroyed every short one on the next pull.
-            await idbSet('jeemax_question_bank', AppState.questionBank.map(q => ({ ...q, imageDataUrl: null, diagramImageUrl: null })));
-            await persistImageCacheIfChanged();
-        }
-        if (subText) subText.textContent = "Syncing system state...";
-        const payload = { date: todayLocalKey(), questionBank: cloudQuestionBank, chapters: AppState.chapters, solved, studySecs, elo: { ...AppState.elo }, eloUpdatedAt: AppState.eloUpdatedAt || 0, examDate: AppState.examDate || null, dailyHistory: await getDailyHistory(), tombstones: [...(await _getTombstones())], wipeEpoch: localWipeEpoch };
-        // fileId cache [AUDIT P1-11 staging]: every push used to re-run the
-        // Drive file-search round-trip. Cache per session; invalidate on 404
-        // (folder/file deleted mid-session) so the next push recreates it.
-        let fileId = _cachedCloudFileId;
-        if (!fileId) {
-            const query = `name='system_state.json' and '${AppState.cloudFolderId}' in parents and trashed=false`;
-            let searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${AppState.driveAccessToken}` } });
-            if (!searchRes.ok) { if (searchRes.status === 404) throw new Error("Target cloud storage folder directory not found."); throw new Error(`Drive connection interface dropped with code: ${searchRes.status}`); }
-            let searchData = await searchRes.json();
-            fileId = searchData.files && searchData.files.length > 0 ? searchData.files[0].id : null;
-        }
-        if (!fileId) {
-            let createRes = await fetch('https://www.googleapis.com/drive/v3/files', { method: 'POST', headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'system_state.json', parents: [AppState.cloudFolderId] }) });
-            if (!createRes.ok) throw new Error(`Failed to generate system JSON metadata container file shell.`);
-            let createData = await createRes.json(); fileId = createData.id;
-        }
-        if (fileId) {
-            let uploadRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, { method: 'PATCH', headers: { Authorization: `Bearer ${AppState.driveAccessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            if (!uploadRes.ok) {
-                if (uploadRes.status === 404) _cachedCloudFileId = null; // file deleted mid-session — re-search next push
-                throw new Error(`State content array matrix synchronization delivery fault.`);
-            }
-            _cachedCloudFileId = fileId;
-            if (subText) { subText.textContent = "Sync Complete ✔"; subText.style.color = "var(--glow-green)"; setTimeout(() => { subText.textContent = "System Idle"; subText.style.color = "#fff"; }, 3000); }
-        }
-    } catch (e) {
-        console.error("Sync Engine Exception:", e);
-        const subText = document.getElementById('sync-sub-text');
-        if (subText) { subText.textContent = "Sync Failed ✖"; subText.style.color = "var(--glow-red)"; }
-    } finally {
-        _cloudSyncInFlight = false;
-        if (_cloudSyncQueued) {
-            // A save landed while we were pushing — run once more so the
-            // newest state still reaches the cloud. Bypass the throttle so
-            // the queued push actually executes.
-            _cloudSyncQueued = false;
-            _lastCloudPushAt = 0;
-            syncStateToCloud(true);
-        }
-    }
-}
-
-export async function loadStateFromCloud() {
-    return;
-}
-async function _legacyLoadStateFromCloudDisabled(isBackground = false) {
-    if (!AppState.driveAccessToken || !AppState.cloudFolderId) return;
-    if (!isBackground) showLoading("Syncing with cloud architecture...");
-    const query = `name='system_state.json' and '${AppState.cloudFolderId}' in parents and trashed=false`;
-    try {
-        let searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${AppState.driveAccessToken}` } });
-        let searchData = await searchRes.json();
-        if (searchData.files && searchData.files.length > 0) {
-            const fileId = searchData.files[0].id;
-            let fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, { headers: { Authorization: `Bearer ${AppState.driveAccessToken}` } });
-            let cloudState = await fileRes.json();
-            const localWipeEpoch = await getWipeEpochAsync();
-            const cloudWipeEpoch = Number(cloudState && cloudState.wipeEpoch) || 0;
-            if (localWipeEpoch > 0 && cloudWipeEpoch < localWipeEpoch) {
-                console.warn('[cloud] Ignoring pre-wipe cloud snapshot; pushing post-wipe state.');
-                await _pushWipedCloudState(AppState.driveAccessToken, AppState.cloudFolderId, localWipeEpoch);
-                return;
-            }
-            if (cloudState.questionBank) {
-                // One merge, one rule — shared with executeUnifiedSync so the
-                // two pull paths can never drift apart again.
-                const adopted = await _mergeCloudQuestionBank(cloudState.questionBank, cloudState.tombstones);
-                if (adopted > 0) {
-                    // The bank changed underneath the cortex: its memoised ctx
-                    // is keyed on matrix.js's _bankRev, which only matrix.js
-                    // bumps. Force a full re-render on the Error Matrix the
-                    // next time it opens, or the vault sorts on the pre-pull
-                    // profiles/lapse events.
-                    _invalidateMatrixCtx();
-                }
-            }
-            if (cloudState.chapters) {
-                for (let subj in cloudState.chapters) { if (!AppState.chapters[subj]) AppState.chapters[subj] = []; cloudState.chapters[subj].forEach(ch => { if (!AppState.chapters[subj].includes(ch)) AppState.chapters[subj].push(ch); }); }
-            }
-            if (cloudState.dailyHistory) {
-                let ledger = {}; try { ledger = await getSolvedByDate(); } catch (e) { ledger = {}; }
-                cloudState.dailyHistory.forEach(entry => {
-                    if (!entry || !entry.date) return;
-                    const e = ledger[entry.date] || (ledger[entry.date] = { date: entry.date, physics: 0, chemistry: 0, maths: 0 });
-                    const c = Number(entry.count) || 0;
-                    const curTotal = (Number(e.physics) || 0) + (Number(e.chemistry) || 0) + (Number(e.maths) || 0);
-                    if (entry.physics != null || entry.chemistry != null || entry.maths != null) {
-                        e.physics = Math.max(Number(e.physics) || 0, Number(entry.physics) || 0);
-                        e.chemistry = Math.max(Number(e.chemistry) || 0, Number(entry.chemistry) || 0);
-                        e.maths = Math.max(Number(e.maths) || 0, Number(entry.maths) || 0);
-                    } else if (c > curTotal) {
-                        // Cloud carries only a total; attribute the extra to physics to preserve the figure.
-                        e.physics = (Number(e.physics) || 0) + (c - curTotal);
-                    }
-                    e.count = (Number(e.physics) || 0) + (Number(e.chemistry) || 0) + (Number(e.maths) || 0);
-                    e.date = e.date || entry.date;
-                });
-                try { await idbSet(DAILY_SOLVED_LEDGER, ledger); } catch (e) {}
-                const mergedArr = Object.keys(ledger).map(d => ({ date: d, ...(ledger[d] || {}) })).sort((a, b) => a.date.localeCompare(b.date));
-                try { await idbSet('jeemax_daily_history', mergedArr); } catch (e) {}
-                _historyLastWritten = mergedArr; // keep the write-elision marker truthful
-            }
-            // ══════════════════════════════════════════════════════════════════════
-            // ✅ FIX: SAFE ROLLOVER — preserve local progress on date mismatch
-            //
-            // Previous code had a destructive `else` branch that zeroed out
-            // `solved` and `studySecs` whenever cloudState.date !== todayStr.
-            // This wiped today's local progress whenever a date-rollover or
-            // a stale cloud sync occurred.
-            //
-            // New strategy:
-            //   • Same-date  → merge via Math.max (no data loss, unchanged).
-            //   • Stale-date → leave local counters INTACT. The cloud data
-            //     belongs to a previous day and must NOT overwrite today's
-            //     tracking. A stale cloud snapshot is simply ignored for
-            //     daily counters; it was already folded into dailyHistory
-            //     above. Local state is always authoritative for the
-            //     *current* tracking window.
-            // ══════════════════════════════════════════════════════════════════════
-            const todayStr = todayLocalKey();
-            if (cloudState.date === todayStr) {
-                // Cloud is current — high-water-mark merge preserves the
-                // larger of local vs. cloud for each subject.
-                if (cloudState.solved) {
-                    solved.physics   = Math.max(solved.physics,   cloudState.solved.physics   || 0);
-                    solved.chemistry = Math.max(solved.chemistry, cloudState.solved.chemistry || 0);
-                    solved.maths     = Math.max(solved.maths,     cloudState.solved.maths     || 0);
-                }
-                if (cloudState.studySecs) {
-                    studySecs.physics   = Math.max(studySecs.physics,   cloudState.studySecs.physics   || 0);
-                    studySecs.chemistry = Math.max(studySecs.chemistry, cloudState.studySecs.chemistry || 0);
-                    studySecs.maths     = Math.max(studySecs.maths,     cloudState.studySecs.maths     || 0);
-                }
-            }
-            // ── Elo Matrix: last-write-wins via eloUpdatedAt stamp. Ratings
-            // are cumulative skill capital — unlike daily counters, they are
-            // NOT date-scoped. LWW lets real (downward) changes propagate
-            // instead of the old high-water-mark merge. ──
-            _mergeEloFromCloud(cloudState.elo, cloudState.eloUpdatedAt);
-            // else: stale cloud date — LOCAL WINS. Intentionally no-op.
-            // The daily counters belong to the current local day; a
-            // yesterday-cloud snapshot has no authority to zero them out.
-            _ui('updateUI'); _ui('updateStudyTimeHeader'); _ui('renderErrorMatrixFromBank');
-        }
-    } catch (e) { console.error("Failed to download state from cloud:", e); } finally { if (!isBackground) hideLoading(); }
 }
 
 // ==================== PERMANENT DAILY HISTORY TRACKER ====================

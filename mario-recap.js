@@ -1099,22 +1099,8 @@ export const SessionRecap = {
         const merged = ctxOpts ? Object.assign({}, ctxOpts, options) : options;
         const derivedMode = merged.mode || (items.some((i) => i && i.mode === 'hardcore') ? 'hardcore' : 'standard');
         const sceneOptions = Object.assign({ mode: derivedMode }, merged);
-        try {
-            if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.pauseForInterruption === 'function') {
-                window.Metro.pauseForInterruption();
-            }
-        } catch (_) {}
         return new Promise((resolve) => {
             const finishRecap = () => {
-                try {
-                    const pApi = typeof window !== 'undefined' ? window.POMO_API : null;
-                    const sess = pApi && typeof pApi.getLockinSession === 'function' ? pApi.getLockinSession() : null;
-                    if (!sess || sess.phase !== 'BREAK') {
-                        if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') {
-                            window.Metro.resumeAfterInterruption();
-                        }
-                    }
-                } catch (_) {}
                 resolve();
             };
             let scene = null;

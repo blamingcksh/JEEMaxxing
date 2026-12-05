@@ -11,8 +11,7 @@ import {
     baseErrorTargets,             // NEW: error resolution targets
     solved,
     studySecs,
-    monthNamesCal,
-    MODEL_FALLBACK, CLIENT_ID, SCOPES,
+    MODEL_FALLBACK,
     saveAllAsync, flushSaves, loadDataAsync,
     idbGetMany,
     idbSet, idbGet,
@@ -21,18 +20,11 @@ import {
     escapeHtml, escapeAttribute, formatTime, formatStudyDuration,
     cleanAndParseJson,
     repairLatex, sanitizeInlineMathExpr, mathOk,
-    uploadMediaToDrive, fetchMediaFromDrive, deleteMediaFromDrive,
-    initDrive, handleDriveAuth, handleAuthExpiry,
-    isDriveTokenValid, initializeCloudFolder, syncStateToCloud,
-    loadStateFromCloud, setupSyncHeartbeat, getCloudSolvedTotal,
-    waitForDriveToken, updateDailyHistory, getDailyHistory,
-    executeUnifiedSync, cacheAllDriveImages,
+    fetchMediaFromDrive, deleteMediaFromDrive,
+    waitForDriveToken, getDailyHistory,
     registerUiCallbacks, changeCount,
     settleDayCounters,
     recordCloudTombstone,
-    // ── Full backup / restore (Config → Data Vault) ──
-    buildFullBackup,
-    applyFullBackup,
     // ── Shared "user is mid-activity" registry (interruption gating) ──
     SessionFocus,
     // ── SR due-status helper (used by the CK nav readiness count) ──
@@ -65,11 +57,7 @@ import {
     _invalidateMatrixCtx,
 } from './storage.js';
 
-// ── Daily Directive (target-system v2) ──
-import { Directive } from './directive.js';
 import { Heartbeat } from './heartbeat.js';
-import './bridge.js';
-import './tuckin.js';
 import { SessionRecap } from './mario-recap.js';
 import { ChapterGalaxy } from './chapter-galaxy.js';
 // Flow intensity dial — pure math + the pixel-room slider component.
@@ -87,33 +75,6 @@ import {
 } from './flow-slider.js';
 import { mountFlowSlider } from './slider-resident.js';
 import { initIdentityMedia, handlePfpFile as _handleIdentityPfpFile } from './identity-media.js';
-
-/** Stage full LU pricing context for the next solve unit logged through
- *  changeCount(). One-shot; silently ignored if the Directive isn't live. */
-function _directiveMarkSolve(q, isCorrect, timeMins) {
-    try {
-        let bridgeBonus = false;
-        let bridgeMul = 1.25;
-        if (window.Bridge && typeof window.Bridge.onSubmit === 'function') {
-            const br = window.Bridge.onSubmit(q);
-            if (br && br.bonus) {
-                bridgeBonus = true;
-                if (br.bridgeMul) bridgeMul = br.bridgeMul;
-            }
-        }
-        Directive.markPending({
-            type: 'solve',
-            subject: q.subject,
-            chapter: q.chapter,
-            qElo: (typeof _safeQElo === 'function' && _safeQElo(q)) || q.qElo || 0,
-            timeMins: timeMins != null ? timeMins : (AppState._frozenTextQSeconds || AppState.practiceSeconds || 0) / 60,
-            firstTry: q.firstAttemptResult === 'correct',
-            isCorrect,
-            bridge: bridgeBonus,
-            bridgeMul,
-        });
-    } catch (_) { /* Directive must never break the solve path */ }
-}
 
 // Memory Kernel v2 — canonical pure implementation (zero-dep module).
 import {
@@ -210,67 +171,7 @@ window.toggleDailyQueue = toggleDailyQueue;           // Daily Fix Queue button
 window.activateDailyQueue = activateDailyQueue;       // boot-flow force-arm
 // Drive & full-backup bridges removed: data lives solely inside the live Heartbeat.
 
-// ── Full Backup / Restore bridges (Config → Data Vault) [AUDIT P1-1] · v3 ─
-// Export shows a per-section breakdown from the backup manifest so you can
-// SEE every corner is inside before downloading. Restore reports the
-// post-write verification (hash-checked sections) before reloading.
-function _backupStamp() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, '0');
-    return `${todayLocalKey()}-${p(d.getHours())}${p(d.getMinutes())}`;
-}
-function _fmtBytes(b) {
-    if (!(b > 0)) return '0 B';
-    if (b < 1024) return `${b} B`;
-    if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
-    return `${(b / 1048576).toFixed(1)} MB`;
-}
-// Human-readable inventory lines from a built payload. Each line is
-// best-effort — a counting failure must never break the export itself.
-function _describeBackup(payload) {
-    const lines = [];
-    try {
-        const idb = new Map(payload.idb || []);
-        const get = (k) => idb.get(k);
-        const len = (v) => (Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : 0));
-        const bank = get('jeemax_question_bank');
-        if (bank !== undefined) lines.push(`· Question bank — ${len(bank)} questions`);
-        const chapters = get('jeemax_chapters');
-        if (chapters !== undefined) lines.push(`· Chapters — ${len(chapters)}`);
-        const vault = get('jeemax_image_cache');
-        if (vault !== undefined) lines.push(`· Offline images — ${len(vault)} cached`);
-        const gallery = (payload.idb || []).filter(e => typeof e[0] === 'string' && e[0].indexOf('galleryArt:') === 0).length;
-        if (gallery) lines.push(`· Gallery art — ${gallery} cached`);
-        const solved = get('jeemax_solved');
-        if (solved) lines.push(`· Today's solves — P${solved.physics || 0} / C${solved.chemistry || 0} / M${solved.maths || 0}`);
-        const secs = get('jeemax_study_secs');
-        if (typeof secs === 'number') lines.push(`· Deep-work time — ${Math.round(secs / 3600 * 10) / 10}h all-time`);
-        const elo = get('jeemax_elo');
-        if (elo && typeof elo.global === 'number') lines.push(`· ELO — ${Math.round(elo.global)} global`);
-        const mocks = get('jeemax_mocks');
-        if (mocks !== undefined) lines.push(`· Mocks — ${len(mocks)}`);
-        const calib = get('jeemax_calibration_log');
-        if (calib !== undefined) lines.push(`· Calibration log — ${len(calib)} entries`);
-        const hist = get('jeemax_daily_history');
-        if (hist !== undefined) lines.push(`· Daily history — ${len(hist)} days`);
-        const dHist = get('jeemax_directive_history');
-        if (dHist !== undefined) lines.push(`· Directive history — ${len(dHist)}`);
-        const cpRows = (payload.cpdb || []).length;
-        const cpLs = Object.keys(payload.ls || {}).filter(k => k.indexOf('checkpoint') === 0).length;
-        if (cpRows || cpLs) lines.push(`· Checkpoint — ${cpRows} lockdown rows + ${cpLs} prefs`);
-        const lsN = Object.keys(payload.ls || {}).length;
-        lines.push(`· Settings & prefs — ${lsN} entries (theme, timers, sounds, layout…)`);
-        const total = payload.manifest && payload.manifest.totalBytes;
-        if (total > 0) lines.push(`· File size — ${_fmtBytes(total)}`);
-        const sections = payload.manifest && payload.manifest.sections ? payload.manifest.sections.length : 0;
-        if (sections) lines.push(`· Integrity — ${sections} fingerprinted sections`);
-    } catch (_) { /* breakdown is cosmetic */ }
-    return lines;
-}
-// Backup export/restore UI removed permanently — no escape hatch from Heartbeat flatline.
-
 import { CNSLoad } from './cns-load.js';
-import { DeloadEngine } from './deload.js';
 import { Lifeline } from './lifeline.js';
 import { NightGuard } from './nightguard.js';
 
@@ -279,51 +180,8 @@ import { NightGuard } from './nightguard.js';
 // tSeverity resets to zero after a legitimate pomodoro quit.
 window._studySecsForCns = studySecs;
 
-// ── Deload bridge: exposes getDailyHistory for 48h missed-day check ──
-// deload.js reads window._deloadDailyHistoryFn to verify no recent missed days.
-// We provide a sync wrapper that reads from the in-memory last-known state
-// plus merges today's live counters.
-function getDailyHistorySync() {
-    try {
-        const todayStr = todayLocalKey();
-        const todayTotal = (solved.physics || 0) + (solved.chemistry || 0) + (solved.maths || 0);
-        // Pull the last-known history from the IndexedDB cache on window
-        const cached = window._dailyHistoryCache || [];
-        const merged = [...cached];
-        const todayIdx = merged.findIndex(e => e.date === todayStr);
-        if (todayIdx >= 0) {
-            merged[todayIdx] = { date: todayStr, count: todayTotal };
-        } else {
-            merged.push({ date: todayStr, count: todayTotal });
-        }
-        return merged; // full ledger — unbounded, do NOT truncate to 15
-    } catch (e) {
-        // Never zero the streak/deload inputs wholesale — degrade to the
-        // last-known cache instead of an empty ledger.
-        console.warn('[app] getDailyHistorySync failed — falling back to last-known cache:', e);
-        const cached = window._dailyHistoryCache;
-        return Array.isArray(cached) ? cached : [];
-    }
-}
-window._deloadDailyHistoryFn = getDailyHistorySync;
-
-// ── Deload: expose manual scheduling for inline onclick in HTML ──
-window.scheduleDeloadFromUi = function() {
-    const result = DeloadEngine.scheduleManualDeload();
-    if (result.ok) {
-        // Refresh streak display and UI
-        updateStreakDisplay();
-        updateUI();
-        if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast('🌿 Deload Day scheduled. Your streak is preserved. Today is an Earned Rest day.');
-        else alert('🌿 Deload Day scheduled. Your streak is preserved. Today is an Earned Rest day.');
-    } else {
-        alert('Cannot schedule deload: ' + result.reason);
-    }
-};
-
 // ── Daily history cache: updated on every getDailyHistory call so the
 // sync bridge has the latest data without async IndexedDB round-trips. ──
-const _originalGetDailyHistory = getDailyHistory;
 window._dailyHistoryCache = [];
 // We can't override the import, so we'll seed the cache from updateUI
 // and updateStreakDisplay which both call getDailyHistory.
@@ -898,7 +756,6 @@ const _modalOpenTokens = {};
 export function openModal(id) {
     const m = document.getElementById(id);
     if (!m) return;
-    if (id === 'calendar-modal') renderCalendar();
     if (id === 'practice-modal') {
         try {
             if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -1192,8 +1049,6 @@ export async function switchTab(viewId, element) {
     if (viewId === 'practice') {
         showPracticeSubview('practice-subject-view');
         try { updateQuickLaunchAndArena(); } catch (_) {}
-        try { window.Bridge?.renderBanner?.(); } catch (_) {}
-        try { window.TuckIn?.renderDoor?.(); } catch (_) {}
     } else {
         try { ChapterGalaxy.onLeaveView(); } catch (_) {}
     }
@@ -1282,15 +1137,6 @@ function _updateBioGuardBeacon() {
     try {
         const b = document.getElementById('bio-guard-beacon');
         if (!b) return;
-        const deload = (typeof DeloadEngine !== 'undefined' && DeloadEngine.getTodayDeloadStatus)
-            ? DeloadEngine.getTodayDeloadStatus() : null;
-        if (deload && deload.active) {
-            b.hidden = false;
-            b.dataset.tier = 'deload';
-            b.textContent = '🌿 Deload · Protected';
-            b.title = deload.label || 'Recovery deload day active — streak preserved';
-            return;
-        }
         const ng = (typeof NightGuard !== 'undefined' && NightGuard.getStatus) ? NightGuard.getStatus() : { active: false };
         if (ng && ng.active) {
             b.hidden = false;
@@ -1327,23 +1173,13 @@ function _updateBioGuardBeacon() {
 
 window.onBioGuardBeaconClick = function () {
     try {
-        const deload = DeloadEngine.getTodayDeloadStatus?.();
-        if (deload && deload.active) {
-            window.__jmaxAppToast?.(DeloadEngine.getDeloadFrame?.() || 'Recovery deload active today.');
-            return;
-        }
-        const check = DeloadEngine.canScheduleManualDeload?.();
-        if (check && check.ok) {
-            window.scheduleDeloadFromUi?.();
-            return;
-        }
         const ng = NightGuard.getStatus?.();
         if (ng && ng.active) {
             window.__jmaxAppToast?.(ng.label || 'Night Guard active — consider sealing the night.');
             return;
         }
         const maxCns = Math.round((CNSLoad.getMaxCnsReading?.() || 0) * 100);
-        window.__jmaxAppToast?.(`Bio Guard: CNS ${maxCns}%${check && check.reason ? ' · ' + check.reason : ''}`);
+        window.__jmaxAppToast?.(`Bio Guard: CNS ${maxCns}%`);
     } catch (_) {}
 };
 
@@ -1355,19 +1191,8 @@ function _updatePaceTick(barId) {
         if (!bar) return;
         const meter = bar.parentElement;
         if (!meter) return;
-        let tick = meter.querySelector('.tp-pace');
-        if (Directive.hasContract && !Directive.isNightCalm()) {
-            const frac = Math.round(Directive.getPaceFraction() * 1000) / 10;
-            if (!tick) {
-                tick = document.createElement('i');
-                tick.className = 'tp-pace';
-                meter.appendChild(tick);
-            }
-            tick.style.left = `${Math.min(100, frac)}%`;
-            tick.style.display = 'block';
-        } else if (tick) {
-            tick.style.display = 'none';
-        }
+        const tick = meter.querySelector('.tp-pace');
+        if (tick) tick.style.display = 'none';
     } catch (_) { /* cosmetic only */ }
 }
 
@@ -1478,123 +1303,38 @@ function updateQuickLaunchAndArena() {
 export function renderArenaOrdersStrip() {
     const strip = document.getElementById('arena-orders-strip');
     if (!strip) return;
-    let dirState = null;
-    try { dirState = Directive && Directive.getState ? Directive.getState() : null; } catch (_) {}
     const hasBounty = !!(AppState.bounty && !AppState.bounty.done && AppState.bounty.active && AppState.bounty.questionId);
-    if (!dirState && !hasBounty) {
+    if (!hasBounty) {
         strip.hidden = true;
         strip.innerHTML = '';
         return;
     }
 
     const chips = [];
-    if (hasBounty) {
-        const bq = (AppState.questionBank || []).find(item => item && item.id != null && String(item.id) === String(AppState.bounty.questionId));
-        const bPlace = bq ? (bq.chapter || bq.subject || 'Boss') : 'Boss';
-        const bTime = AppState.bounty.timeLimit ? formatTime(AppState.bounty.timeLimit) : '';
-        chips.push(`<button type="button" class="orders-chip orders-chip--bounty" onclick="openDailyBounty()" title="Launch Daily Bounty Boss for 3× payoff">` +
-            `<span class="oc-ico">⚔️</span><span class="oc-label">Bounty: ${escapeHtml(bPlace)}</span>` +
-            `${bTime ? `<span class="oc-meta">${escapeHtml(bTime)}</span>` : ''}</button>`);
-    }
-
-    if (dirState) {
-        if (dirState.mockDay) {
-            chips.push(`<span class="orders-chip orders-chip--conquest ${dirState.mockDay.done ? 'is-done' : ''}">` +
-                `<span class="oc-ico">${dirState.mockDay.done ? '✓' : '📝'}</span>` +
-                `<span class="oc-label">${dirState.mockDay.done ? 'Mock Day Cleared' : 'Mock Day Target'}</span></span>`);
-        } else {
-            const h = dirState.headline;
-            if (h && h.chapter) {
-                const need = Math.max(1, Number(h.luNeeded) || 1);
-                const prog = Math.min(need, Math.round(Number(h.prog) || 0));
-                const meta = h.done ? '✓ Secured' : `${prog}/${need} LU · 1.5×`;
-                chips.push(`<button type="button" class="orders-chip orders-chip--conquest ${h.done ? 'is-done' : ''}" ` +
-                    `onclick="window.__jumpToConquestChapter && window.__jumpToConquestChapter()" title="Jump to Conquest Chapter (pays 1.5× LU today)">` +
-                    `<span class="oc-ico">${h.done ? '✓' : '🎯'}</span>` +
-                    `<span class="oc-label">${escapeHtml(h.chapter)}</span>` +
-                    `<span class="oc-meta">${escapeHtml(meta)}</span></button>`);
-            }
-            const qs = Array.isArray(dirState.quests) ? dirState.quests : [];
-            qs.forEach(q => {
-                if (!q) return;
-                const tgt = Math.max(1, Number(q.target) || 1);
-                const pr = Math.min(tgt, Number(q.prog) || 0);
-                const meta = q.done ? '✓' : `${pr}/${tgt}`;
-                chips.push(`<span class="orders-chip orders-chip--quest ${q.done ? 'is-done' : ''}">` +
-                    `<span class="oc-ico">${q.done ? '✓' : '◇'}</span>` +
-                    `<span class="oc-label">${escapeHtml(q.label || '')}</span>` +
-                    `<span class="oc-meta">${escapeHtml(meta)}</span></span>`);
-            });
-        }
-    }
-
-    if (chips.length === 0 && !(dirState && dirState.spinPending)) {
-        strip.hidden = true;
-        strip.innerHTML = '';
-        return;
-    }
-
-    let remText = '';
-    if (dirState) {
-        if (dirState.fullCleared) remText = 'CLEARED ✓';
-        else if (dirState.recoveryDay) remText = 'RECOVERY DAY';
-        else {
-            const rem = Directive && Directive.problemsRemaining ? Directive.problemsRemaining() : 0;
-            remText = rem > 0 ? `~${rem} left` : 'DONE ✓';
-        }
-    } else if (hasBounty) {
-        remText = 'BOSS ACTIVE';
-    }
-
-    const spinBtn = (dirState && dirState.spinPending)
-        ? `<button type="button" class="orders-spin-btn" onclick="window.DIRECTIVE_UI && window.DIRECTIVE_UI.spin()">🎁 Voltage Spin</button>`
-        : '';
+    const bq = (AppState.questionBank || []).find(item => item && item.id != null && String(item.id) === String(AppState.bounty.questionId));
+    const bPlace = bq ? (bq.chapter || bq.subject || 'Boss') : 'Boss';
+    const bTime = AppState.bounty.timeLimit ? formatTime(AppState.bounty.timeLimit) : '';
+    chips.push(`<button type="button" class="orders-chip orders-chip--bounty" onclick="openDailyBounty()" title="Launch Daily Bounty Boss for 3× payoff">` +
+        `<span class="oc-ico">⚔️</span><span class="oc-label">Bounty: ${escapeHtml(bPlace)}</span>` +
+        `${bTime ? `<span class="oc-meta">${escapeHtml(bTime)}</span>` : ''}</button>`);
 
     strip.innerHTML =
         `<div class="orders-head">` +
             `<span class="orders-kicker">TODAY'S ORDERS</span>` +
-            `<span class="orders-rem ${dirState && dirState.fullCleared ? 'is-cleared' : ''}">${escapeHtml(remText)}</span>` +
+            `<span class="orders-rem">BOSS ACTIVE</span>` +
         `</div>` +
-        `<div class="orders-chips">${chips.join('')}</div>` +
-        `${spinBtn ? `<div class="orders-actions">${spinBtn}</div>` : ''}`;
+        `<div class="orders-chips">${chips.join('')}</div>`;
     strip.hidden = false;
 }
 window.renderArenaOrdersStrip = renderArenaOrdersStrip;
-window.__jumpToConquestChapter = function () {
-    try {
-        const s = Directive && Directive.getState ? Directive.getState() : null;
-        const h = s && s.headline;
-        if (!h || !h.subject || !h.chapter) return;
-        const subj = normSubjKeyStrict(h.subject) || String(h.subject || '').trim().toLowerCase();
-        selectSubject(subj);
-        const list = (AppState.chapters && AppState.chapters[subj]) || [];
-        const target = String(h.chapter).trim().toLowerCase();
-        const match = list.find(c => String(c || '').trim().toLowerCase() === target) || h.chapter;
-        openChapterDetail(match);
-    } catch (_) {}
-};
 
 export async function updateUI() {
-    // ── Daily Directive heat (v2): meters are denominated in Load Units once
-    // the Directive has computed today's contract; the legacy count/target
-    // rendering stays as the fallback so the UI never blanks pre-bootstrap. ──
-    const _dirLive = Directive.hasContract;
-    const _prog = {};
     ['physics', 'chemistry', 'maths'].forEach(sub => {
-        _prog[sub] = _dirLive ? Directive.getSubjectProgress(sub) : null;
-    });
-
-    ['physics', 'chemistry', 'maths'].forEach(sub => {
-        const prog = _prog[sub];
         const countEl = document.getElementById(`${sub}-count`);
         if (countEl) countEl.textContent = solved[sub];
-        let tgtLbl = document.getElementById(`tgt-${sub.substring(0, 4)}-lbl`);
-        if (tgtLbl) tgtLbl.textContent = prog
-            ? (prog.heat >= 1 ? '· done' : `· ${Directive.problemsRemaining(sub)} to go`)
-            : `/ ${AppState.activeTargets[sub]}`;
-        const pct = prog
-            ? Math.min(100, prog.heat * 100)
-            : (AppState.activeTargets[sub] > 0 ? Math.min(100, (solved[sub] / AppState.activeTargets[sub]) * 100) : 0);
+        const tgtLbl = document.getElementById(`tgt-${sub.substring(0, 4)}-lbl`);
+        if (tgtLbl) tgtLbl.textContent = `/ ${AppState.activeTargets[sub]}`;
+        const pct = AppState.activeTargets[sub] > 0 ? Math.min(100, (solved[sub] / AppState.activeTargets[sub]) * 100) : 0;
         const barEl = document.getElementById(`${sub}-bar`);
         if (barEl) barEl.style.width = `${pct}%`;
         _updatePaceTick(`${sub}-bar`);
@@ -1628,48 +1368,21 @@ export async function updateUI() {
     }
     updateQuickLaunchAndArena();
 
-    // ── Today's Progress ledger: each subject renders through its own
-    // hairline stroke ({sub}-bar, written above); the hub drives ONE
-    // unified whisper-thin stroke — combined heat (LU ÷ contract) when the
-    // Directive is live, combined solved ÷ derived target otherwise. ──
-    const totalLU = _dirLive
-        ? ['physics', 'chemistry', 'maths'].reduce((a, s) => a + _prog[s].lu, 0)
-        : null;
-    const totalContractLU = _dirLive
-        ? ['physics', 'chemistry', 'maths'].reduce((a, s) => a + _prog[s].contract, 0)
-        : null;
-    const totalHeat = _dirLive && totalContractLU > 0 ? totalLU / totalContractLU : 0;
     const tpTotalEl = document.getElementById('tp-total');
     if (tpTotalEl) tpTotalEl.textContent = totalSolved;
     const tpTgtEl = document.getElementById('tp-total-tgt');
-    if (tpTgtEl) tpTgtEl.textContent = _dirLive
-        ? (totalHeat >= 1 ? '· day done' : `· ~${Directive.problemsRemaining()} to go`)
-        : `/ ${totalTgt}`;
+    if (tpTgtEl) tpTgtEl.textContent = `/ ${totalTgt}`;
     const tpStrokeEl = document.getElementById('tp-total-bar');
-    if (tpStrokeEl) tpStrokeEl.style.width = `${Math.min(100, (_dirLive ? totalHeat : (totalTgt > 0 ? totalSolved / totalTgt : 0)) * 100)}%`;
+    if (tpStrokeEl) tpStrokeEl.style.width = `${Math.min(100, (totalTgt > 0 ? totalSolved / totalTgt : 0) * 100)}%`;
 
-    // ── Output Meter completion states (visual only): .tp-sub-done on each
-    // subject row at/over its contract heat, .tp-day-done on the card when
-    // the combined contract is hit (subjects may trade — aggregate rule). ──
     try {
         const trackerCard = document.querySelector('.dash-card-tracker');
         if (trackerCard) {
             ['physics', 'chemistry', 'maths'].forEach(sub => {
                 const row = trackerCard.querySelector(`.compact-subject-card[data-subject="${sub}"]`);
-                if (row) row.classList.toggle('tp-sub-done', _dirLive ? _prog[sub].heat >= 1
-                    : (AppState.activeTargets[sub] > 0 && solved[sub] >= AppState.activeTargets[sub]));
+                if (row) row.classList.toggle('tp-sub-done', AppState.activeTargets[sub] > 0 && solved[sub] >= AppState.activeTargets[sub]);
             });
-            trackerCard.classList.toggle('tp-day-done', _dirLive ? totalHeat >= 1 : (totalTgt > 0 && totalSolved >= totalTgt));
-        }
-    } catch (_) { /* cosmetic only */ }
-
-    // ── Directive card + Golden Flame cosmetic ──
-    try {
-        document.body.classList.toggle('directive-golden', Directive.isGolden());
-    } catch (_) {}
-    try {
-        if (document.getElementById('view-dashboard') && document.getElementById('view-dashboard').classList.contains('active')) {
-            Directive.renderDashboardCard();
+            trackerCard.classList.toggle('tp-day-done', totalTgt > 0 && totalSolved >= totalTgt);
         }
     } catch (_) { /* cosmetic only */ }
 
@@ -1914,38 +1627,6 @@ export async function updateStreakDisplay() {
         }
     });
 
-    // ── Deload Days streak continuity: deload days count as REST days
-    // (sepia/rest cell on heat map) and preserve the streak. The user gets
-    // credit for the previous-day chain on a deload day as long as they
-    // solved ≥1 problem on each of the previous 6 days (spec: the streak
-    // counter keeps rolling on a 6-day backing chain). ──
-    try {
-        if (typeof DeloadEngine !== 'undefined') {
-            const allHistory = history || [];
-            const deloadDates = (DeloadEngine.state && DeloadEngine.state.manualDeloads || [])
-                .map(d => d.date)
-                .concat((DeloadEngine.state && DeloadEngine.state.forcedDeloads || [])
-                    .filter(d => !d.overridden)
-                    .map(d => d.date));
-            deloadDates.forEach(d => {
-                // Verify the 6 preceding days all have solves
-                let all6Solved = true;
-                const deloadDate = new Date(d + 'T12:00:00');
-                for (let i = 1; i <= 6; i++) {
-                    const prev = new Date(deloadDate);
-                    prev.setDate(prev.getDate() - i);
-                    const prevStr = prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0') + '-' + String(prev.getDate()).padStart(2, '0');
-                    const entry = allHistory.find(h => h.date === prevStr);
-                    if (!entry || (entry.count || 0) === 0) {
-                        all6Solved = false;
-                        break;
-                    }
-                }
-                if (all6Solved) activeDates.add(d);
-            });
-        }
-    } catch (_) {}
-
     const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     let streak = 0;
     let checkDate = new Date();
@@ -1991,33 +1672,6 @@ export async function updateStreakDisplay() {
     }
     // Live bridge for headless consumers — see note above.
     try { window.__jmaxStreak = { days: streak, label: streakLabel }; } catch (_) {}
-}
-
-// ==================== CALENDAR ====================
-export function renderCalendar() {
-    const grid = document.getElementById('cal-grid');
-    grid.innerHTML = '';
-    let currentLiveDate = new Date();
-    let d = new Date(currentLiveDate.getFullYear(), currentLiveDate.getMonth() + AppState.calMonthOffset, 1);
-    document.getElementById('cal-month-lbl').textContent =
-        `${monthNamesCal[d.getMonth()]} ${d.getFullYear()}`;
-    // Build the whole month as ONE string — grid.innerHTML += inside the
-    // loops reparsed the entire (growing) grid on every cell, an O(n²)
-    // reparse on each calendar open.
-    let html = '';
-    for (let i = 0; i < d.getDay(); i++) html += `<div class="cal-day"></div>`;
-    let days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    for (let i = 1; i <= days; i++) {
-        let sClass = 'active-month';
-        if (AppState.calMonthOffset === 0 && i === currentLiveDate.getDate()) sClass += ' today';
-        html += `<div class="cal-day ${sClass}">${i}</div>`;
-    }
-    grid.innerHTML = html;
-}
-
-export function shiftMonth(dir) {
-    AppState.calMonthOffset += dir;
-    renderCalendar();
 }
 
 let _lastOpenedChapterName = null;
@@ -2730,22 +2384,9 @@ export async function saveProfile() {
 // quota inputs and the 24h lock were removed. window.saveTargets and the
 // registerUiCallbacks('lockTargetsOnly') bridge stay for compatibility.
 
-export async function saveTargets() {
-    try {
-        await Directive.ensureToday();
-        Directive.renderSettingsPanel();
-        if (typeof window.__jmaxAppToast === 'function') {
-            window.__jmaxAppToast('⚡ Directive recalibrated from your ledger. Contracts are computed — not set.');
-        }
-    } catch (e) { console.error('Directive recalibrate fault:', e); }
-}
+export async function saveTargets() {}
 
-window.saveErrTargets = async function saveErrTargets() {
-    // Dead since v2: fix quotas are priced into the Directive contract
-    // (Cortex fixes pay 1.4 LU) and the Debt Collector quest. Kept as a no-op
-    // for any stale callers.
-    try { Directive.renderSettingsPanel(); } catch (_) {}
-};
+window.saveErrTargets = async function saveErrTargets() {};
 
 /**
  * Lock target inputs — no-op since v2 (contracts are computed each morning,
@@ -6954,7 +6595,6 @@ export function evaluateBountyOutcome(wasCorrect) {
         // Lock first-attempt result — only the first attempt counts for accuracy.
         if (!q.firstAttemptResult) q.firstAttemptResult = 'correct';
         q.status = 'solved';
-        _directiveMarkSolve(q, true);
         changeCount(q.subject, 1);
         // Ledger of what THIS question put into the global counters, so
         // removeErrorLog / _purgeDeletedQuestion can hand it back instead of
@@ -6968,13 +6608,9 @@ export function evaluateBountyOutcome(wasCorrect) {
     } else {
         q.bountyLockUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
         q.criticalDeficit = true;
-
-        // Directive-era bounty tax: the failing subject's contract +25% for
-        // today (replaces the old baseTargets +=5 / re-lock behaviour).
-        try { Directive.applyBountyTax(q.subject); } catch (_) {}
         updateUI();
 
-        (window.__jmaxAppToast || alert)('❌ COOKED. Bounty timed out — problem locked out 24h, contract amplified as a tax on failure.');
+        (window.__jmaxAppToast || alert)('❌ COOKED. Bounty timed out — problem locked out 24h.');
     }
 
     AppState.bounty.done = true;
@@ -7170,15 +6806,9 @@ const _PM_KEEP_GOING_LINES = ['keep going', 'stay locked in', 'one at a time', '
 function _targetKeepGoingHTML(subject) {
     try {
         const sub = _normalizeSubjectKey(subject);
-        let left;
-        if (typeof Directive !== 'undefined' && Directive.hasContract) {
-            left = Directive.problemsRemaining(sub);
-        } else {
-            const tgt = (AppState.activeTargets && AppState.activeTargets[sub]) || 0;
-            const done = (solved && solved[sub]) || 0;
-            left = tgt - done;
-        }
-        left = Math.max(0, left);
+        const tgt = (AppState.activeTargets && AppState.activeTargets[sub]) || 0;
+        const done = (solved && solved[sub]) || 0;
+        const left = Math.max(0, tgt - done);
         if (left === 0) return '<div class="pm-keep-going">✨ Daily target smashed</div>';
         const line = _PM_KEEP_GOING_LINES[left % _PM_KEEP_GOING_LINES.length];
         return `<div class="pm-keep-going">🎯 ${left} more to today's target — ${line}</div>`;
@@ -8471,7 +8101,6 @@ function _pqCommitKeyOverride() {
     }
     let appliedSolvedDelta = 0;
     if (!AppState.bountyMode && newIsCorrect && (!snap.preQ || snap.preQ.status !== 'solved')) {
-        try { _directiveMarkSolve(q, true, (Number(q.timeTaken) || 0) / 60); } catch (_) {}
         changeCount(q.subject, 1);
         appliedSolvedDelta = 1;
     }
@@ -9830,9 +9459,6 @@ function _buildRecapPlayOptions(tone) {
             const unsolved = pool.filter(q => q.status !== 'solved');
             const ordered = (unsolved.length ? unsolved : pool).slice(0, 3);
             startPracticeWithQuestion(ordered, 0);
-        },
-        onSealNight: () => {
-            try { if (window.TuckIn && typeof window.TuckIn.open === 'function') window.TuckIn.open({ source: 'recap' }); } catch (_) {}
         },
     };
     const opts = { tone: tone || 'night', extras };
@@ -12940,7 +12566,6 @@ export function practiceSubmit() {
             _notifyHeartbeatFeedback(_hbRes, AppState.currentQ);
         } catch (_) {}
         if (!wasAlreadySolved && !AppState.bountyMode) {
-            _directiveMarkSolve(AppState.currentQ, true);
             changeCount(AppState.currentQ.subject, 1);
             _pqSolvedDeltaApplied = 1;
         }
@@ -13149,7 +12774,6 @@ export function addTextQuestionFollowUp() {
             return;
         }
         if (!wasAlreadySolved) {
-            _directiveMarkSolve(AppState.currentQ, true);
             changeCount(AppState.currentQ.subject, 1);
             _pqBumpSolvedDelta(1);
         }
@@ -13468,17 +13092,6 @@ export function parkCurrentPracticeQuestion() {
         const _q = (AppState.practiceQuestions && _currIdx != null) ? AppState.practiceQuestions[_currIdx] : null;
         const _secs = (AppState.practiceSeconds || 0) + (AppState.practiceDisplayOffset || 0);
         if (!_q) return;
-        if (window.Bridge && typeof window.Bridge.stage === 'function') {
-            window.Bridge.stage({
-                kind: 'parked',
-                question: _q,
-                elapsedSecs: _secs,
-                explicit: true,
-            });
-            if (typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast('🌉 Question parked as tomorrow’s bridge.');
-            }
-        }
         closePracticeModal();
     } catch (e) {
         console.error('parkCurrentPracticeQuestion error:', e);
@@ -13518,20 +13131,6 @@ export function closePracticeModal(opts) {
         }
         if (isLockinStudyRunning() && requestLockinEarlyExitConfirm()) return;
     }
-    // Check for Hemingway Bridge abandonment candidate before resetting timer / state
-    try {
-        const _currIdx = AppState.currentPracticeIndex;
-        const _q = (AppState.practiceQuestions && _currIdx != null) ? AppState.practiceQuestions[_currIdx] : null;
-        const _submitted = AppState.practiceSubmittedFlags && AppState.practiceSubmittedFlags[_currIdx];
-        const _secs = (AppState.practiceSeconds || 0) + (AppState.practiceDisplayOffset || 0);
-        const _mode = AppState.practiceFlowMode || 'standard';
-        const _isBounty = !!AppState.bountyMode;
-        if (_q && !_submitted && !_isBounty && (_mode === 'standard' || _mode === 'flow' || _mode === 'adaptive') && _secs >= 20) {
-            if (window.Bridge && typeof window.Bridge.stage === 'function') {
-                window.Bridge.stage({ kind: 'abandoned', question: _q, elapsedSecs: _secs });
-            }
-        }
-    } catch (_) {}
     AppState.practiceDisplayOffset = 0;
 
     let recapTone = 'night';
@@ -13616,11 +13215,6 @@ export function closePracticeModal(opts) {
     if (chView && chView.classList && chView.classList.contains('active')) {
         renderChaptersList();
     }
-    try {
-        if (window.TuckIn && typeof window.TuckIn.renderDoor === 'function') {
-            window.TuckIn.renderDoor();
-        }
-    } catch (_) {}
     return recapPromise;
 }
 
@@ -14649,18 +14243,6 @@ async function _readLastSettledDay() {
 }
 
 async function runNewDayCycle(todayStr) {
-    // ── Deload Engine: auto-fire forced deload before the day turns ──
-    // Runs at midnight so the forced deload takes effect for the day being
-    // settled. The CNS_LOAD consecutive-day check uses yesterday's data.
-    try {
-        if (typeof DeloadEngine !== 'undefined') {
-            const _forcedCheck = DeloadEngine.isForcedDeloadEligible();
-            if (_forcedCheck.eligible) {
-                DeloadEngine.triggerForcedDeload();
-            }
-        }
-    } catch (_) {}
-
     // Flush tracking parameters for the new daily matrix cycle
     snapshotCumDayStart();
     // ── Night Guard: reset dismissal flag at midnight ──
@@ -14671,10 +14253,6 @@ async function runNewDayCycle(todayStr) {
     const _prevDay = new Date();
     _prevDay.setDate(_prevDay.getDate() - 1);
     try { await settleDayCounters(_prevDay.getFullYear() + '-' + String(_prevDay.getMonth() + 1).padStart(2, '0') + '-' + String(_prevDay.getDate()).padStart(2, '0')); } catch (_) {}
-    // ── Daily Directive: grade + archive yesterday's contract, retune DDA ──
-    // Must run AFTER the ledger settles (final LU is already in) and BEFORE
-    // the new day's state exists; ensureToday() recomputes the contract.
-    try { await Directive.settle(); } catch (_) {}
     solved.physics = 0;
     solved.chemistry = 0;
     solved.maths = 0;
@@ -14691,13 +14269,6 @@ async function runNewDayCycle(todayStr) {
     // settleDayCounters takes a max, and the counters are already zero).
     try { await _markDaySettled(todayStr); } catch (_) {}
     _resetMoodCapacity();
-    try { await Directive.ensureToday(); } catch (_) {}
-    try {
-        if (window.Bridge) {
-            window.Bridge.expireStale();
-            window.Bridge.stage({ kind: 'auto', morningWarmStart: true });
-        }
-    } catch (_) {}
     updateUI();
 }
 
@@ -14741,13 +14312,6 @@ async function initApp() {
     registerUiCallbacks({
         lockTargetsOnly,
         updateUI,
-        // Daily Directive chokepoint: every changeCount unit flows through here
-        // so LU pricing can't miss a path (practice, SR fix, stepper, mock, bounty).
-        onSolveLogged: (subject, delta) => {
-            try { Directive.onSolveLogged(subject, delta); } catch (_) { /* never block counters */ }
-            try { if (window.Bridge && typeof window.Bridge.onUnit === 'function') window.Bridge.onUnit(); } catch (_) {}
-            try { if (window.TuckIn && typeof window.TuckIn.onActivity === 'function') window.TuckIn.onActivity(); } catch (_) {}
-        },
         updateStudyTimeHeader: () => {
             import('./pomodoro.js').then(m => m.updateStudyTimeHeader());
         },
@@ -14778,55 +14342,6 @@ async function initApp() {
     // live paper (`Mock: <name>` tiles), permanently remove the rest.
     try { cleanupMockOrphans(); } catch (_) {}
 
-    // ── Hemingway Bridge & Tuck-In Runtime Setup ──
-    // Configure BEFORE day rollover so morning auto-staging and expiration can read the bank and Elo.
-    try {
-        if (window.Bridge && typeof window.Bridge.configure === 'function') {
-            window.Bridge.configure({
-                getBank: () => AppState.questionBank || [],
-                getElo: (subj) => (AppState.elo && AppState.elo[subj]) || 1200,
-                bountyQid: () => AppState.activeBountyQuestionId,
-                isBountyMode: () => !!AppState.bountyMode,
-                isMockQuestion: (q) => { try { return isMockQuestion(q) || !!(window.MockEngine && typeof window.MockEngine.isMockQuestion === 'function' && window.MockEngine.isMockQuestion(q)); } catch (_) { return false; } },
-                isMockDay: () => { try { const d = Directive.getState(); return !!(d && d.mockDay && !d.mockDay.done); } catch (_) { return false; } },
-                isDeloadToday: () => { try { return (typeof DeloadEngine !== 'undefined' && DeloadEngine.isTodayDeload) ? DeloadEngine.isTodayDeload() : false; } catch (_) { return false; } },
-                maxCns: () => { try { return (typeof CNSLoad !== 'undefined' && CNSLoad.getMaxCnsReading) ? CNSLoad.getMaxCnsReading() : 0; } catch (_) { return 0; } },
-                headlineChapter: () => { try { const d = Directive.getState(); return d && d.headline && !d.headline.done ? { subject: d.headline.subject, chapter: d.headline.chapter } : null; } catch (_) { return null; } },
-                startPractice: (qs, idx, opts) => startPracticeWithQuestion(qs, idx, opts),
-                toast: (msg) => { if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast(msg); },
-            });
-        }
-    } catch (e) { console.warn('[Bridge] configure error:', e); }
-
-    try {
-        if (window.TuckIn && typeof window.TuckIn.configure === 'function') {
-            window.TuckIn.configure({
-                getDirectiveState: () => Directive.getState(),
-                getFocusLedger: () => (window.POMO_API && window.POMO_API.getFocusLedger ? window.POMO_API.getFocusLedger() : null),
-                getStreak: () => (AppState.streak && AppState.streak.current) || 0,
-                getBank: () => AppState.questionBank || [],
-                stageBridge: (opts) => window.Bridge && window.Bridge.stage(opts),
-                pickBridgeQuestion: (opts) => window.Bridge && window.Bridge.pickQuestion(opts),
-                glanceBridge: (q) => window.Bridge && window.Bridge.glance(q),
-                setBridgeFirstMove: (v) => window.Bridge && window.Bridge.setFirstMove(v),
-                setBridgeStuckAt: (v) => window.Bridge && window.Bridge.setStuckAt(v),
-                getLiveBridge: () => window.Bridge && window.Bridge.getLiveBridge(),
-                toast: (msg) => { if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast(msg); },
-                sound: (name) => { try { window.FX && window.FX.sound && window.FX.sound(name); } catch (_) {} },
-                haptic: (name) => { try { window.FX && window.FX.haptic && window.FX.haptic(name); } catch (_) {} },
-            });
-        }
-    } catch (e) { console.warn('[TuckIn] configure error:', e); }
-
-    try {
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) {
-                if (window.Bridge && typeof window.Bridge.renderBanner === 'function') window.Bridge.renderBanner();
-                if (window.TuckIn && typeof window.TuckIn.renderDoor === 'function') window.TuckIn.renderDoor();
-            }
-        });
-    } catch (_) {}
-
     _resetMoodCapacity();
 
     // Verify day rollover — gated on the last successfully settled day.
@@ -14840,25 +14355,6 @@ async function initApp() {
     if (!_bootFlatlined && lastSettled !== todayStr) {
         await runNewDayCycle(todayStr);
     }
-
-    // ── Daily Directive: compute (or restore) today's contract. This replaces
-    // the old manual quota inputs + 24h lock — contracts are derived from the
-    // trailing ledger, sleep capacity and Cortex due-pressure, then
-    // AppState.activeTargets is derived from the contract so every legacy
-    // visual (heatmap, candles, streak) flows from v2 targets. Idempotent:
-    // after a rollover, runNewDayCycle already created today's state. ──
-    if (!_bootFlatlined) {
-        try {
-            await Directive.ensureToday();
-            Directive.renderSettingsPanel();
-        } catch (e) { console.error('Directive boot fault:', e); }
-    }
-    try {
-        window.addEventListener('jmax:directive-updated', () => {
-            updateUI().catch(() => {});
-            try { renderArenaOrdersStrip(); } catch (_) {}
-        });
-    } catch (_) {}
 
     if (!_bootFlatlined) {
         restoreDailyCountsIntoSolved();
@@ -14909,23 +14405,7 @@ async function initApp() {
         renderErrorResolutionDashboard();
     } catch (_) { /* never block initApp */ }
 
-    // Listen for Protocol Zero penalty events from checkpoint.js → refresh
-    // error resolution dashboard and heatmap immediately.
-    window.addEventListener('checkpoint:penalty', function () {
-        if (typeof renderErrorResolutionDashboard === 'function') renderErrorResolutionDashboard();
-        if (typeof renderDailyVarianceHeatmap === 'function') renderDailyVarianceHeatmap();
-    });
-
     // Google Drive sync permanently disabled (local-only Heartbeat storage).
-
-    try {
-        if (window.Bridge && typeof window.Bridge.renderBanner === 'function') {
-            window.Bridge.renderBanner();
-        }
-        if (window.TuckIn && typeof window.TuckIn.renderDoor === 'function') {
-            window.TuckIn.renderDoor();
-        }
-    } catch (_) { /* never block initApp */ }
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
@@ -15453,40 +14933,6 @@ window.previewImage = previewImage;
 window.saveProfile = saveProfile;
 window.saveTargets = saveTargets;
 
-// ── Daily Directive UI surface (inline onclick handlers in index.html) ──────
-window.DIRECTIVE_UI = {
-    spin: () => { try { Directive.openSpin('The box opens…'); } catch (_) {} },
-    recalibrate: async () => {
-        try {
-            await Directive.recalibrateCapacity();
-            Directive.renderSettingsPanel();
-            if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast('⚡ Contracts recomputed from your trailing ledger + capacity.');
-        } catch (_) {}
-    },
-    useRestToken: () => {
-        try {
-            if (!Directive.consumeRestToken()) return;
-            if (typeof window.scheduleDeloadFromUi === 'function') window.scheduleDeloadFromUi();
-            else if (typeof window.__jmaxAppToast === 'function') window.__jmaxAppToast('🌿 Rest Token spent — schedule your Earned Rest from the Config panel.');
-            Directive.renderSettingsPanel();
-        } catch (_) {}
-    },
-};
-
-// ── Hemingway Bridge UI surface ──
-window.BRIDGE_UI = {
-    pickup: () => { try { if (window.Bridge) window.Bridge.pickup(); } catch (_) {} },
-    openModal: () => { try { if (window.Bridge) window.Bridge.openModal(); } catch (_) {} },
-    dismissModal: () => { try { if (window.Bridge) window.Bridge.dismissModal(); } catch (_) {} },
-    reroll: () => { try { if (window.Bridge) window.Bridge.reroll(); } catch (_) {} },
-};
-
-// ── Night Hook v2 (Tuck-In) UI surface ──
-window.TUCKIN_UI = {
-    open: (opts) => { try { if (window.TuckIn) window.TuckIn.open(opts); } catch (_) {} },
-    close: () => { try { if (window.TuckIn) window.TuckIn.close(); } catch (_) {} },
-    seal: () => { try { if (window.TuckIn) window.TuckIn.seal(); } catch (_) {} },
-};
 window.testGeminiKey = testGeminiKey;
 window.toggleVisualizer = toggleVisualizer;
 window.startTimer = startTimer;
@@ -15495,10 +14941,8 @@ window.resumeTimer = resumeTimer;
 window.quitTimer = quitTimer;
 window.skipBreak = skipBreak;
 window.addBreakTime = addBreakTime;
-window.shiftMonth = shiftMonth;
 window.toggleMcqOption = toggleMcqOption;
 window.escapeAttribute = escapeAttribute;
-window.renderCalendar = renderCalendar;
 window.selectSubject = selectSubject;
 window.openMultiChapterMode = openMultiChapterMode;
 window.startMultiChapterMode = startMultiChapterMode;

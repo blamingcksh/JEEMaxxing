@@ -7,9 +7,6 @@
 #main-header,
 #view-dashboard,
 #arena-orders-strip,
-#bridge-banner,
-#tuckin-door-banner,
-.arena-ritual-row,
 .subject-cards {
     display: none !important;
 }
@@ -22,14 +19,8 @@ body.hb-chapters-void {
 }
 
 body.hb-void-active #obs-atmos,
-body.hb-void-active #forest-bg-canvas,
-body.hb-void-active .forest-bg-pill,
-body.hb-void-active .forest-bg-btn,
 body.hb-void-active .obs-atmos,
 body.hb-chapters-void #obs-atmos,
-body.hb-chapters-void #forest-bg-canvas,
-body.hb-chapters-void .forest-bg-pill,
-body.hb-chapters-void .forest-bg-btn,
 body.hb-chapters-void .obs-atmos {
     opacity: 0 !important;
     pointer-events: none !important;

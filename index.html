@@ -64,15 +64,8 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
 
 <!-- ── Dashboard component redesign layers (loaded after styles.css so
      component-scoped overrides win without touching the base sheet) ── -->
-<link rel="stylesheet" href="styles-daily.css">
-<link rel="stylesheet" href="styles-retention.css">
-<link rel="stylesheet" href="styles-chapters.css">
-<link rel="stylesheet" href="directive.css">
-<link rel="stylesheet" href="bridge.css">
-<link rel="stylesheet" href="tuckin.css">
 <link rel="stylesheet" href="mario-recap.css">
 <!-- ── iPad / coarse-pointer hardening layer (must stay LAST — see file header) ── -->
-<link rel="stylesheet" href="styles-dashboard.css">
 <link rel="stylesheet" href="styles-signal.css">
 <link rel="stylesheet" href="styles-practice-fullscreen.css?v=15">
 <link rel="stylesheet" href="styles-ipad.css">
@@ -501,15 +494,13 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     </nav>
                 </div>
                 <!-- Legacy Arena mounts retired from visual void -->
-                <div id="bridge-banner" hidden></div>
-                <div id="tuckin-door-banner" hidden></div>
                 <div id="arena-orders-strip" class="arena-orders-strip" hidden></div>
                 <div class="subject-cards" hidden>
                     <div class="subject-col" data-subject="physics">
                         <div class="subject-card subject-card--phys" onclick="selectSubject('physics')">
                             <span class="obs-specimen-plate-tag">OBS. 07 · CHLADNI RESONANCE</span>
                             <div class="obs-specimen-frame">
-                                <img src="atlas/specimen-phys-chladni.svg" alt="" aria-hidden="true" loading="eager" decoding="async">
+                                <img src="atlas/specimen-phys-chladni.svg" alt="" aria-hidden="true" loading="lazy" decoding="async">
                                 <svg class="subject-ring" viewBox="0 0 100 100" aria-hidden="true">
                                     <circle class="subject-ring-track" cx="50" cy="50" r="46"></circle>
                                     <circle class="subject-ring-arc" cx="50" cy="50" r="46" pathLength="100"></circle>
@@ -526,7 +517,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <div class="subject-card subject-card--chem" onclick="selectSubject('chemistry')">
                             <span class="obs-specimen-plate-tag">OBS. 06 · CRYSTAL SYMMETRY</span>
                             <div class="obs-specimen-frame">
-                                <img src="atlas/specimen-chem-dendrite.svg" alt="" aria-hidden="true" loading="eager" decoding="async">
+                                <img src="atlas/specimen-chem-dendrite.svg" alt="" aria-hidden="true" loading="lazy" decoding="async">
                                 <svg class="subject-ring" viewBox="0 0 100 100" aria-hidden="true">
                                     <circle class="subject-ring-track" cx="50" cy="50" r="46"></circle>
                                     <circle class="subject-ring-arc" cx="50" cy="50" r="46" pathLength="100"></circle>
@@ -543,7 +534,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <div class="subject-card subject-card--math" onclick="selectSubject('maths')">
                             <span class="obs-specimen-plate-tag">OBS. 05 · GOLDEN SPIRAL</span>
                             <div class="obs-specimen-frame">
-                                <img src="atlas/specimen-math-nautilus.svg" alt="" aria-hidden="true" loading="eager" decoding="async">
+                                <img src="atlas/specimen-math-nautilus.svg" alt="" aria-hidden="true" loading="lazy" decoding="async">
                                 <svg class="subject-ring" viewBox="0 0 100 100" aria-hidden="true">
                                     <circle class="subject-ring-track" cx="50" cy="50" r="46"></circle>
                                     <circle class="subject-ring-arc" cx="50" cy="50" r="46" pathLength="100"></circle>
@@ -556,14 +547,6 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         </div>
                         <div class="subject-day-count" id="arena-day-count-maths" title="Maths solved today">0</div>
                     </div>
-                </div>
-                <div class="arena-ritual-row" hidden>
-                    <button type="button" class="btn btn-secondary arena-tuckin-btn" id="arena-tuckin-btn"
-                            onclick="window.TuckIn && window.TuckIn.open({ source: 'manual' })"
-                            title="Seal today's progress and stage tomorrow's first move">
-                        <span class="arena-tuckin-icon" aria-hidden="true">☾</span>
-                        <span>Tuck in the day</span>
-                    </button>
                 </div>
             </div>
 
@@ -597,11 +580,6 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
 
                 <div class="chapter-list" id="chapters-list-container"></div>
                 <div id="chapter-galaxy-stage" class="cg-stage" aria-label="Interactive chapter galaxy map" hidden></div>
-            </div>
-
-            <!-- Subview: chapter detail -->
-            <div id="practice-chapter-detail-view" class="practice-subview" style="display:none">
-                <!-- Deprecated — chapter click now goes directly to question list -->
             </div>
 
             <!-- Subview: question list -->
@@ -664,16 +642,6 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     <button class="btn btn-primary" onclick="saveProfile()">Save Build</button>
                 </div>
 
-                <!-- ── DAILY DIRECTIVE (target-system v2) — replaces the old
-                     "Daily Grind Quota" + "Daily Fix Quota" cards. Contracts
-                     are computed, not set; no 24h lock. ── -->
-                <div class="settings-card">
-                    <img class="settings-card-watermark" src="atlas/specimen-botanical.svg" alt="" aria-hidden="true" loading="lazy">
-                    <h3><svg class="g"><use href="#g-target"></use></svg>Daily Directive</h3>
-                    <div id="directive-settings-body"></div>
-                    <button class="btn btn-secondary" style="width:100%;margin-top:8px" onclick="window.scheduleDeloadFromUi()"><svg class="g"><use href="#g-seed"></use></svg> Schedule Earned Rest</button>
-                </div>
-
                 <!-- Gemini API -->
                 <div class="settings-card">
                     <h3><svg class="g"><use href="#g-spark"></use></svg>Gemini API Setup</h3>
@@ -719,13 +687,6 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
     </div>
 </div>
 
-                <!-- Anti-Slump Checkpoints — launcher only; checkpoint.js owns the UI -->
-                <div class="settings-card">
-                    <h3><svg class="g"><use href="#g-lock"></use></svg>Anti-Slump Checkpoints</h3>
-                    <p class="box-desc">4-pillar accountability engine: scheduled checkpoints, goof-off detection, grace-period ignition, and Protocol Zero graph scarring. The whole system lives in the floating 🔒 Sentry Hub at the bottom-left corner — arm it, set times, and test-fire from there.</p>
-                    <button class="btn btn-secondary" onclick="var h=document.getElementById('cp-hub'); if(h){h.click()}else{alert('Sentry hub still booting — give it a sec.')}">Open Sentry Control Center</button>
-                </div>
-
             </div>
         </section>
 
@@ -751,7 +712,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     ontouchend="window._nightguardOverrideEnd=Date.now();if(window._nightguardOverrideStart&&Date.now()-window._nightguardOverrideStart>=3000){window._nightguardOverrideStart=null;window.__nightGuard.recordOverride();document.getElementById('nightguard-modal').classList.remove('active');document.body.classList.remove('nightguard-tint');}else{window._nightguardOverrideStart=null;document.getElementById('nightguard-override-btn').textContent='Hold for 3s to override';setTimeout(()=>{document.getElementById('nightguard-override-btn').textContent='Hold for 3s to override'},1000)}">
                 Hold for 3s to override
             </button>
-            <button class="btn btn-primary" onclick="window.TuckIn ? window.TuckIn.open({source:'nightguard'}) : window.location.reload()">🌙 Seal the day</button>
+            <button class="btn btn-primary" onclick="window.location.reload()">🌙 Seal the day</button>
         </div>
     </div>
     <style>
@@ -1043,33 +1004,6 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
             <summary><svg class="g"><use href="#g-folder"></use></svg> Advanced: maintenance</summary>
             <button class="btn btn-danger" onclick="window.purgeDuplicateQuestions()" style="width:100%;margin-top:8px;"><svg class="g"><use href="#g-trash"></use></svg> Purge Duplicate Questions</button>
         </details>
-    </div>
-</div>
-
-<!-- Calendar -->
-<div id="calendar-modal" class="modal-overlay" onclick="closeModal(event, 'calendar-modal')">
-    <div class="modal-content">
-        <button class="close-btn" onclick="closeModalStr('calendar-modal')" aria-label="Close">✕</button>
-        <h2>Date</h2>
-        <div class="cal-header">
-            <button class="cal-nav-btn" onclick="shiftMonth(-1)" aria-label="Previous month">❮</button>
-            <span id="cal-month-lbl">Month</span>
-            <button class="cal-nav-btn" onclick="shiftMonth(1)" aria-label="Next month">❯</button>
-        </div>
-        <div class="cal-weekdays"><span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span></div>
-        <div class="cal-grid" id="cal-grid"></div>
-    </div>
-</div>
-
-<!-- Display Settings (timer visualizers)
-     #stopwatch-toggle-btn is the fallback target of toggleStopwatchMode(). -->
-<div id="visualizer-modal" class="modal-overlay" onclick="closeModal(event, 'visualizer-modal')">
-    <div class="modal-content">
-        <button class="close-btn" onclick="closeModalStr('visualizer-modal')" aria-label="Close">✕</button>
-        <h2>Display Settings</h2>
-        <div class="toggle-row"><span>Stopwatch Mode</span><button id="stopwatch-toggle-btn" class="btn btn-secondary" onclick="toggleStopwatchMode(this)">Off</button></div>
-        <div class="toggle-row"><span>Blur Timer</span><button class="btn btn-secondary" onclick="document.getElementById('timer-display').classList.toggle('hidden')">Toggle</button></div>
-        <div class="toggle-row"><span>Liquid Beaker Visualizer</span><button class="btn btn-secondary" onclick="toggleVisualizer()">Toggle</button></div>
     </div>
 </div>
 
@@ -1537,370 +1471,12 @@ window.clearMatrixFilters = function () {
 <script defer src="./vendor/katex/katex.min.js" onerror="window.__katexLoadFailed=true;"></script>
 <!-- Main controller module — imports storage / pomodoro / matrix -->
 <script type="module" src="./app.js"></script>
-<!-- 4-Pillar Accountability Checkpoint System — self-mounting (hub, control
-     panel, lockdown overlays, toasts are all injected at runtime) -->
-<script type="module" src="./checkpoint.js"></script>
 <script type="module" src="./chroma-wash.js"></script>
 <script type="module" src="./fx.js"></script>
 <script src="theme.js" defer></script>
 <!-- Observatory glyph sprite (emoji → line glyphs) + atmosphere runtime (sky, plates) -->
 <script src="glyphs.js" defer></script>
 <script src="atmosphere.js" defer></script>
-<script src="dashboard-clean.js" defer></script>
-<!-- Practice Metronome — self-mounting floating widget (FAB bottom-right +
-     popover; global API on window.Metro, prefs in jeemax_metronome_prefs) -->
-<script src="metronome.js" defer></script>
-
-<!-- ════════════════════════════════════════════════════════════════════════
-     BENTO RESIZE CONTROLLER v4 — persistence + drag-release hardened.
-     Inline module (runs after app.js). Replaces v3. Drag move/release are
-     bound to `window` (not the thin handle) so the end-of-drag cleanup + the
-     localStorage write ALWAYS fire — fixing: refresh-reset, stuck/dead cards,
-     and the flattened tracker edge. A blur/tab-hide safety net force-ends any
-     orphaned drag and saves the last snapped size. Layout prefs stay device-
-     local in localStorage('jeemax_bento_layout'); storage.js / cloud untouched.
-     ════════════════════════════════════════════════════════════════════════ -->
-<script type="module">
-/* ════════════════════════════════════════════════════════════════════════
-   BENTO RESIZE CONTROLLER v5 — width + height + reorder + masonry packing.
-   REPLACES v4. Two fixes over v4:
-     (1) Widths persist correctly — stored as an exact integer the instant
-         they are set (dataset.bentoSpan); never re-read from computed style
-         (the v4 `parseInt("span N")` → NaN → fallback-6 bug is gone).
-     (2) Vertical compaction — a height-map packer pins each card to its own
-         column band and stacks each column from the top, so shortening a
-         card lifts the card below it in the SAME column (cards never jump
-         sideways). Driven by grid-auto-rows:1px + row-gap:0 (set inline
-         only while the dashboard is active & wide); cleared below 901px so
-         the responsive mobile stack is untouched.
-   Layout prefs stay device-local in localStorage('jeemax_bento_layout');
-   storage.js / cloud / IndexedDB are intentionally untouched.
-   ════════════════════════════════════════════════════════════════════════ */
-(function () {
-    const LS = 'jeemax_bento_layout_v2';  // v2: dashboard overhaul changed the default spans/order
-    const BP = 901;                       // resize / masonry is a wide-screen feature
-    const BP2 = 1101;                     // mirrors the themed 2-col ↔ 1-col breakpoint
-    const V_MIN = 140, V_MAX = 1600;
-    const COLS = 12;
-    const IDS = ['tracker', 'variance', 'progress', 'decay'];
-    const DEFAULT_ORDER = ['variance', 'tracker', 'decay', 'progress'];  // screenshot default: Consistency on top, thirds below
-    // 'directive' + 'momentum' cards were removed from the dashboard markup —
-    // their UI slots stay untracked here.
-
-    const wide     = () => window.matchMedia(`(min-width: ${BP}px)`).matches;
-    const twoCol   = () => window.matchMedia(`(min-width: ${BP2}px)`).matches;
-    const clamp    = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-    const editing  = () => { const d = document.getElementById('view-dashboard'); return d && d.classList.contains('bento-edit'); };
-    const dashActive = () => { const d = document.getElementById('view-dashboard'); return d && d.classList.contains('active'); };
-    const gridOf   = () => document.querySelector('#view-dashboard .dash-grid');
-    const cardById = id => document.querySelector(`#view-dashboard .dash-card-${id}`);
-    const idOf     = card => IDS.find(k => card.classList.contains('dash-card-' + k));
-    function ready(fn){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); }
-    function load(){ try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }
-    function save(o){ try { localStorage.setItem(LS, JSON.stringify(o)); } catch (e) {} }
-
-    // The width a card SHOULD be right now: a user-set value wins, otherwise
-    // the themed responsive default (Consistency full-width on top, three
-    // equal columns below above 1100px, stacked to 1 column below).
-    function defaultW(card){ return card && card.classList.contains('dash-card-variance') ? 12 : (twoCol() ? 4 : 12); }
-    function widthOf(card){ const v = parseInt(card.dataset.bentoSpan, 10); return clamp(Number.isFinite(v) ? v : defaultW(card), 3, 12); }
-
-    // Vertical scroll layer (exists ONLY while a card has a fixed height).
-    const isInjected = el => el.classList && (el.classList.contains('bento-handle') || el.classList.contains('bento-handle-v') || el.classList.contains('bento-card-ctrls'));
-    function ensureWrap(card){
-        if (card._bentoScroll) return card._bentoScroll;
-        const w = document.createElement('div'); w.className = 'bento-scroll';
-        [...card.childNodes].filter(n => !(n.nodeType === 1 && isInjected(n))).forEach(n => w.appendChild(n));
-        card.appendChild(w); card._bentoScroll = w; card.classList.add('bento-vset');
-        wireOverflowHint(card, w);
-        return w;
-    }
-    function clearWrap(card){
-        const w = card._bentoScroll; if (!w) return;
-        const ref = [...card.children].find(isInjected);
-        [...w.childNodes].forEach(n => { if (ref) card.insertBefore(n, ref); else card.appendChild(n); });
-        w.remove(); card._bentoScroll = null; card.classList.remove('bento-vset', 'bento-overflowing');
-    }
-    function wireOverflowHint(card, w){
-        if (w._ro) return;
-        const check = () => card.classList.toggle('bento-overflowing', w.scrollHeight > w.clientHeight + 2);
-        w._ro = new ResizeObserver(check); w._ro.observe(w);
-        w.addEventListener('scroll', check, { passive: true }); requestAnimationFrame(check);
-    }
-
-    // ── ONE writer — widths + heights + order, consistent, never torn ──────
-    function persistAll(){
-        const o = load(); o.spans = o.spans || {}; o.heights = o.heights || {};
-        IDS.forEach(id => {
-            const c = cardById(id); if (!c) return;
-            if (c.dataset.bentoSpan) o.spans[id] = clamp(parseInt(c.dataset.bentoSpan, 10), 3, 12); else delete o.spans[id];
-            if (c._bentoScroll) { const h = parseInt(c._bentoScroll.style.height, 10); if (h > 0) o.heights[id] = h; else delete o.heights[id]; }
-            else delete o.heights[id];
-        });
-        const g = gridOf(); if (g) o.order = [...g.children].map(idOf).filter(Boolean);
-        save(o);
-    }
-
-    // Crisp chart re-render at the FINAL size only, then re-pack.
-    let settleT = 0;
-    function settle(){
-        clearTimeout(settleT);
-        settleT = setTimeout(() => {
-            try { if (typeof window.renderChapterDecayGrid === 'function') window.renderChapterDecayGrid(); } catch (e) {}
-            scheduleRelayout();
-        }, 180);
-    }
-
-    // ══════════════════════════════════════════════════════════════════════
-    //  RELAYOUT v6 (overhaul) — WIDTHS ONLY, rows flow naturally.
-    //  The v5 height-map packer assumed six uniform cards whose heights were
-    //  known early. The overhauled dashboard uses a full-width Consistency
-    //  row plus three equal columns, with bodies that hydrate late from IDB; pinning explicit rows from
-    //  point-in-time heights produced overlaps and holes. Now each card only
-    //  carries its span (`span N`, no explicit start) — CSS auto-flow packs
-    //  flush rows in DOM order, immune to hydration timing. The editor's
-    //  width + reorder tools are unaffected; height resize still works via
-    //  the .bento-scroll wrapper (the row just doesn't re-compact).
-    // ══════════════════════════════════════════════════════════════════════
-    function relayout(){
-        const grid = gridOf(); if (!grid) return;
-        // Off / hidden / below the 2-col breakpoint → hand control back to
-        // CSS (stacked 1-col layout or other tab).
-        if (!wide() || !twoCol() || !dashActive()) {
-            grid.style.gridAutoRows = ''; grid.style.rowGap = '';
-            [...grid.children].forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; });
-            return;
-        }
-        grid.style.gridAutoRows = ''; grid.style.rowGap = '';
-        [...grid.children].forEach(c => {
-            if (!c.classList.contains('dash-card')) return;
-            const want = 'span ' + widthOf(c);
-            if (c.style.gridColumn !== want) c.style.gridColumn = want;
-            if (c.style.gridRow) c.style.gridRow = '';
-        });
-    }
-    let _rlRaf = 0;
-    function scheduleRelayout(){ if (_rlRaf) return; _rlRaf = requestAnimationFrame(() => { _rlRaf = 0; relayout(); }); }
-
-    // Re-pack when a card's own height changes (vertical drag, content, charts).
-    function watchCards(){
-        if (!('ResizeObserver' in window)) return;
-        IDS.forEach(id => {
-            const c = cardById(id); if (!c || c._bentoRO) return;
-            c._bentoRO = new ResizeObserver(() => scheduleRelayout());
-            c._bentoRO.observe(c);
-        });
-    }
-    // Re-pack the instant the dashboard becomes visible (offsetHeight is 0 while hidden).
-    function watchVisibility(){
-        const dash = document.getElementById('view-dashboard'); if (!dash || !('MutationObserver' in window)) return;
-        new MutationObserver(() => { if (dashActive()) scheduleRelayout(); }).observe(dash, { attributes: true, attributeFilter: ['class'] });
-    }
-
-    // ── Drag engine: move + release on WINDOW so they can't be lost ────────
-    let _dragActive = false;
-    function startDrag(onMove, onEnd){
-        _dragActive = true;
-        document.body.classList.add('bento-dragging');
-        const move = ev => { if (!_dragActive) return; try { onMove(ev); } catch (e) {} };
-        const end = ev => {
-            window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerup', end);
-            window.removeEventListener('pointercancel', end);
-            if (!_dragActive) return;
-            _dragActive = false;
-            document.body.classList.remove('bento-dragging');
-            document.querySelectorAll('#view-dashboard .dash-card.bento-drag-target').forEach(c => { c.classList.remove('bento-drag-target'); c.style.pointerEvents = ''; });
-            try { onEnd(ev); } catch (e) {}
-        };
-        window.addEventListener('pointermove', move, { passive: false });
-        window.addEventListener('pointerup', end);
-        window.addEventListener('pointercancel', end);
-    }
-    function forceEndAllDrags(){
-        if (!_dragActive) return;
-        _dragActive = false;
-        document.body.classList.remove('bento-dragging');
-        document.querySelectorAll('#view-dashboard .dash-card.bento-drag-target').forEach(c => { c.classList.remove('bento-drag-target'); c.style.pointerEvents = ''; });
-        try { persistAll(); } catch (e) {}
-        scheduleRelayout(); settle();
-    }
-
-    // ── Toolbar ────────────────────────────────────────────────────────────
-    function buildToolbar(dash){
-        const tb = document.createElement('div'); tb.className = 'bento-toolbar';
-        tb.innerHTML = `
-            <span class="bt-label">Layout</span>
-            <div class="bento-seg" data-bento-density>
-                <button type="button" data-d="compact">Compact</button>
-                <button type="button" data-d="cozy" class="active">Cozy</button>
-                <button type="button" data-d="spacious">Spacious</button>
-            </div>
-            <button type="button" class="bento-edit-btn" data-bento-edit>✛ Resize</button>
-            <button type="button" class="bento-reset-btn" data-bento-reset>↺ Reset</button>
-            <span class="bento-hint">Right edge = width · bottom edge = height (dbl‑click = fit) · ⠿ = reorder · the box below auto‑fills gaps · auto‑saved</span>`;
-        dash.insertBefore(tb, dash.firstChild);
-
-        const grid = gridOf();
-        const applyDensity = d => {
-            grid.classList.remove('bento-density-compact','bento-density-cozy','bento-density-spacious');
-            if (d && d !== 'cozy') grid.classList.add('bento-density-' + d);
-            tb.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('active', b.dataset.d === d));
-            const s = load(); s.density = d; save(s); scheduleRelayout(); settle();
-        };
-        applyDensity((load().density) || 'cozy');
-        tb.querySelector('[data-bento-density]').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) applyDensity(b.dataset.d); });
-
-        const editBtn = tb.querySelector('[data-bento-edit]');
-        editBtn.addEventListener('click', () => { const on = dash.classList.toggle('bento-edit'); editBtn.classList.toggle('active', on); });
-
-        tb.querySelector('[data-bento-reset]').addEventListener('click', () => {
-            IDS.forEach(id => { const c = cardById(id); if (c) { clearWrap(c); delete c.dataset.bentoSpan; delete c.dataset.bentoPrevSpan; } });
-            DEFAULT_ORDER.forEach(id => { const c = cardById(id); if (c) grid.appendChild(c); });   // screenshot default order
-            persistAll();
-            relayout(); settle();
-        });
-        return tb;
-    }
-
-    // ── Per-card handles + grip + focus ────────────────────────────────────
-    function equipCard(card){
-        if (card.dataset.bentoEquip) return; card.dataset.bentoEquip = '1';
-
-        const ctrls = document.createElement('div'); ctrls.className = 'bento-card-ctrls';
-        const grip = document.createElement('button'); grip.className = 'bento-ctrl-btn bento-ctrl-grip'; grip.type = 'button'; grip.title = 'Drag to reorder'; grip.textContent = '⠿';
-        const focus = document.createElement('button'); focus.className = 'bento-ctrl-btn'; focus.type = 'button'; focus.title = 'Expand / restore width'; focus.textContent = '⤢';
-        focus.addEventListener('click', () => {
-            const cur = widthOf(card);
-            if (cur >= 12) {
-                const prev = card.dataset.bentoPrevSpan;
-                if (prev === 'auto' || prev === undefined) delete card.dataset.bentoSpan; else card.dataset.bentoSpan = prev;
-            } else {
-                card.dataset.bentoPrevSpan = card.dataset.bentoSpan ? card.dataset.bentoSpan : 'auto';
-                card.dataset.bentoSpan = '12';
-            }
-            persistAll(); scheduleRelayout();
-        });
-        ctrls.appendChild(grip); ctrls.appendChild(focus); card.appendChild(ctrls);
-
-        // Horizontal (right edge) — changes WIDTH only; the packer re-derives the column.
-        const handle = document.createElement('div'); handle.className = 'bento-handle'; handle.tabIndex = 0;
-        handle.setAttribute('role','slider'); handle.setAttribute('aria-label','Resize card width'); card.appendChild(handle);
-        handle.addEventListener('pointerdown', e => {
-            if (!editing()) return; e.preventDefault();
-            const grid = gridOf();
-            const cs = getComputedStyle(grid); const colGap = parseFloat(cs.columnGap) || parseFloat(cs.gap) || 22;
-            const trackW = (grid.clientWidth - colGap * (COLS - 1)) / COLS;
-            const step = Math.max(1, trackW + colGap);
-            const start = widthOf(card), x0 = e.clientX; let cur = start;
-            card.classList.add('bento-drag-target');
-            startDrag(
-                ev => { const ns = clamp(start + Math.round((ev.clientX - x0) / step), 3, 12); if (ns !== cur) { cur = ns; card.dataset.bentoSpan = String(ns); scheduleRelayout(); } },
-                () => { card.classList.remove('bento-drag-target'); persistAll(); scheduleRelayout(); settle(); }
-            );
-        });
-        handle.addEventListener('keydown', e => {
-            if (!editing() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return; e.preventDefault();
-            card.dataset.bentoSpan = String(clamp(widthOf(card) + (e.key === 'ArrowRight' ? 1 : -1), 3, 12));
-            persistAll(); scheduleRelayout();
-        });
-
-        // Vertical (bottom edge) — sets a fixed height; the packer lifts the card below.
-        const handleV = document.createElement('div'); handleV.className = 'bento-handle-v'; handleV.tabIndex = 0;
-        handleV.setAttribute('role','slider'); handleV.setAttribute('aria-label','Resize card height'); card.appendChild(handleV);
-        handleV.addEventListener('pointerdown', e => {
-            if (!editing()) return; e.preventDefault(); e.stopPropagation();
-            const cs = getComputedStyle(card); const vpad = (parseFloat(cs.paddingTop)||0) + (parseFloat(cs.paddingBottom)||0);
-            const startH = card.getBoundingClientRect().height, y0 = e.clientY; const w = ensureWrap(card);
-            card.classList.add('bento-drag-target');
-            startDrag(
-                ev => { w.style.height = Math.max(40, clamp(startH + (ev.clientY - y0), V_MIN, V_MAX) - vpad) + 'px'; scheduleRelayout(); },
-                () => { card.classList.remove('bento-drag-target'); persistAll(); scheduleRelayout(); settle(); }
-            );
-        });
-        handleV.addEventListener('dblclick', () => { if (!editing()) return; clearWrap(card); persistAll(); scheduleRelayout(); });
-
-        // Reorder grip — physical DOM move; the packer re-packs in the new order.
-        grip.addEventListener('pointerdown', e => {
-            if (!editing()) return; e.preventDefault(); e.stopPropagation();
-            const grid = gridOf(); let dragged = card, lastTarget = null, lastBefore = null, raf = 0, lastEv = e;
-            card.style.pointerEvents = 'none'; card.classList.add('bento-drag-target');
-            startDrag(
-                ev => {
-                    lastEv = ev; if (raf) return;
-                    raf = requestAnimationFrame(() => {
-                        raf = 0;
-                        const el = document.elementFromPoint(lastEv.clientX, lastEv.clientY);
-                        const t = el && el.closest ? el.closest('.dash-card') : null;
-                        if (!t || t === dragged) return;
-                        const r = t.getBoundingClientRect(); const before = lastEv.clientY < r.top + r.height / 2;
-                        if (t === lastTarget && before === lastBefore) return;
-                        lastTarget = t; lastBefore = before;
-                        grid.insertBefore(dragged, before ? t : t.nextSibling);
-                        scheduleRelayout();
-                    });
-                },
-                () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } card.style.pointerEvents = ''; card.classList.remove('bento-drag-target'); dragged = null; persistAll(); scheduleRelayout(); settle(); }
-            );
-        });
-    }
-
-    // ── Apply saved layout (order → widths → heights → pack) ───────────────
-    function applySaved(){
-        if (document.body.classList.contains('bento-dragging')) return;
-        const o = load(); const grid = gridOf(); if (!grid) return;
-        // Fresh device (nothing saved yet) → keep the markup's data-bento-span
-        // defaults; only a real saved layout may override/strip them.
-        const hasSavedLayout = (Array.isArray(o.order) && o.order.length > 0) ||
-                               (o.spans && Object.keys(o.spans).length > 0) ||
-                               (o.heights && Object.keys(o.heights).length > 0);
-        if (Array.isArray(o.order) && o.order.length) {
-            // Re-append every card in saved order. Cards the editor doesn't
-            // track (Directive) must ride along in their original relative
-            // slot — re-appending only tracked ids used to orphan them to
-            // the front of the grid on every restore.
-            const pos = new Map(o.order.map((id, i) => [id, i]));
-            [...grid.children]
-                .filter(c => c.classList.contains('dash-card'))
-                .map((c, i) => ({ c, key: pos.has(idOf(c)) ? pos.get(idOf(c)) : i + 0.5 }))
-                .sort((a, b) => a.key - b.key)
-                .forEach(({ c }) => grid.appendChild(c));
-        }
-        const spans = o.spans || {}, heights = o.heights || {};
-        IDS.forEach(id => {
-            const c = cardById(id); if (!c) return;
-            if (typeof spans[id] === 'number') c.dataset.bentoSpan = String(spans[id]);
-            else if (hasSavedLayout) delete c.dataset.bentoSpan;
-            if (wide() && heights[id]) ensureWrap(c).style.height = heights[id] + 'px'; else clearWrap(c);
-        });
-        relayout();
-    }
-
-    function boot(){
-        const dash = document.getElementById('view-dashboard'); if (!dash || dash.dataset.bentoInit) return; dash.dataset.bentoInit = '1';
-        buildToolbar(dash);
-        IDS.forEach(id => { const c = cardById(id); if (c) equipCard(c); });
-        applySaved();
-        watchCards();
-        watchVisibility();
-        // Re-assert after first paint + a safety timeout (kills the load race),
-        // and again once charts have drawn (their height changes the pack).
-        requestAnimationFrame(() => requestAnimationFrame(() => { applySaved(); scheduleRelayout(); }));
-        setTimeout(() => { applySaved(); scheduleRelayout(); }, 160);
-        window.addEventListener('load', scheduleRelayout);
-        window.matchMedia(`(min-width: ${BP}px)`).addEventListener('change', applySaved);   // masonry on/off
-        window.matchMedia(`(min-width: ${BP2}px)`).addEventListener('change', scheduleRelayout); // 2-col ↔ 1-col default
-        window.addEventListener('resize', scheduleRelayout);
-        // Persistence + drag safety.
-        window.addEventListener('beforeunload', () => { try { persistAll(); } catch (e) {} });
-        window.addEventListener('blur', forceEndAllDrags);
-        document.addEventListener('visibilitychange', () => { if (document.hidden) forceEndAllDrags(); else scheduleRelayout(); });
-    }
-    ready(boot);
-})();
-</script>
-
-<script src="forest-bg.js" defer></script>
 
 <!-- ── View identity: the header H1, document.title and nav aria-current
      follow the active view. Pure observation — no app.js contract touched. -->

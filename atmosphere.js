@@ -49,7 +49,7 @@
     'view-settings': 'settings'
   };
   /* Overlays that get their own quiet plate instead of the focus dim. */
-  var LUNAR_SELECTORS = '#tuckin-overlay.active, #nightguard-modal.active, .bridge-pickup-overlay.active';
+  var LUNAR_SELECTORS = '#nightguard-modal.active';
 
   var root = document.documentElement;
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -168,7 +168,7 @@
      sits inside (or is) a tracked root, and childList records are skipped
      only when they are pure text churn (a tracked root is always an element,
      so text-only mutations can never surface or hide one). */
-  var RELEVANT = '.view-section, .modal-overlay, #tuckin-overlay, #nightguard-modal, .bridge-pickup-overlay';
+  var RELEVANT = '.view-section, .modal-overlay, #nightguard-modal';
   function recordsRelevant(records) {
     for (var i = 0; i < records.length; i++) {
       var r = records[i];

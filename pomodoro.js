@@ -137,11 +137,6 @@ function _ledgerCompleteBlock(secsDeep, opts) {
             window.Heartbeat.recordPactBlock(secsDeep / 60, subj);
         }
     } catch (_) {}
-    // Daily Directive: a completed deep-focus block pays +2 LU (2× in Hardcore)
-    // to the active subject (capped at 3 blocks/day/subject inside directive.js).
-    import('./directive.js').then(m => {
-        try { m.Directive.awardFocus(subj, { mul: escrowMul }); } catch (_) {}
-    }).catch(() => {});
 }
 
 function _ledgerForfeit(secsDeep) {
@@ -1254,12 +1249,6 @@ function _finalizeQuit(countForfeit) {
     lastTickAt = null;
     $('timer-status').textContent = countForfeit ? "Session Forfeit." : "Tracking Stopped.";
     hydrateFocusStats();
-    try {
-        const _h = new Date().getHours();
-        if ((_h >= 21 || _h < 5) && window.TuckIn && typeof window.TuckIn.renderDoor === 'function') {
-            window.TuckIn.renderDoor();
-        }
-    } catch (_) {}
     if (_resetPomoTimer) clearTimeout(_resetPomoTimer);
     _resetPomoTimer = setTimeout(() => resetPomoUI(), 1000);
 }
@@ -1381,12 +1370,6 @@ function handleTimerEnd() {
                 receipt
             );
         }
-        try {
-            const _h = new Date().getHours();
-            if ((_h >= 21 || _h < 5) && window.TuckIn && typeof window.TuckIn.renderDoor === 'function') {
-                window.TuckIn.renderDoor();
-            }
-        } catch (_) {}
     } else if (pomoState === 'BREAK') {
         currentSession++;
         // Gallery Break replaces the "☕ Break Over" popup: full reveal → quote
@@ -1549,7 +1532,6 @@ export function transitionToStopwatch() {
 }
 
 export function transitionToStudy() {
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     pomoState = 'STUDY';
     const studyVal = parseInt($('pomo-study').value) || 50;
     timerTotalSeconds = studyVal * 60;
@@ -1592,7 +1574,6 @@ export function transitionToStudy() {
 }
 
 export function transitionToBreak() {
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.pauseForInterruption === 'function') window.Metro.pauseForInterruption(); } catch (_) {}
     pomoState = 'BREAK';
     const breakVal = parseInt($('pomo-break').value) || 10;
     timerTotalSeconds = breakVal * 60;
@@ -1705,7 +1686,6 @@ export function quitTimer(force) {
 }
 
 export function resetPomoUI() {
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     pomoState = 'IDLE';
     syncFilterLock();
     GalleryBreak.abort();
@@ -2683,7 +2663,6 @@ function _afterPendingRecap(fn) {
 }
 
 function _startLockinBreak() {
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.pauseForInterruption === 'function') window.Metro.pauseForInterruption(); } catch (_) {}
     lockinSession.phase = 'BREAK';
     lockinSession.running = true;
     lockinSession.pendingScope = null;
@@ -2753,7 +2732,6 @@ function _endLockinBreak(natural = false) {
     _hideLockinBreakHud();
     _closeScopeModal();
     lockinSession.awaitingBreakSwitch = false;
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     if (!lockinSession.active) return;
     if (lockinSession.pendingScope) {
         _applyScopeToLockinSession(lockinSession.pendingScope);
@@ -2784,7 +2762,6 @@ export function endLockinSession() {
     lockinSession.running = false;
     try { GalleryBreak.abort(); } catch (_) {}
     _hideLockinBreakHud();
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     _setDeepWorkActive(false);
     const duelRes = _settleLockinDuel({ forfeit: false });
     _resetLockinState();
@@ -3048,7 +3025,6 @@ export function voidLockinBlock() {
     _removePaceGlow();
     try { GalleryBreak.abort(); } catch (_) {}
     _hideLockinBreakHud();
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     const duelForfeit = wasActive ? _settleLockinDuel({ forfeit: true }) : null;
     if (wasActive) {
         _ledgerForfeit(0);
@@ -3347,7 +3323,6 @@ function _finalizeBreakEndExit(graceExpired = false) {
     _closeScopeModal();
     lockinSession.awaitingBreakSwitch = false;
     try { GalleryBreak.abort(); } catch (_) {}
-    try { if (typeof window !== 'undefined' && window.Metro && typeof window.Metro.resumeAfterInterruption === 'function') window.Metro.resumeAfterInterruption(); } catch (_) {}
     _setDeepWorkActive(false);
     _finishLockinCycle({ blocksCompleted: completed });
     if (graceExpired && typeof window.__jmaxAppToast === 'function') {

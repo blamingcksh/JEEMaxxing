@@ -49,8 +49,6 @@ import {
     _invalidateMatrixCtx,
 } from './storage.js';
 
-import { Directive } from './directive.js';
-
 // Smart Mistake Report engine — post-mock tag × difficulty autopsy (pure).
 import { buildMockAutopsy } from './report.js';
 
@@ -636,7 +634,6 @@ function startMock(id) {
         m.status = 'in-progress';
     }
     persist();
-    try { Directive.refreshMockDay(); } catch (_) {}
     openRunner(m);
 }
 
@@ -876,7 +873,6 @@ win.mrDoSubmit = function (auto) {
     try { accumulateMockFocus(m); } catch (_) {}
     try { _recordMockCalibration(m); } catch (_) {}
     persist();
-    try { Directive.refreshMockDay(); } catch (_) {}
     if (auto) _toast('⏰ Time was up — the paper was auto-submitted.');
     showResults(m);
     _playMockRecap(m);
