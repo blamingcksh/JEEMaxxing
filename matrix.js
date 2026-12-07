@@ -5587,6 +5587,243 @@ export function renderErrorResolutionDashboard() {
     });
 }
 
+// ---------------------------------------------------------------------------
+//  Chubby Custom Blitz: Core Vault SR Integration & Friction Patching
+// ---------------------------------------------------------------------------
+
+export function captureVaultPreSnapshot(q) {
+    if (!q || typeof q !== 'object') return null;
+    const rawEF = Number(q.easeFactor);
+    const preSolveEF = Number.isFinite(rawEF) ? rawEF : 2.5;
+    let preSolveReps = 0;
+    let cortexSnapshot = null;
+    try {
+        const pre = hydrateMemory(q);
+        preSolveReps = Number(pre && pre.reps) || 0;
+    } catch (_) {}
+    try {
+        cortexSnapshot = preReviewSnapshot(q);
+    } catch (_) {
+        cortexSnapshot = null;
+    }
+    const dueInfo = getDueStatus(q);
+    return {
+        qId: q.id != null ? String(q.id) : '',
+        wasVault: Boolean(q.errorReason || q.status === 'error' || q.status === 'wrong'),
+        preSolveReps,
+        preSolveEF,
+        preSolveStatus: q.status || 'unsolved',
+        preSolveDue: Boolean(dueInfo && (dueInfo.status === 'ready' || dueInfo.status === 'due_soon')),
+        preLastReviewedAt: q.lastReviewedAt || null,
+        preInterval: Number.isFinite(Number(q.currentInterval)) ? Number(q.currentInterval) : 0,
+        preNextReviewAt: q.nextReviewAt || null,
+        preIsMastered: Boolean(q.isMastered),
+        cortexSnapshot,
+    };
+}
+
+export function commitVaultBlitzReview(q, preSnap, {
+    isCorrect,
+    timeSecs = 0,
+    activeSecs = 0,
+    frictionTypes = null,
+    autonomy = 'SOLO',
+    confidence = null,
+} = {}) {
+    if (!q || typeof q !== 'object') return null;
+    const snap = preSnap || captureVaultPreSnapshot(q);
+    const round1 = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : null);
+    const timeSpentMins = Math.round((Math.max(0, Number(timeSecs) || 0) / 60) * 10) / 10;
+
+    // Reverse Elo-bridge EF nudge (+0.15 / -0.20) so SM-2 evaluates pre-solve EF once
+    const preEF = Number.isFinite(snap.preSolveEF) ? snap.preSolveEF : (Number.isFinite(Number(q.easeFactor)) ? Number(q.easeFactor) : 2.5);
+    const bridgedEF = Number(q.easeFactor);
+    if (Number.isFinite(preEF) && Number.isFinite(bridgedEF) && preEF !== bridgedEF) {
+        const up = Math.min(3.0, preEF + 0.15);
+        const down = Math.max(1.3, preEF - 0.2);
+        if (Math.abs(bridgedEF - up) < 1e-9 || Math.abs(bridgedEF - down) < 1e-9) {
+            q.easeFactor = preEF;
+        }
+    }
+
+    // Lock first-attempt accuracy on true first attempt only
+    const vaultFirstReview = !Array.isArray(q.historyLogs) || q.historyLogs.length === 0;
+    if (!q.firstAttemptResult && vaultFirstReview) {
+        q.firstAttemptResult = isCorrect ? 'correct' : 'incorrect';
+    }
+
+    // Safe friction auto-default: 'PERFECT' only on correct solves; empty/unclassified on wrong solves
+    const frictionUsed = (Array.isArray(frictionTypes) && frictionTypes.length > 0)
+        ? [...frictionTypes]
+        : (isCorrect ? ['PERFECT'] : []);
+
+    // Early-review SR guard: if card is not due and reviewed < 12h ago, preserve interval & schedule
+    const dueNow = getDueStatus(q);
+    const isDue = Boolean(snap.preSolveDue || (dueNow && (dueNow.status === 'ready' || dueNow.status === 'due_soon')));
+    const prevRevMs = snap.preLastReviewedAt ? Date.parse(snap.preLastReviewedAt) : 0;
+    const isEarlyReview = !isDue && Number.isFinite(prevRevMs) && prevRevMs > 0 && (Date.now() - prevRevMs) < (12 * 3600 * 1000);
+
+    const resultStr = isCorrect ? 'correct' : 'incorrect';
+    const srResult = computeSR(q, {
+        result: resultStr,
+        autonomy,
+        frictionTypes: frictionUsed,
+        timeSpentMins,
+    });
+
+    let cortexSummary = null;
+    if (!isEarlyReview) {
+        q.currentInterval = srResult.newInterval;
+        q.easeFactor = srResult.newEaseFactor;
+        q.nextReviewAt = srResult.nextReviewAt;
+        q.isMastered = srResult.isMastered;
+
+        try {
+            cortexSummary = commitCortexReview(q, snap.cortexSnapshot, {
+                correct: Boolean(isCorrect),
+                vaultFirst: vaultFirstReview,
+            });
+            const preReps = Number(snap.preSolveReps) || 0;
+            const sched = (preReps >= 1 && isCorrect)
+                ? scheduleNextReview(q, {
+                    examDateMs: _examDateMsSafe(),
+                    chapterWeight: _cortexCtxChapterWeight,
+                })
+                : null;
+            if (typeof sched === 'string') {
+                const days = Math.max(0, (new Date(sched).getTime() - Date.now()) / 86400000);
+                if (Number.isFinite(days)) {
+                    q.currentInterval = days;
+                    q.nextReviewAt = sched;
+                    q.isMastered = days > 30 && q.easeFactor > 2.5 && Boolean(isCorrect);
+                }
+            }
+        } catch (_) {}
+
+        q.lastReviewedAt = new Date().toISOString();
+    } else {
+        q.currentInterval = snap.preInterval;
+        q.nextReviewAt = snap.preNextReviewAt;
+        q.easeFactor = preEF;
+        q.isMastered = snap.preIsMastered;
+        if (snap.preLastReviewedAt) q.lastReviewedAt = snap.preLastReviewedAt;
+    }
+
+    if (!Array.isArray(q.historyLogs)) q.historyLogs = [];
+    const logId = 'log-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
+    q.historyLogs.push({
+        id: logId,
+        timestamp: new Date().toISOString(),
+        result: resultStr,
+        autonomy,
+        frictionTypes: JSON.stringify(frictionUsed),
+        timeSpentMins,
+        performanceQ: srResult.performanceQ,
+        newInterval: Number(q.currentInterval) || 0,
+        newEaseFactor: Number(q.easeFactor) || preEF,
+        confidence: confidence || null,
+        ageAtSolveDays: snap.cortexSnapshot ? round1(snap.cortexSnapshot.ageAtSolveDays) : null,
+        dueAtMs: snap.cortexSnapshot ? snap.cortexSnapshot.dueMs : null,
+        daysOverdue: snap.cortexSnapshot ? round1(snap.cortexSnapshot.daysOverdue) : null,
+        rBefore: snap.cortexSnapshot ? Math.round(snap.cortexSnapshot.rBefore * 1000) / 1000 : null,
+        sBefore: snap.cortexSnapshot ? Math.round(snap.cortexSnapshot.sBefore * 1000) / 1000 : null,
+        ageClass: cortexSummary ? cortexSummary.ageClass : null,
+        spacingCredit: cortexSummary ? Math.round(cortexSummary.spacingCredit * 1000) / 1000 : 0,
+        earlyReviewGuarded: isEarlyReview,
+        fromChubbyBlitz: true,
+    });
+    if (q.historyLogs.length > 30) q.historyLogs = q.historyLogs.slice(-30);
+
+    q.srUpdatedAt = Date.now();
+
+    const subjKey = normSubjKeyStrict(q.subject);
+    try {
+        if (isCorrect && subjKey && typeof window !== 'undefined' && typeof window.__ckBumpTodayFix === 'function') {
+            window.__ckBumpTodayFix(subjKey);
+        }
+    } catch (_) {}
+
+    if (isCorrect && q.status !== 'solved') {
+        q.status = 'solved';
+        if (subjKey) {
+            changeCount(subjKey, 1);
+            q._solvedCredit = (Number(q._solvedCredit) || 0) + 1;
+        }
+    } else if (!isCorrect) {
+        q.status = 'error';
+        if (subjKey) {
+            const credit = Number(q._solvedCredit) || 0;
+            if (credit > 0) {
+                changeCount(subjKey, -credit);
+                q._solvedCredit = 0;
+            }
+        }
+    }
+
+    let hbRes = null;
+    try {
+        if (typeof window !== 'undefined' && window.Heartbeat) {
+            const act = Math.max(0, Number(activeSecs) || 0);
+            if (!isCorrect && typeof window.Heartbeat.recordFastWrongAttempt === 'function') {
+                window.Heartbeat.recordFastWrongAttempt(q, act);
+            }
+            if (typeof window.Heartbeat.recordProblemUnit === 'function') {
+                hbRes = window.Heartbeat.recordProblemUnit(q, isCorrect ? 'solve' : 'dissection', {
+                    wasAlreadySolved: snap.preSolveStatus === 'solved' || Boolean(q._hbEverSolved),
+                    isDue: Boolean(snap.preSolveDue),
+                    reason: q.errorReason,
+                    note: q.dissectionNote,
+                    activeSecs: act,
+                    fromVaultDrawer: true,
+                });
+            }
+        }
+    } catch (_) {}
+
+    _bumpBankRev();
+    try { document.dispatchEvent(new CustomEvent('error-matrix:bank-mutated')); } catch (_) {}
+    try { renderErrorMatrixFromBank(); } catch (_) {}
+    try { renderChapterDecayGrid(); } catch (_) {}
+
+    return {
+        logId,
+        earlyReviewGuarded: isEarlyReview,
+        frictionUsed,
+        hbRes,
+    };
+}
+
+export function patchVaultLogFriction(qId, logId, { frictionTypes, errorReason } = {}) {
+    if (qId == null) return false;
+    const q = AppState.questionBank.find(item => item && item.id != null && String(item.id) === String(qId));
+    if (!q) return false;
+
+    let changed = false;
+    if (Array.isArray(frictionTypes) && Array.isArray(q.historyLogs) && q.historyLogs.length > 0) {
+        const idx = logId
+            ? q.historyLogs.findIndex(l => l && String(l.id) === String(logId))
+            : (q.historyLogs.length - 1);
+        const targetIdx = idx >= 0 ? idx : (q.historyLogs.length - 1);
+        if (q.historyLogs[targetIdx]) {
+            q.historyLogs[targetIdx].frictionTypes = JSON.stringify(frictionTypes);
+            changed = true;
+        }
+    }
+    if (errorReason && ['conceptual', 'calculation', 'misread'].includes(errorReason)) {
+        q.errorReason = errorReason;
+        changed = true;
+    }
+    if (!changed) return false;
+
+    q.srUpdatedAt = Date.now();
+    _bumpBankRev();
+    try { document.dispatchEvent(new CustomEvent('error-matrix:bank-mutated')); } catch (_) {}
+    try { renderErrorMatrixFromBank(); } catch (_) {}
+    try { renderChapterDecayGrid(); } catch (_) {}
+    saveAllAsync().catch(console.error);
+    return true;
+}
+
 if (typeof window !== 'undefined') {
     window.openPracticeDrawer = openPracticeDrawer;
     window.closePracticeDrawer = closePracticeDrawer;

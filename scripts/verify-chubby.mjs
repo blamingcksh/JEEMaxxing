@@ -64,14 +64,15 @@ const page = await context.newPage();
 
 let decisionCalls = 0;
 let hydrogenCalls = 0;
-let forceHydrogen503 = false;
-let fallbackHydrogenCalls = 0;
+let hydrogenTestMode = null; // null | 'transient503' | 'heal400' | 'hard500'
+let hydrogenProbeCalls = 0;
+let hydrogenProbeRetriedWithoutThinking = false;
 
 page.on('pageerror', (e) => errors.push('pageerror: ' + String(e)));
 page.on('console', (m) => {
     if (m.type() === 'error') {
         const txt = m.text();
-        if (forceHydrogen503 && /Failed to load resource: the server responded with a status of (503|404)/i.test(txt)) {
+        if (hydrogenTestMode && /Failed to load resource: the server responded with a status of (400|404|500|503)/i.test(txt)) {
             return;
         }
         if (!/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|fontsource|accounts\.google|gsi/i.test(txt)) {
@@ -153,9 +154,32 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
     }
 
     if (url.includes('gemini-4-hydrogen:')) {
-        if (forceHydrogen503) {
-            fallbackHydrogenCalls++;
-            await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"message":"overloaded"}}' });
+        if (hydrogenTestMode === 'transient503') {
+            hydrogenProbeCalls++;
+            if (hydrogenProbeCalls === 1) {
+                await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"message":"overloaded"}}' });
+                return;
+            }
+            const sse = 'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Recovered on Hydrogen.' }] } }] }) + '\n\n';
+            await route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse });
+            return;
+        }
+        if (hydrogenTestMode === 'heal400') {
+            hydrogenProbeCalls++;
+            let parsedBody = {};
+            try { parsedBody = JSON.parse(postData || '{}'); } catch (_) {}
+            if (hydrogenProbeCalls === 1) {
+                await route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":{"message":"invalid thinkingConfig"}}' });
+                return;
+            }
+            hydrogenProbeRetriedWithoutThinking = !(parsedBody?.generationConfig && 'thinkingConfig' in parsedBody.generationConfig);
+            const sse = 'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Self-healed on Hydrogen.' }] } }] }) + '\n\n';
+            await route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse });
+            return;
+        }
+        if (hydrogenTestMode === 'hard500') {
+            hydrogenProbeCalls++;
+            await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"internal error"}}' });
             return;
         }
         hydrogenCalls++;
@@ -227,6 +251,8 @@ try {
                 id: 'jee-phys-rot-q1',
                 subject: 'physics',
                 chapter: 'Rotational Mechanics',
+                type: 'numeric',
+                correctAnswer: '42',
                 status: 'wrong',
                 firstAttemptResult: 'incorrect',
                 errorReason: 'calculation',
@@ -234,6 +260,10 @@ try {
                 qElo: 1880,
                 tags: ['Torque', 'Rolling'],
                 extractedText: 'A solid cylinder rolls without slipping down an inclined plane of angle theta.',
+                currentInterval: 5,
+                easeFactor: 2.5,
+                lastReviewedAt: new Date(now - 2 * 3600 * 1000).toISOString(),
+                nextReviewAt: new Date(now + 5 * 86400000).toISOString(),
                 lastSolvedAt: iso(1),
                 historyLogs: [{ timestamp: iso(1), result: 'incorrect', frictionTypes: '["CALC"]', timeSpentMins: 7 }],
             },
@@ -241,6 +271,8 @@ try {
                 id: 'jee-phys-rot-q2',
                 subject: 'physics',
                 chapter: 'Rotational Mechanics',
+                type: 'numeric',
+                correctAnswer: '10',
                 status: 'solved',
                 firstAttemptResult: 'correct',
                 timeTaken: 180,
@@ -367,19 +399,39 @@ try {
     check(synthState.lane === 'synthesis' && synthState.mood === 'synthesized' && Number(synthState.barOp) > 0,
         'Synthesis lane activates Hydrogen shimmer bar & Ferro synthesized mood');
 
-    // Verify 503 fallback never burns a second Hydrogen RPD call and shows clean badge without error details
-    forceHydrogen503 = true;
-    const fbRes = await page.evaluate(async () => {
+    // Verify Hydrogen self-healing (transient 503 + 400 thinkingConfig strip) and clean 500 fallback without double RPD burn
+    const invokeSynth = () => page.evaluate(async () => {
         const api = await import('./chubby-api.js');
         return api.streamHydrogenSynthesis('test-gemini-key-123', {
             contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
-            generationConfig: { thinkingConfig: { thinkingLevel: 'MEDIUM' } },
+            generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
         });
     });
+
+    hydrogenTestMode = 'transient503';
+    hydrogenProbeCalls = 0;
+    const t503Res = await invokeSynth();
     await page.waitForTimeout(50);
-    forceHydrogen503 = false;
-    check(fallbackHydrogenCalls === 1 && fbRes.modelBadge === '2.5-FLASH FALLBACK',
-        `Hydrogen 503 hits Hydrogen once and cleanly falls back to 2.5-Flash (calls=${fallbackHydrogenCalls}, badge="${fbRes.modelBadge}")`);
+    hydrogenTestMode = null;
+    check(hydrogenProbeCalls === 2 && t503Res.modelBadge === 'HYDROGEN',
+        `Transient Hydrogen 503 retries once after backoff and stays on HYDROGEN (calls=${hydrogenProbeCalls}, badge="${t503Res.modelBadge}")`);
+
+    hydrogenTestMode = 'heal400';
+    hydrogenProbeCalls = 0;
+    hydrogenProbeRetriedWithoutThinking = false;
+    const h400Res = await invokeSynth();
+    await page.waitForTimeout(50);
+    hydrogenTestMode = null;
+    check(hydrogenProbeCalls === 2 && hydrogenProbeRetriedWithoutThinking && h400Res.modelBadge === 'HYDROGEN',
+        `Hydrogen 400 strips thinkingConfig and self-heals on HYDROGEN (calls=${hydrogenProbeCalls}, badge="${h400Res.modelBadge}")`);
+
+    hydrogenTestMode = 'hard500';
+    hydrogenProbeCalls = 0;
+    const fbRes = await invokeSynth();
+    await page.waitForTimeout(50);
+    hydrogenTestMode = null;
+    check(hydrogenProbeCalls === 1 && fbRes.modelBadge === '2.5-FLASH FALLBACK',
+        `Hydrogen 500 hits Hydrogen once (0 extra RPD burn) and falls back to 2.5-Flash (calls=${hydrogenProbeCalls}, badge="${fbRes.modelBadge}")`);
 
     // Toggle Evidence drawer open for visual QA screenshot
     await page.click('#chubby-toggle-evidence');
@@ -414,6 +466,135 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
 
+    console.log('── [5b] Chubby Custom Timed Blitz + Core Vault Parity + Practice History Tab ──');
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    await page.click('#chubby-tab-ask');
+    await page.fill('#chubby-input', 'show me questions of the chapter i spend the most time on');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-q-row', { timeout: 5000 });
+
+    const callsBeforeBlitz = decisionCalls + hydrogenCalls;
+    await page.fill('#chubby-input', 'pick 2 out of them and make me a 10 min blitz');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-blitz-preview', { timeout: 5000 });
+
+    const previewInfo = await page.evaluate(() => ({
+        title: document.querySelector('.chubby-blitz-preview .chubby-headline')?.textContent || '',
+        items: document.querySelectorAll('.chubby-blitz-item').length,
+        vaultTags: document.querySelectorAll('.chubby-blitz-preview .chubby-vault-tag').length,
+    }));
+    check(decisionCalls + hydrogenCalls === callsBeforeBlitz, 'Blitz command parses follow-up workingSet locally with 0 extra API calls');
+    check(previewInfo.items === 2 && previewInfo.vaultTags === 1 && previewInfo.title.includes('2'),
+        `1-Tap Blitz Preview Card shows 2 questions (1 VAULT) (${previewInfo.title})`);
+
+    const q1NextBefore = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const q = storage.AppState.questionBank.find(x => x.id === 'jee-phys-rot-q1');
+        return { interval: q.currentInterval, nextReviewAt: q.nextReviewAt };
+    });
+
+    await page.click('#chubby-start-blitz-btn');
+    await page.waitForSelector('#practice-modal.active', { timeout: 5000 });
+    await page.waitForTimeout(200);
+
+    const launchState = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const hud = document.getElementById('pq-blitz-hud');
+        const idbPr = await storage.idbGet('chubby_practices');
+        return {
+            hudVisible: Boolean(hud && !hud.hidden && hud.textContent.includes('⚡')),
+            locked: storage.SessionFocus.has('practice'),
+            firstStatus: Array.isArray(idbPr) && idbPr[0] ? idbPr[0].status : null,
+            firstItems: Array.isArray(idbPr) && idbPr[0] ? idbPr[0].items.length : -1,
+        };
+    });
+    check(launchState.hudVisible && launchState.locked && launchState.firstStatus === 'in_progress' && launchState.firstItems === 0,
+        'Blitz launches unified modal, acquires SessionFocus, and persists status="in_progress" to IDB immediately');
+
+    // Submit Q1 (Vault item, not due, <12h) WRONG
+    await page.fill('#numeric-answer-input', '99');
+    await page.click('#practice-submit-btn');
+    await page.waitForTimeout(250);
+
+    const afterQ1 = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const q1 = storage.AppState.questionBank.find(x => x.id === 'jee-phys-rot-q1');
+        const lastLog = q1.historyLogs[q1.historyLogs.length - 1];
+        const idbPr = await storage.idbGet('chubby_practices');
+        return {
+            interval: q1.currentInterval,
+            nextReviewAt: q1.nextReviewAt,
+            lastFriction: lastLog ? lastLog.frictionTypes : null,
+            earlyGuardedLog: Boolean(lastLog && lastLog.earlyReviewGuarded),
+            idbItems: Array.isArray(idbPr) && idbPr[0] ? idbPr[0].items.length : 0,
+            idbItemFriction: Array.isArray(idbPr) && idbPr[0]?.items?.[0]?.friction,
+        };
+    });
+    check(afterQ1.idbItems === 1 && afterQ1.lastFriction === '[]' && afterQ1.idbItemFriction.length === 0,
+        'Q1 wrong Vault submit commits atomically to IDB and stores empty unclassified friction (never fabricated)');
+    check(afterQ1.earlyGuardedLog && afterQ1.interval === q1NextBefore.interval && afterQ1.nextReviewAt === q1NextBefore.nextReviewAt,
+        'Early-review SR guard (<12h non-due Vault card) preserves currentInterval and nextReviewAt');
+
+    // Next -> Q2 (normal bank item) CORRECT -> finish Blitz
+    await page.click('#practice-continue-btn');
+    await page.waitForTimeout(150);
+    await page.fill('#numeric-answer-input', '10');
+    await page.click('#practice-submit-btn');
+    await page.waitForTimeout(150);
+    await page.click('#practice-continue-btn');
+
+    await page.waitForSelector('#chubby-overlay.is-open .chubby-autopsy-card', { timeout: 6000 });
+    const postBlitz = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        await storage.flushSaves();
+        const idbPr = await storage.idbGet('chubby_practices');
+        const cardText = document.querySelector('.chubby-autopsy-card')?.textContent || '';
+        return {
+            unlocked: !storage.SessionFocus.has('practice'),
+            status: idbPr?.[0]?.status,
+            itemsLen: idbPr?.[0]?.items?.length,
+            cardText,
+        };
+    });
+    check(postBlitz.unlocked && postBlitz.status === 'completed' && postBlitz.itemsLen === 2,
+        `Blitz teardown releases SessionFocus and marks chubby_practices "completed" (unlocked=${postBlitz.unlocked}, status=${postBlitz.status}, items=${postBlitz.itemsLen})`);
+    check(postBlitz.cardText.includes('1/2 hit') && postBlitz.cardText.includes('SR interval preserved'),
+        'Practice History tab auto-opens Autopsy card with accuracy, speed delta, and SR guard note');
+
+    // Patch friction on Q1 directly from Autopsy card -> updates core bank historyLogs
+    await page.click('[data-autopsy-tag="CALC"]');
+    await page.waitForTimeout(200);
+    const patchedFric = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const q1 = storage.AppState.questionBank.find(x => x.id === 'jee-phys-rot-q1');
+        return q1.historyLogs[q1.historyLogs.length - 1]?.frictionTypes;
+    });
+    check(patchedFric === '["CALC"]', `Autopsy fault pill patches core Vault historyLogs friction (got ${patchedFric})`);
+
+    // Verify orphaned in_progress run auto-seals as 'aborted' when Practice tab reconciles
+    const orphanStatus = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        storage.AppState.chubbyPractices.push({
+            sessionId: 'orphan_1',
+            title: 'Orphaned Blitz',
+            kind: 'blitz',
+            status: 'in_progress',
+            startedAt: Date.now() - 60000,
+            updatedAt: Date.now() - 60000,
+            plannedCount: 1,
+            plannedQids: ['jee-phys-rot-q1'],
+            items: [],
+        });
+        window.Chubby.switchTab('practice');
+        return storage.AppState.chubbyPractices.find(s => s.sessionId === 'orphan_1')?.status;
+    });
+    check(orphanStatus === 'aborted', `Orphaned in_progress run auto-seals as "aborted" (got ${orphanStatus})`);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-practice-desktop.png') });
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+
     console.log('── [6] Active Timer Lockout & Flatline Wipe ──');
     const blockTest = await page.evaluate(async () => {
         const storage = await import('./storage.js');
@@ -427,15 +608,17 @@ try {
     check(blockTest.opened === false && blockTest.isOpen === false && blockTest.whisperText.includes('CHUBBY LOCKED'),
         'Active question timer strictly blocks Chubby and displays lock whisper');
 
-    // Flatline wipe clears chubby_history from IDB and memory
+    // Flatline wipe clears chubby_history and chubby_practices from IDB and memory
     const postWipe = await page.evaluate(async () => {
         const storage = await import('./storage.js');
         await storage.wipeAllAppData();
         const idbVal = await storage.idbGet('chubby_history');
+        const idbPr = await storage.idbGet('chubby_practices');
         const memHist = await window.Chubby.getHistory();
-        return { idbVal, memLen: memHist.length };
+        return { idbVal, idbPr, memLen: memHist.length, memPrLen: storage.AppState.chubbyPractices.length };
     });
-    check(postWipe.idbVal === null && postWipe.memLen === 0, 'Flatline wipeAllAppData() erases chubby_history from IDB and memory');
+    check(postWipe.idbVal === null && postWipe.idbPr === null && postWipe.memLen === 0 && postWipe.memPrLen === 0,
+        'Flatline wipeAllAppData() erases chubby_history and chubby_practices from IDB and memory');
 
     console.log('── [7] Mobile 2-Finger Hold Feedback & Coarse-Pointer Layout (390×844) ──');
     const mobContext = await browser.newContext({

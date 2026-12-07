@@ -15,7 +15,13 @@ import {
     computeSnapshotDiff,
     generateSuggestedPrompts,
     generateLiveGreeting,
+    parseBlitzCommand,
+    buildBlitzAutopsySummary,
 } from '../chubby-engine.js';
+import {
+    mergeChubbyPractices,
+    finalizeStaleChubbyPractices,
+} from '../storage.js';
 
 let pass = 0;
 let fail = 0;
@@ -258,6 +264,57 @@ const gTopChap = generateLiveGreeting({
 ok(gTopChap.includes('Rotational Mechanics') && gTopChap.length <= 95, 'live greeting highlights top timed chapter under 95 chars');
 const gEmpty = generateLiveGreeting({ questions: [] });
 ok(gEmpty.length > 10 && gEmpty.length <= 95, 'live greeting falls back cleanly on empty bank');
+
+console.log('── [6] Chubby Custom Blitz Parser, Merge & Autopsy ──');
+const mockBankQuestion = {
+    id: 'jee-mock-99',
+    subject: 'physics',
+    chapter: 'Rotational Mechanics',
+    status: 'wrong',
+    mockSource: 'mock-1',
+    timeTaken: 999,
+};
+const blitzSnap = {
+    ...snapshot,
+    questions: [...fixtureQuestions, mockBankQuestion],
+};
+const blitzCmd = parseBlitzCommand('pick 2 out of them and make me a 10 min blitz', {
+    questionIds: resTop.rawCandidateQuestions.map(q => q.id).concat(['jee-mock-99']),
+    resolvedChapter: 'Rotational Mechanics',
+    filters: resTop.filters,
+}, blitzSnap);
+ok(blitzCmd && blitzCmd.isBlitzCommand, 'parseBlitzCommand detects follow-up Blitz prompt');
+ok(blitzCmd.count === 2 && blitzCmd.durationSecs === 600, `parses count=2 and duration=600s (got count=${blitzCmd?.count}, dur=${blitzCmd?.durationSecs})`);
+ok(!blitzCmd.questionIds.includes('jee-mock-99'), 'parseBlitzCommand excludes mock questions by default');
+
+const standaloneBlitz = parseBlitzCommand('generate a 5 min blitz of 2 wrong GOC questions', null, blitzSnap);
+ok(standaloneBlitz && standaloneBlitz.questionIds.includes('jee-chem-goc-q1') && standaloneBlitz.durationSecs === 300,
+    'parseBlitzCommand resolves standalone chapter + wrong + duration');
+
+const mergedPractices = mergeChubbyPractices(
+    [{ sessionId: 's1', startedAt: 100, updatedAt: 120, status: 'in_progress', items: [{ qid: 'a' }] }],
+    [
+        { sessionId: 's1', startedAt: 100, updatedAt: 150, status: 'completed', items: [{ qid: 'a' }, { qid: 'b' }] },
+        { sessionId: 's2', startedAt: 200, updatedAt: 200, status: 'in_progress', items: [] },
+    ],
+    200
+);
+ok(mergedPractices.length === 2 && mergedPractices.find(s => s.sessionId === 's1')?.status === 'completed',
+    'mergeChubbyPractices merges union by sessionId picking richer completed record');
+
+const staleSealed = finalizeStaleChubbyPractices(mergedPractices, null, 999);
+ok(staleSealed.changed && staleSealed.list.every(s => s.status !== 'in_progress'),
+    'finalizeStaleChubbyPractices seals orphaned in_progress sessions as aborted');
+
+const autopsy = buildBlitzAutopsySummary({
+    plannedCount: 2,
+    items: [
+        { qid: 'q1', wasVault: true, result: 'incorrect', prevTimeSecs: 420, runTimeSecs: 180, friction: [], earlyReviewGuarded: true },
+        { qid: 'q2', wasVault: false, result: 'correct', prevTimeSecs: 180, runTimeSecs: 90, friction: ['PERFECT'], earlyReviewGuarded: false },
+    ],
+});
+ok(autopsy.correct === 1 && autopsy.timeDeltaSecs === -330 && autopsy.earlyGuardedCount === 1 && autopsy.unclassifiedWrongCount === 1,
+    'buildBlitzAutopsySummary computes speed delta, early SR guard count, and unclassified wrong count');
 
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

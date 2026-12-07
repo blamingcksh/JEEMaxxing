@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v180 — Add CHUBBY read-only dual-model AI mode
-const VERSION = 'jeemax-v180';
+// v182 — CHUBBY Custom Timed Blitz, Practice History Tab & Core Vault SR Parity
+const VERSION = 'jeemax-v182';
 
 const SHELL = [
   './',

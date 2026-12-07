@@ -13,6 +13,7 @@ import {
     studySecs,
     MODEL_FALLBACK,
     saveAllAsync, flushSaves, loadDataAsync,
+    mergeChubbyPractices,
     idbGetMany,
     idbSet, idbGet,
     callGeminiWithFallback, cropImageFromBBox,
@@ -163,6 +164,10 @@ import {
     renderChapterDecayGrid,
     renderChapterProgressList,
     openChapterProgress,
+    // ── Chubby Custom Blitz core Vault SR integration ──
+    captureVaultPreSnapshot,
+    commitVaultBlitzReview,
+    patchVaultLogFriction,
 } from './matrix.js';
 
 
@@ -6699,6 +6704,289 @@ export function startPracticeWithQuestion(questions, index, opts = null) {
     { const _hb = document.getElementById('hide-photo-toggle'); if (_hb) _hb.innerHTML = '🖼&nbsp;&nbsp;Hide Image'; }
 }
 
+// ==================== CHUBBY CUSTOM BLITZ RUNNER ====================
+
+function _syncBlitzHud() {
+    const hud = document.getElementById('pq-blitz-hud');
+    if (!hud) return;
+    const blitz = AppState.chubbyBlitz;
+    if (!blitz) {
+        hud.hidden = true;
+        hud.textContent = '';
+        hud.classList.remove('is-warn', 'is-crit');
+        return;
+    }
+    const idx = Math.max(0, Number(AppState.currentPracticeIndex) || 0);
+    const total = Array.isArray(AppState.practiceQuestions) ? AppState.practiceQuestions.length : (blitz.recordRef?.plannedCount || 1);
+    const stepStr = `${Math.min(idx + 1, total)}/${total}`;
+    if (blitz.durationSecs > 0) {
+        const rem = Math.max(0, Math.round(blitz.remainingSecs));
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        const tStr = `${m}:${String(s).padStart(2, '0')}`;
+        hud.textContent = `⚡ ${tStr} · ${stepStr}`;
+        hud.classList.toggle('is-warn', rem <= Math.max(60, Math.round(blitz.durationSecs * 0.2)) && rem > 30);
+        hud.classList.toggle('is-crit', rem <= 30);
+    } else {
+        hud.textContent = `⚡ ${stepStr}`;
+        hud.classList.remove('is-warn', 'is-crit');
+    }
+    hud.hidden = false;
+}
+
+function _recordChubbyBlitzItem(idx, q, { isCorrect, solveSecs = 0, eloResult = null, vaultRes = null, hbRes = null } = {}) {
+    const blitz = AppState.chubbyBlitz;
+    if (!blitz || !blitz.recordRef || !q) return;
+    const meta = blitz.questionMeta && blitz.questionMeta[idx] ? blitz.questionMeta[idx] : {};
+    const qid = q.id != null ? String(q.id) : String(meta.qid || '');
+    const runSecs = Math.max(0, Math.round(Number(solveSecs) || 0));
+    const prevSecs = Math.max(0, Math.round(Number(meta.prevTimeSecs) || 0));
+
+    const item = {
+        qid,
+        subject: _normalizeSubjectKey(q.subject),
+        chapter: q.chapter || 'Uncategorized',
+        tier: getEloBand(Number(q.qElo))?.split('_')[0] || 'Unrated',
+        wasVault: Boolean(meta.wasVault),
+        result: isCorrect ? 'correct' : 'incorrect',
+        prevTimeSecs: prevSecs,
+        runTimeSecs: runSecs,
+        eloDelta: eloResult && Number.isFinite(Number(eloResult.userDelta)) ? Math.round(Number(eloResult.userDelta)) : 0,
+        earlyReviewGuarded: Boolean(vaultRes && vaultRes.earlyReviewGuarded),
+        logId: vaultRes && vaultRes.logId ? vaultRes.logId : null,
+        friction: vaultRes && Array.isArray(vaultRes.frictionUsed) ? [...vaultRes.frictionUsed] : (isCorrect ? ['PERFECT'] : []),
+        hbCredited: Boolean(hbRes && hbRes.credited),
+        hbReason: hbRes && (hbRes.antiExploitReason || hbRes.reason) ? String(hbRes.antiExploitReason || hbRes.reason) : null,
+        submittedAt: Date.now(),
+    };
+
+    const items = Array.isArray(blitz.recordRef.items) ? blitz.recordRef.items : [];
+    const existingIdx = items.findIndex(it => it && String(it.qid) === qid);
+    if (existingIdx >= 0) items[existingIdx] = item;
+    else items.push(item);
+
+    blitz.recordRef.items = items;
+    blitz.recordRef.updatedAt = Date.now();
+    blitz.recordRef.stats = {
+        submitted: items.length,
+        correct: items.filter(it => it.result === 'correct').length,
+        wrong: items.filter(it => it.result === 'incorrect').length,
+        timedOut: blitz.recordRef.stats?.timedOut || 0,
+        totalRunSecs: items.reduce((s, it) => s + (Number(it.runTimeSecs) || 0), 0),
+        totalPrevSecs: items.reduce((s, it) => s + (Number(it.prevTimeSecs) || 0), 0),
+    };
+}
+
+export function startChubbyBlitzSession(spec = {}) {
+    const ids = Array.isArray(spec.questionIds) ? spec.questionIds.map(String) : [];
+    const bank = Array.isArray(AppState.questionBank) ? AppState.questionBank : [];
+    const liveById = new Map(bank.filter(q => q && q.id != null).map(q => [String(q.id), q]));
+    const liveQuestions = [];
+    for (const id of ids) {
+        const q = liveById.get(id);
+        if (q && !liveQuestions.includes(q)) liveQuestions.push(q);
+    }
+    if (liveQuestions.length === 0) return null;
+
+    if (AppState.chubbyBlitz && !AppState.chubbyBlitz.tearingDown) {
+        try { finishChubbyBlitzSession('aborted'); } catch (_) {}
+    }
+
+    const nowMs = Date.now();
+    const sessionId = `blitz_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+    const durationSecs = Number.isFinite(Number(spec.durationSecs)) && Number(spec.durationSecs) > 0
+        ? Math.round(Number(spec.durationSecs))
+        : 0;
+
+    const record = {
+        sessionId,
+        title: String(spec.title || `Custom Blitz (${liveQuestions.length})`),
+        sourcePrompt: String(spec.sourcePrompt || ''),
+        kind: 'blitz',
+        status: 'in_progress',
+        durationSecs,
+        startedAt: nowMs,
+        endedAt: null,
+        updatedAt: nowMs,
+        plannedCount: liveQuestions.length,
+        plannedQids: liveQuestions.map(q => String(q.id)),
+        items: [],
+        stats: {
+            submitted: 0,
+            correct: 0,
+            wrong: 0,
+            timedOut: 0,
+            totalRunSecs: 0,
+            totalPrevSecs: 0,
+        },
+    };
+
+    // Write status: 'in_progress' immediately at launch (protects against tab kill / crash)
+    AppState.chubbyPractices = mergeChubbyPractices([record], AppState.chubbyPractices, 200);
+    saveAllAsync().catch(console.error);
+    flushSaves().catch(console.error);
+
+    const questionMeta = liveQuestions.map((q) => {
+        const wasVault = Boolean(q && (q.errorReason || q.status === 'error' || q.status === 'wrong'));
+        return {
+            qid: String(q.id),
+            wasVault,
+            prevTimeSecs: Math.max(0, Math.round(Number(q.timeTaken) || 0)),
+            preSnap: wasVault ? captureVaultPreSnapshot(q) : null,
+        };
+    });
+
+    const firstQ = liveQuestions[0];
+    _resetSessionRecap({ subject: firstQ && firstQ.subject, chapter: firstQ && firstQ.chapter, mode: 'standard' });
+    AppState.practiceFlowMode = 'standard';
+    AppState._flowSessionActive = false;
+    _stampServedMode('standard');
+    _destroyLiveFlowSlider();
+    _modeAdaptive.targetPwin = null;
+    _pqClearFailBeat();
+    _pqResetRematchSession();
+    _pqStandardMaxIdx = 0;
+
+    AppState.chubbyBlitz = {
+        sessionId,
+        title: record.title,
+        durationSecs,
+        remainingSecs: durationSecs,
+        timerId: null,
+        startedAt: nowMs,
+        questionMeta,
+        recordRef: record,
+        tearingDown: false,
+    };
+
+    AppState.practiceQuestions = liveQuestions;
+    AppState.currentPracticeIndex = 0;
+    AppState.practiceSubmittedFlags = new Array(liveQuestions.length).fill(false);
+    AppState._pqHealthByIdx = {};
+    AppState._pqEloByIdx = {};
+    AppState._pqCritByIdx = {};
+    AppState._pqAttemptSnapByIdx = {};
+    AppState._pqKeyUpdatedByIdx = {};
+    AppState._pqHealthBefore = null;
+    AppState._pqElo = null;
+    window._pendingSolveConfidence = null;
+
+    if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
+    AppState.practiceSeconds = 0;
+    AppState.practiceActiveSeconds = 0;
+    AppState._frozenActiveSeconds = 0;
+    AppState._pqRevealBypassedMcqByIdx = {};
+    AppState.practiceDisplayOffset = 0;
+    updatePracticeTimerDisplay();
+    AppState.practiceTimer = setInterval(() => {
+        _tickPracticeTimerSecond();
+        updatePracticeTimerDisplay();
+    }, 1000);
+
+    if (durationSecs > 0) {
+        AppState.chubbyBlitz.timerId = setInterval(() => {
+            const b = AppState.chubbyBlitz;
+            if (!b || b.tearingDown) return;
+            b.remainingSecs = Math.max(0, b.remainingSecs - 1);
+            _syncBlitzHud();
+            if (b.remainingSecs <= 0) {
+                finishChubbyBlitzSession('timed_out');
+            }
+        }, 1000);
+    }
+
+    renderPracticeQuestionModal();
+    _renderModeFooter();
+    openModal('practice-modal');
+    _syncBlitzHud();
+    AppState.photoHidden = false;
+    { const _hb = document.getElementById('hide-photo-toggle'); if (_hb) _hb.innerHTML = '🖼&nbsp;&nbsp;Hide Image'; }
+    return sessionId;
+}
+
+export function finishChubbyBlitzSession(reason = 'completed') {
+    const blitz = AppState.chubbyBlitz;
+    if (!blitz || blitz.tearingDown) return null;
+    blitz.tearingDown = true;
+
+    const sessionId = blitz.sessionId;
+    try {
+        try {
+            const curIdx = AppState.currentPracticeIndex;
+            const curQ = (AppState.practiceQuestions && curIdx != null) ? AppState.practiceQuestions[curIdx] : null;
+            _markAbandonedRevealPeek(curQ, curIdx);
+        } catch (_) {}
+
+        const rec = blitz.recordRef;
+        if (rec) {
+            const submittedCount = Array.isArray(rec.items) ? rec.items.length : 0;
+            rec.status = (reason === 'timed_out' || reason === 'completed' || reason === 'aborted')
+                ? reason
+                : (submittedCount >= rec.plannedCount ? 'completed' : 'aborted');
+            rec.endedAt = Date.now();
+            rec.updatedAt = rec.endedAt;
+            rec.stats = rec.stats || { submitted: submittedCount, correct: 0, wrong: 0, timedOut: 0, totalRunSecs: 0, totalPrevSecs: 0 };
+            rec.stats.submitted = submittedCount;
+            rec.stats.timedOut = Math.max(0, (rec.plannedCount || 0) - submittedCount);
+            AppState.chubbyPractices = mergeChubbyPractices([rec], AppState.chubbyPractices, 200);
+        }
+        saveAllAsync().catch(console.error);
+        flushSaves().catch(console.error);
+    } finally {
+        if (blitz.timerId) {
+            try { clearInterval(blitz.timerId); } catch (_) {}
+            blitz.timerId = null;
+        }
+        if (AppState.practiceTimer) {
+            try { clearInterval(AppState.practiceTimer); } catch (_) {}
+            AppState.practiceTimer = null;
+        }
+        AppState.chubbyBlitz = null;
+        AppState._pqPendingSelfReportByIdx = {};
+        AppState._pqRevealBypassedMcqByIdx = {};
+        AppState._frozenActiveSeconds = 0;
+        AppState.practiceDisplayOffset = 0;
+        AppState._flowSessionActive = false;
+        _stampServedMode('standard');
+        _syncBlitzHud();
+
+        try { closeModalStr('practice-modal'); } catch (_) {}
+        try { document.body.classList.remove('pq-active', 'immersive-active'); } catch (_) {}
+        try { SessionFocus.release('practice'); } catch (_) {}
+        _pqClearFailBeat();
+        AppState._pqHealthByIdx = {};
+        AppState._pqEloByIdx = {};
+        AppState._pqCritByIdx = {};
+        AppState._pqAttemptSnapByIdx = {};
+        AppState._pqKeyUpdatedByIdx = {};
+        AppState._pqHealthBefore = null;
+        AppState._pqElo = null;
+        window.__lastQuestionPickedWithLifeline = false;
+        window._pendingSolveConfidence = null;
+        try { _clearModeHistory(); } catch (_) {}
+        try { _pqResetRematchSession(); } catch (_) {}
+
+        try {
+            const qListView = document.getElementById('practice-question-list-view');
+            if (qListView && qListView.classList.contains('active')) showQuestionList();
+            const chView = document.getElementById('practice-chapters-view');
+            if (chView && chView.classList.contains('active')) renderChaptersList();
+        } catch (_) {}
+    }
+
+    try {
+        setTimeout(() => {
+            try {
+                if (typeof window !== 'undefined' && window.Chubby && typeof window.Chubby.openPracticeAutopsy === 'function') {
+                    window.Chubby.openPracticeAutopsy(sessionId);
+                }
+            } catch (_) {}
+        }, 60);
+    } catch (_) {}
+
+    return sessionId;
+}
+
 // ==================== BOUNTY HUNT ====================
 export function getHistoricalBountyTimeLimit(q) {
     return 180;
@@ -12800,7 +13088,9 @@ export function practiceSubmit() {
 
     const _idx = AppState.currentPracticeIndex;
     const _q = AppState.currentQ;
-    const rematchEntry = _pqIsActiveRematch(_q, _idx);
+    const _blitz = AppState.chubbyBlitz;
+    const _blitzMeta = _blitz && _blitz.questionMeta ? _blitz.questionMeta[_idx] : null;
+    const rematchEntry = _blitz ? null : _pqIsActiveRematch(_q, _idx);
 
     AppState.practiceSubmittedFlags[_idx] = true;
     if (!rematchEntry) _q.timeTaken = AppState.practiceSeconds;
@@ -12867,25 +13157,81 @@ export function practiceSubmit() {
         return;
     }
 
+    if (_blitz && _blitzMeta && _blitzMeta.wasVault) {
+        let _eloResultVault = null;
+        try {
+            _eloResultVault = calculateEloMigration(
+                _q.subject,
+                AppState.practiceSeconds,
+                (gradedScore != null && !isCorrect) ? gradedScore : (isCorrect ? 1 : 0),
+                _getChapterHealth(_q.subject, _q.chapter),
+                _q
+            );
+        } catch (_eloErr) {
+            console.error('Elo migration fault:', _eloErr);
+        }
+        if (_eloResultVault) applyDifficulty(_q, _q.subject, _eloResultVault);
+        const _vaultRes = commitVaultBlitzReview(_q, _blitzMeta.preSnap, {
+            isCorrect,
+            timeSecs: AppState.practiceSeconds,
+            activeSecs: AppState.practiceActiveSeconds || 0,
+            frictionTypes: null,
+        });
+        if (_q.status === 'solved') stampPlantCum(_q, _q.subject);
+        _recordSessionRecap(_q, isCorrect, AppState.practiceSeconds);
+        _pqFinishAttemptSnapshot(_q, _idx, isCorrect, _eloResultVault, 0);
+        _recordChubbyBlitzItem(_idx, _q, {
+            isCorrect,
+            solveSecs: AppState.practiceSeconds,
+            eloResult: _eloResultVault,
+            vaultRes: _vaultRes,
+            hbRes: _vaultRes ? _vaultRes.hbRes : null,
+        });
+        saveAllAsync().catch(console.error);
+        flushSaves().catch(console.error);
+
+        if (AppState.practiceTimer) {
+            clearInterval(AppState.practiceTimer);
+            AppState.practiceTimer = null;
+        }
+        if (_eloResultVault && _idx != null) {
+            AppState._pqEloByIdx = AppState._pqEloByIdx || {};
+            AppState._pqEloByIdx[_idx] = _eloResultVault;
+        }
+        renderPracticeQuestionModal();
+        if (_eloResultVault) {
+            _noteSessionElo(_q, _eloResultVault);
+            try { injectEloShiftChip(_eloResultVault, { outcome: isCorrect ? 'clean' : 'skill' }); } catch (_) {}
+        }
+        try { renderEloMatrix(); } catch (_) {}
+        const contBtn = document.getElementById('practice-continue-btn');
+        if (contBtn) {
+            _pqSetContinueLabel(contBtn, false);
+            contBtn.style.display = '';
+        }
+        return;
+    }
+
     // Lock the first-attempt result — accuracy only counts the FIRST attempt,
     // so re-solving the same question later must NOT change it.
     if (!AppState.currentQ.firstAttemptResult) {
         AppState.currentQ.firstAttemptResult = isCorrect ? 'correct' : 'incorrect';
     }
 
+    let _hbResBlitz = null;
     if (isCorrect) {
         const wasAlreadySolved = (AppState.currentQ.status === 'solved') || Boolean(AppState.currentQ._hbEverSolved);
         const wasDue = Boolean(AppState.currentQ.nextReviewAt && getDueStatus(AppState.currentQ).status === 'ready');
         AppState.currentQ.status = 'solved';
         try {
-            const _hbRes = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
+            _hbResBlitz = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
                 wasAlreadySolved,
                 isDue: wasDue,
                 activeSecs: AppState.practiceActiveSeconds || 0,
                 isBounty: !!AppState.bountyMode,
                 isParkedResume: (AppState.practiceDisplayOffset || 0) >= 60,
             });
-            _notifyHeartbeatFeedback(_hbRes, AppState.currentQ);
+            _notifyHeartbeatFeedback(_hbResBlitz, AppState.currentQ);
         } catch (_) {}
         if (!wasAlreadySolved && !AppState.bountyMode) {
             changeCount(AppState.currentQ.subject, 1);
@@ -12893,7 +13239,7 @@ export function practiceSubmit() {
         }
     } else {
         AppState.currentQ.status = 'wrong';
-        try { Heartbeat.recordFastWrongAttempt(AppState.currentQ, AppState.practiceActiveSeconds || 0); } catch (_) {}
+        try { _hbResBlitz = Heartbeat.recordFastWrongAttempt(AppState.currentQ, AppState.practiceActiveSeconds || 0); } catch (_) {}
     }
 
     _recordSessionRecap(AppState.currentQ, isCorrect, AppState.practiceSeconds);
@@ -12927,10 +13273,20 @@ export function practiceSubmit() {
  if (AppState.currentQ && AppState.currentQ.status === 'solved') stampPlantCum(AppState.currentQ, AppState.currentQ.subject);
  if (!isCorrect && !AppState.bountyMode) {
      _pqAutoVaultWrong(AppState.currentQ, userAns, _idx);
-     _pqArmRematch(AppState.currentQ, userAns);
+     if (!_blitz) _pqArmRematch(AppState.currentQ, userAns);
  }
  _pqFinishAttemptSnapshot(AppState.currentQ, AppState.currentPracticeIndex, isCorrect, _eloResult, _pqSolvedDeltaApplied);
+ if (_blitz) {
+     _recordChubbyBlitzItem(_idx, _q, {
+         isCorrect,
+         solveSecs: AppState.practiceSeconds,
+         eloResult: _eloResult,
+         vaultRes: null,
+         hbRes: _hbResBlitz,
+     });
+ }
  saveAllAsync().catch(console.error);
+ if (_blitz) flushSaves().catch(console.error);
 
     // ── Stop the practice-question timer ──
     // Without this clearInterval, the timer keeps ticking past answer submission,
@@ -13006,13 +13362,57 @@ export function addTextQuestionFollowUp() {
     correctBtn.onclick = () => {
         const _idx = AppState.currentPracticeIndex;
         const _q = AppState.currentQ;
-        const rematchEntry = _pqIsActiveRematch(_q, _idx);
+        const _blitz = AppState.chubbyBlitz;
+        const _blitzMeta = _blitz && _blitz.questionMeta ? _blitz.questionMeta[_idx] : null;
+        const rematchEntry = _blitz ? null : _pqIsActiveRematch(_q, _idx);
         AppState._pqLastSubmitOutcome = { idx: _idx, isCorrect: true, isRematch: Boolean(rematchEntry) };
         if (_q && typeof _q === 'object') delete _q._hbRevealedPending;
         if (AppState._pqPendingSelfReportByIdx) delete AppState._pqPendingSelfReportByIdx[_idx];
         const _frozenAct = (AppState._frozenActiveSeconds != null && AppState._frozenActiveSeconds > 0)
             ? AppState._frozenActiveSeconds
             : (AppState.practiceActiveSeconds || 0);
+        const _solveSecs = AppState._frozenTextQSeconds || AppState.practiceSeconds;
+        if (_blitz && _blitzMeta && _blitzMeta.wasVault) {
+            let _eloVaultTxt = null;
+            try {
+                _eloVaultTxt = calculateEloMigration(_q.subject, _solveSecs, 1, _getChapterHealth(_q.subject, _q.chapter), _q);
+            } catch (_e) { console.error('Elo migration fault:', _e); }
+            applyDifficulty(_q, _q.subject, _eloVaultTxt);
+            const _vRes = commitVaultBlitzReview(_q, _blitzMeta.preSnap, {
+                isCorrect: true,
+                timeSecs: _solveSecs,
+                activeSecs: _frozenAct,
+                frictionTypes: null,
+            });
+            stampPlantCum(_q, _q.subject);
+            _recordSessionRecap(_q, true, _solveSecs);
+            _pqFinishAttemptSnapshot(_q, _idx, true, _eloVaultTxt, 0);
+            _recordChubbyBlitzItem(_idx, _q, {
+                isCorrect: true,
+                solveSecs: _solveSecs,
+                eloResult: _eloVaultTxt,
+                vaultRes: _vRes,
+                hbRes: _vRes ? _vRes.hbRes : null,
+            });
+            saveAllAsync().catch(console.error);
+            flushSaves().catch(console.error);
+            if (verdictRow) verdictRow.remove();
+            if (_eloVaultTxt && _idx != null) {
+                AppState._pqEloByIdx = AppState._pqEloByIdx || {};
+                AppState._pqEloByIdx[_idx] = _eloVaultTxt;
+            }
+            renderPracticeQuestionModal();
+            if (_eloVaultTxt) { _noteSessionElo(_q, _eloVaultTxt); try { injectEloShiftChip(_eloVaultTxt, { outcome: 'clean' }); } catch (_) {} }
+            try { renderEloMatrix(); } catch (_) {}
+            const contBtn = document.getElementById('practice-continue-btn');
+            if (contBtn) {
+                _pqSetContinueLabel(contBtn, false);
+                contBtn.style.display = '';
+            }
+            try { _pqSyncState(); } catch (_) {}
+            try { _pqRenderDiag(); } catch (_) {}
+            return;
+        }
         if (rematchEntry) {
             AppState._pqRematchResultByIdx = AppState._pqRematchResultByIdx || {};
             AppState._pqRematchResultByIdx[_idx] = 'passed';
@@ -13061,8 +13461,9 @@ export function addTextQuestionFollowUp() {
         if (!AppState.currentQ.firstAttemptResult) AppState.currentQ.firstAttemptResult = 'correct';
         AppState.currentQ.status = 'solved';
         const _isMcqSelfReportBypass = Boolean(AppState._pqRevealBypassedMcqByIdx && AppState._pqRevealBypassedMcqByIdx[_idx]);
+        let _hbTxtRes = null;
         try {
-            const _hbTxtRes = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
+            _hbTxtRes = Heartbeat.recordProblemUnit(AppState.currentQ, 'solve', {
                 wasAlreadySolved,
                 isDue: wasDue,
                 activeSecs: _frozenAct,
@@ -13099,7 +13500,17 @@ export function addTextQuestionFollowUp() {
             changeCount(AppState.currentQ.subject, 1);
             _pqBumpSolvedDelta(1);
         }
+        if (_blitz) {
+            _recordChubbyBlitzItem(_idx, _q, {
+                isCorrect: true,
+                solveSecs: _solveSecs,
+                eloResult: _eloRes,
+                vaultRes: null,
+                hbRes: _hbTxtRes,
+            });
+        }
         saveAllAsync().catch(console.error);
+        if (_blitz) flushSaves().catch(console.error);
         if (verdictRow) verdictRow.remove();
         if (_eloRes && AppState.currentPracticeIndex != null) {
             AppState._pqEloByIdx = AppState._pqEloByIdx || {};
@@ -13127,9 +13538,55 @@ export function addTextQuestionFollowUp() {
     wrongBtn.onclick = () => {
         const _idx = AppState.currentPracticeIndex;
         const _q = AppState.currentQ;
-        const rematchEntry = _pqIsActiveRematch(_q, _idx);
+        const _blitz = AppState.chubbyBlitz;
+        const _blitzMeta = _blitz && _blitz.questionMeta ? _blitz.questionMeta[_idx] : null;
+        const rematchEntry = _blitz ? null : _pqIsActiveRematch(_q, _idx);
         AppState._pqLastSubmitOutcome = { idx: _idx, isCorrect: false, isRematch: Boolean(rematchEntry) };
         if (AppState._pqPendingSelfReportByIdx) delete AppState._pqPendingSelfReportByIdx[_idx];
+        const _failActSecs = (AppState._frozenActiveSeconds != null && AppState._frozenActiveSeconds > 0)
+            ? AppState._frozenActiveSeconds
+            : (AppState.practiceActiveSeconds || 0);
+        const _failSolveSecs = AppState._frozenTextQSeconds || AppState.practiceSeconds;
+        if (_blitz && _blitzMeta && _blitzMeta.wasVault) {
+            let _eloVaultFail = null;
+            try {
+                _eloVaultFail = calculateEloMigration(_q.subject, _failSolveSecs, 0, _getChapterHealth(_q.subject, _q.chapter), _q);
+            } catch (_e) { console.error('Elo migration fault:', _e); }
+            applyDifficulty(_q, _q.subject, _eloVaultFail);
+            const _vFailRes = commitVaultBlitzReview(_q, _blitzMeta.preSnap, {
+                isCorrect: false,
+                timeSecs: _failSolveSecs,
+                activeSecs: _failActSecs,
+                frictionTypes: null,
+            });
+            _recordSessionRecap(_q, false, _failSolveSecs);
+            _pqFinishAttemptSnapshot(_q, _idx, false, _eloVaultFail, 0);
+            _recordChubbyBlitzItem(_idx, _q, {
+                isCorrect: false,
+                solveSecs: _failSolveSecs,
+                eloResult: _eloVaultFail,
+                vaultRes: _vFailRes,
+                hbRes: _vFailRes ? _vFailRes.hbRes : null,
+            });
+            saveAllAsync().catch(console.error);
+            flushSaves().catch(console.error);
+            if (verdictRow) verdictRow.remove();
+            if (_eloVaultFail && _idx != null) {
+                AppState._pqEloByIdx = AppState._pqEloByIdx || {};
+                AppState._pqEloByIdx[_idx] = _eloVaultFail;
+            }
+            renderPracticeQuestionModal();
+            if (_eloVaultFail) { _noteSessionElo(_q, _eloVaultFail); try { injectEloShiftChip(_eloVaultFail, { outcome: 'skill' }); } catch (_) {} }
+            try { renderEloMatrix(); } catch (_) {}
+            const contBtn = document.getElementById('practice-continue-btn');
+            if (contBtn) {
+                _pqSetContinueLabel(contBtn, false);
+                contBtn.style.display = '';
+            }
+            try { _pqSyncState(); } catch (_) {}
+            try { _pqRenderDiag(); } catch (_) {}
+            return;
+        }
         if (rematchEntry) {
             AppState._pqRematchResultByIdx = AppState._pqRematchResultByIdx || {};
             AppState._pqRematchResultByIdx[_idx] = 'failed';
@@ -13171,11 +13628,12 @@ export function addTextQuestionFollowUp() {
         if (!AppState.currentQ.firstAttemptResult) AppState.currentQ.firstAttemptResult = 'incorrect';
         AppState.currentQ.status = 'wrong';
         if (AppState.currentQ && typeof AppState.currentQ === 'object') delete AppState.currentQ._hbRevealedPending;
+        let _hbWrongTxt = null;
         try {
             const _failAct = (AppState._frozenActiveSeconds != null && AppState._frozenActiveSeconds > 0)
                 ? AppState._frozenActiveSeconds
                 : (AppState.practiceActiveSeconds || 0);
-            Heartbeat.recordFastWrongAttempt(AppState.currentQ, _failAct);
+            _hbWrongTxt = Heartbeat.recordFastWrongAttempt(AppState.currentQ, _failAct);
         } catch (_) {}
         _recordSessionRecap(AppState.currentQ, false, AppState._frozenTextQSeconds || AppState.practiceSeconds);
         // ── Cognitive MMR: Elo Migration (text self-report: wrong) ──
@@ -13195,10 +13653,20 @@ export function addTextQuestionFollowUp() {
       }
       if (!AppState.bountyMode) {
           _pqAutoVaultWrong(AppState.currentQ, null, _idx);
-          _pqArmRematch(AppState.currentQ, null);
+          if (!_blitz) _pqArmRematch(AppState.currentQ, null);
       }
       _pqFinishAttemptSnapshot(AppState.currentQ, AppState.currentPracticeIndex, false, _eloRes, 0);
+      if (_blitz) {
+          _recordChubbyBlitzItem(_idx, _q, {
+              isCorrect: false,
+              solveSecs: _failSolveSecs,
+              eloResult: _eloRes,
+              vaultRes: null,
+              hbRes: _hbWrongTxt,
+          });
+      }
       saveAllAsync().catch(console.error);
+      if (_blitz) flushSaves().catch(console.error);
       if (AppState.bountyMode) {
           evaluateBountyOutcome(false);
             return;
@@ -13333,7 +13801,7 @@ export function practiceNext() {
     if (_nextIdx > _pqStandardMaxIdx || _atEnd) {
         _pqSessionStep++;
         _pqStandardMaxIdx = Math.max(_pqStandardMaxIdx, _nextIdx);
-        const _dueRm = _pqPopDueRematch(_atEnd);
+        const _dueRm = AppState.chubbyBlitz ? null : _pqPopDueRematch(_atEnd);
         if (_dueRm) {
             AppState.practiceQuestions.splice(_nextIdx, 0, _dueRm.q);
             AppState.practiceSubmittedFlags.splice(_nextIdx, 0, false);
@@ -13342,6 +13810,11 @@ export function practiceNext() {
     }
     if (AppState.currentPracticeIndex + 1 < AppState.practiceQuestions.length) {
         AppState.currentPracticeIndex++;
+        if (AppState.chubbyBlitz && !AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]) {
+            const _bMeta = AppState.chubbyBlitz.questionMeta[AppState.currentPracticeIndex];
+            const _bQ = AppState.practiceQuestions[AppState.currentPracticeIndex];
+            if (_bMeta && _bMeta.wasVault && _bQ) _bMeta.preSnap = captureVaultPreSnapshot(_bQ);
+        }
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
         AppState._frozenActiveSeconds = 0;
@@ -13359,10 +13832,15 @@ export function practiceNext() {
         }
 
         renderPracticeQuestionModal();
+        _syncBlitzHud();
         if (AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[AppState.currentPracticeIndex] && (!document.getElementById('text-correct-btn') || !document.getElementById('text-correct-btn').onclick)) {
             addTextQuestionFollowUp();
         }
     } else {
+        if (AppState.chubbyBlitz) {
+            finishChubbyBlitzSession('completed');
+            return;
+        }
         if (AppState.practiceTimer) clearInterval(AppState.practiceTimer);
         AppState.practiceTimer = null;
         const recap = closePracticeModal();
@@ -13384,6 +13862,11 @@ export function practicePrev() {
             _noteSessionSkip(AppState.practiceQuestions[_curIdx]);
         }
         AppState.currentPracticeIndex--;
+        if (AppState.chubbyBlitz && !AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]) {
+            const _bMetaPrev = AppState.chubbyBlitz.questionMeta[AppState.currentPracticeIndex];
+            const _bQPrev = AppState.practiceQuestions[AppState.currentPracticeIndex];
+            if (_bMetaPrev && _bMetaPrev.wasVault && _bQPrev) _bMetaPrev.preSnap = captureVaultPreSnapshot(_bQPrev);
+        }
         AppState.practiceSeconds = 0;
         AppState.practiceActiveSeconds = 0;
         AppState._frozenActiveSeconds = 0;
@@ -13401,6 +13884,7 @@ export function practicePrev() {
         }
 
         renderPracticeQuestionModal();
+        _syncBlitzHud();
         if (AppState._pqPendingSelfReportByIdx && AppState._pqPendingSelfReportByIdx[AppState.currentPracticeIndex] && (!document.getElementById('text-correct-btn') || !document.getElementById('text-correct-btn').onclick)) {
             addTextQuestionFollowUp();
         }
@@ -13437,6 +13921,12 @@ window.__playPendingSessionRecapIfAny = () => {
 };
 
 export function closePracticeModal(opts) {
+    if (AppState.chubbyBlitz && !AppState.chubbyBlitz.tearingDown) {
+        const flags = Array.isArray(AppState.practiceSubmittedFlags) ? AppState.practiceSubmittedFlags : [];
+        const allDone = flags.length > 0 && flags.every(Boolean);
+        finishChubbyBlitzSession(allDone ? 'completed' : 'aborted');
+        return;
+    }
     const _skipLockinGate = !!(opts && opts.skipLockinCheck);
     const _skipRecap = !!(opts && opts.skipRecap);
     const _keepModeHistory = !!(opts && opts.keepModeHistory);
@@ -15419,6 +15909,9 @@ window.resetQuestionBankFilters = resetQuestionBankFilters;
 window.openEditQuestionModal = openEditQuestionModal;
 window.saveEditQuestion = saveEditQuestion;
 window.startPracticeWithQuestion = startPracticeWithQuestion;
+window.startChubbyBlitzSession = startChubbyBlitzSession;
+window.finishChubbyBlitzSession = finishChubbyBlitzSession;
+window.patchVaultLogFriction = patchVaultLogFriction;
 window.toggleOriginalPhoto = toggleOriginalPhoto;
 window.renderPracticeQuestionModal = renderPracticeQuestionModal;
 window.practiceSubmit = practiceSubmit;

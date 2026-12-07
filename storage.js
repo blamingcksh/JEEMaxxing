@@ -115,6 +115,12 @@ function _listenTabSync() {
                     // cache now holds profiles for a smaller bank.
                     _invalidateMatrixCtx();
                 }
+                try {
+                    const remotePractices = await idbGet('chubby_practices').catch(() => null);
+                    if (Array.isArray(remotePractices)) {
+                        AppState.chubbyPractices = mergeChubbyPractices(AppState.chubbyPractices, remotePractices, 200);
+                    }
+                } catch (_) {}
                 if (changed) {
                     _ui('updateUI');
                     _ui('updateStudyTimeHeader');
@@ -141,6 +147,56 @@ _listenTabSync();
  */
 export function _invalidateMatrixCtx() {
     try { document.dispatchEvent(new CustomEvent('error-matrix:bank-mutated')); } catch (_) {}
+}
+
+// ── Chubby Custom Practice Sessions: Union Merge & Stale-Run Seal ────────────
+export function mergeChubbyPractices(localList, remoteList, cap = 200) {
+    const byId = new Map();
+    const isTerminal = (st) => st === 'completed' || st === 'timed_out' || st === 'aborted';
+    const consider = (entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        const sid = entry.sessionId != null ? String(entry.sessionId).trim() : '';
+        if (!sid) return;
+        const existing = byId.get(sid);
+        if (!existing) {
+            byId.set(sid, entry);
+            return;
+        }
+        const exItems = Array.isArray(existing.items) ? existing.items.length : 0;
+        const inItems = Array.isArray(entry.items) ? entry.items.length : 0;
+        if (inItems > exItems) { byId.set(sid, entry); return; }
+        if (inItems < exItems) return;
+        const exUpd = Number(existing.updatedAt) || Number(existing.endedAt) || Number(existing.startedAt) || 0;
+        const inUpd = Number(entry.updatedAt) || Number(entry.endedAt) || Number(entry.startedAt) || 0;
+        if (inUpd > exUpd) { byId.set(sid, entry); return; }
+        if (inUpd === exUpd && isTerminal(entry.status) && !isTerminal(existing.status)) {
+            byId.set(sid, entry);
+        }
+    };
+    if (Array.isArray(localList)) localList.forEach(consider);
+    if (Array.isArray(remoteList)) remoteList.forEach(consider);
+    return Array.from(byId.values())
+        .sort((a, b) => (Number(b.startedAt) || Number(b.updatedAt) || 0) - (Number(a.startedAt) || Number(a.updatedAt) || 0))
+        .slice(0, cap);
+}
+
+export function finalizeStaleChubbyPractices(list, activeSessionId = null, nowMs = Date.now()) {
+    if (!Array.isArray(list) || list.length === 0) return { list: [], changed: false };
+    let changed = false;
+    const out = list.map((entry) => {
+        if (!entry || typeof entry !== 'object') return entry;
+        if (entry.status === 'in_progress' && (!activeSessionId || entry.sessionId !== activeSessionId)) {
+            changed = true;
+            return {
+                ...entry,
+                status: 'aborted',
+                endedAt: entry.endedAt || entry.updatedAt || nowMs,
+                updatedAt: nowMs,
+            };
+        }
+        return entry;
+    });
+    return { list: out, changed };
 }
 
 // Spaced-repetition fields that a cross-device / cross-tab merge is allowed to
@@ -322,6 +378,12 @@ async function _adoptForeignBankUpdates() {
             // vault sorts on the pre-adoption profiles.
             _invalidateMatrixCtx();
         }
+        try {
+            const remotePractices = await idbGet('chubby_practices').catch(() => null);
+            if (Array.isArray(remotePractices)) {
+                AppState.chubbyPractices = mergeChubbyPractices(AppState.chubbyPractices, remotePractices, 200);
+            }
+        } catch (_) {}
     } catch (_) { /* never block the save path */ }
 }
 
@@ -615,6 +677,8 @@ export async function wipeAllAppData() {
     AppState.mocks = [];
     AppState.mockDraftContext = null;
     AppState.mockFocus = {};
+    AppState.chubbyPractices = [];
+    AppState.chubbyBlitz = null;
     AppState.imageFetchCache = {};
     AppState.chapterWeights = {};
     AppState.userChapterWeights = {};
@@ -905,6 +969,9 @@ export const AppState = {
     mocks: [],
     mockDraftContext: null,
     mockFocus: {},
+    // ── Chubby Custom Practice History & Active Blitz Runner ──
+    chubbyPractices: [],
+    chubbyBlitz: null,
 };
 
 
@@ -2203,6 +2270,7 @@ async function _doSaveAll() {
     entries.push(['jeemax_chapter_weights_user', _isObj(AppState.userChapterWeights) ? AppState.userChapterWeights : {}]);
     entries.push(['jeemax_mocks', Array.isArray(AppState.mocks) ? AppState.mocks : []]);
     entries.push(['jeemax_mock_focus', _isObj(AppState.mockFocus) ? AppState.mockFocus : {}]);
+    entries.push(['chubby_practices', mergeChubbyPractices(AppState.chubbyPractices, [], 200)]);
     // Target exam date (YYYY-MM-DD) — validated so a corrupt value can never persist.
     entries.push(['jeemax_exam_date', (typeof AppState.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(AppState.examDate) && !isNaN(new Date(AppState.examDate).getTime())) ? AppState.examDate : null]);
     // Guarded DOM read: a missing element used to throw mid-commit and
@@ -2324,7 +2392,7 @@ export async function loadDataAsync() {
             'jeemax_elo', 'jeemax_elo_updated_at', 'jeemax_practice_mode', 'jeemax_flow_slider', 'jeemax_flow_slider_visible',
             'jeemax_calibration_log', 'jeemax_chapter_theta',
             'jeemax_chapter_weights_ai', 'jeemax_chapter_weights_user',
-            'jeemax_mocks', 'jeemax_mock_focus',
+            'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices',
             'jeemax_exam_date',
             'jeemax_username', 'jeemax_profile_pic', 'jeemax_profile_meta',
             'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key',
@@ -2482,6 +2550,15 @@ export async function loadDataAsync() {
     const savedMockFocus = g['jeemax_mock_focus'];
     if (savedMockFocus && typeof savedMockFocus === 'object' && !Array.isArray(savedMockFocus)) {
         AppState.mockFocus = savedMockFocus;
+    }
+    const mergedPractices = mergeChubbyPractices([], g['chubby_practices'], 200);
+    const { list: cleanedPractices, changed: staleCleaned } = finalizeStaleChubbyPractices(
+        mergedPractices,
+        AppState.chubbyBlitz && AppState.chubbyBlitz.sessionId ? AppState.chubbyBlitz.sessionId : null
+    );
+    AppState.chubbyPractices = cleanedPractices;
+    if (staleCleaned) {
+        try { idbSet('chubby_practices', cleanedPractices).catch(() => {}); } catch (_) {}
     }
 
     // The slider is the source of truth: a saved flow/hardcore mode is rebuilt

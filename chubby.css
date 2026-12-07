@@ -1008,7 +1008,256 @@ body.chubby-open .hb-void {
 .chubby-log-actions {
     margin-top: 6px;
     display: flex;
+    flex-wrap: wrap;
     gap: 14px;
+}
+
+/* ── Blitz 1-Tap Preview Card, Practice HUD & Autopsy ───────────────────── */
+.chubby-blitz-preview {
+    padding-left: 12px;
+    border-left: 2px solid var(--chubby-accent);
+}
+
+.chubby-blitz-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    margin: 10px 0 12px;
+}
+
+.chubby-blitz-ctrl-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.chubby-ctrl-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+    color: rgba(182, 208, 240, 0.48);
+    margin-right: 2px;
+}
+
+.chubby-ctrl-pill {
+    appearance: none;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(230, 244, 255, 0.14);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    color: rgba(210, 226, 248, 0.78);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.chubby-ctrl-pill.is-active {
+    background: rgba(75, 226, 255, 0.14);
+    border-color: rgba(75, 226, 255, 0.52);
+    color: #ffffff;
+}
+
+.chubby-blitz-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-blitz-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.chubby-blitz-item-main {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.chubby-vault-tag {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 198, 92, 0.16);
+    color: #fcd34d;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+}
+
+.chubby-blitz-drop {
+    appearance: none;
+    background: transparent;
+    border: none;
+    width: 24px;
+    height: 24px;
+    color: rgba(182, 208, 240, 0.5);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.chubby-blitz-cta-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+}
+
+.chubby-start-blitz-btn {
+    appearance: none;
+    padding: 8px 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(75, 226, 255, 0.45);
+    background: linear-gradient(135deg, rgba(75, 226, 255, 0.2), rgba(168, 100, 255, 0.2));
+    color: #ffffff;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.chubby-start-blitz-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* Practice Modal Top-Left Blitz Countdown HUD */
+.pq-blitz-hud {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(10, 14, 24, 0.86);
+    border: 1px solid rgba(75, 226, 255, 0.4);
+    color: #e6f4ff;
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+}
+
+.pq-blitz-hud[hidden] {
+    display: none;
+}
+
+.pq-blitz-hud.is-warn {
+    border-color: rgba(255, 198, 92, 0.68);
+    color: #fde68a;
+}
+
+.pq-blitz-hud.is-crit {
+    border-color: rgba(255, 72, 92, 0.85);
+    color: #fecdd3;
+}
+
+/* Practice History Tab & Autopsy Details */
+.chubby-practice-entry {
+    padding: 11px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-practice-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    vertical-align: middle;
+}
+
+.chubby-practice-pill.is-done {
+    background: rgba(110, 231, 183, 0.14);
+    color: #b7f7dc;
+}
+
+.chubby-practice-pill.is-timeout {
+    background: rgba(255, 198, 92, 0.16);
+    color: #fde68a;
+}
+
+.chubby-practice-pill.is-aborted {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(200, 218, 245, 0.64);
+}
+
+.chubby-practice-pill.is-live {
+    background: rgba(75, 226, 255, 0.18);
+    color: #7dd3fc;
+}
+
+.chubby-autopsy-card {
+    margin-top: 10px;
+    padding: 10px 0 4px 12px;
+    border-left: 2px solid rgba(168, 100, 255, 0.55);
+}
+
+.chubby-autopsy-note {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.65);
+    margin: 6px 0 8px;
+}
+
+.chubby-autopsy-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.chubby-autopsy-item {
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.chubby-autopsy-item-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.chubby-autopsy-item-id,
+.chubby-autopsy-item-metrics {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.chubby-friction-row {
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.chubby-friction-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: rgba(253, 186, 116, 0.85);
+}
+
+.chubby-friction-pills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 
 /* ── Desktop Hover Gate ──────────────────────────────────────────────────── */

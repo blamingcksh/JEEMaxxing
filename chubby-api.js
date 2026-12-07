@@ -22,11 +22,13 @@ const DECISIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/decision
 const GENERATE_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export class ChubbyApiError extends Error {
-    constructor(message, { code = 'API_ERROR', status = 0 } = {}) {
+    constructor(message, { code = 'API_ERROR', status = 0, finishReason = null, blockReason = null } = {}) {
         super(message);
         this.name = 'ChubbyApiError';
         this.code = code;
         this.status = status;
+        this.finishReason = finishReason;
+        this.blockReason = blockReason;
     }
 }
 
@@ -256,19 +258,54 @@ function extractVisibleTextFromParts(parts) {
     return out;
 }
 
-function stripThinkingConfigForLegacy(body) {
+function stripThinkingConfigOnly(body) {
     const cloned = JSON.parse(JSON.stringify(body || {}));
-    cloned.generationConfig = cloned.generationConfig || {};
-    if ('thinkingConfig' in cloned.generationConfig) {
+    if (cloned.generationConfig && 'thinkingConfig' in cloned.generationConfig) {
         delete cloned.generationConfig.thinkingConfig;
+        if (Object.keys(cloned.generationConfig).length === 0) {
+            delete cloned.generationConfig;
+        }
     }
+    return cloned;
+}
+
+function stripThinkingConfigForLegacy(body) {
+    const cloned = stripThinkingConfigOnly(body);
+    cloned.generationConfig = cloned.generationConfig || {};
     if (cloned.generationConfig.temperature === undefined) {
         cloned.generationConfig.temperature = 0.25;
     }
     return cloned;
 }
 
-async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal, timeoutMs = 45000 } = {}) {
+function sleepMs(ms, signal) {
+    return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) {
+            reject(new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' }));
+            return;
+        }
+        let timer = null;
+        const onAbort = () => {
+            if (timer) clearTimeout(timer);
+            reject(new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' }));
+        };
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        timer = setTimeout(() => {
+            if (signal) signal.removeEventListener('abort', onAbort);
+            resolve();
+        }, ms);
+    });
+}
+
+function recordDiag(entry) {
+    try {
+        if (typeof window !== 'undefined') {
+            window.__chubbyLastDiag = { ts: Date.now(), ...entry };
+        }
+    } catch (_) {}
+}
+
+async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal, timeoutMs = 90000 } = {}) {
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
     const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
     const t0 = performance.now();
@@ -313,6 +350,9 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         let accumulated = '';
+        let inlineError = null;
+        let lastFinishReason = null;
+        let blockReason = null;
 
         const processLine = (line) => {
             const trimmed = line.trim();
@@ -321,6 +361,19 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
             if (!jsonStr || jsonStr === '[DONE]') return;
             try {
                 const chunkObj = JSON.parse(jsonStr);
+                if (chunkObj && chunkObj.error) {
+                    inlineError = {
+                        status: Number(chunkObj.error.code) || 0,
+                        message: String(chunkObj.error.message || 'Stream error'),
+                    };
+                    return;
+                }
+                if (chunkObj?.candidates?.[0]?.finishReason) {
+                    lastFinishReason = chunkObj.candidates[0].finishReason;
+                }
+                if (chunkObj?.promptFeedback?.blockReason) {
+                    blockReason = chunkObj.promptFeedback.blockReason;
+                }
                 const delta = extractVisibleTextFromParts(chunkObj?.candidates?.[0]?.content?.parts);
                 if (delta) {
                     accumulated += delta;
@@ -345,8 +398,20 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
             for (const line of buffer.split(/\r?\n/)) processLine(line);
         }
 
+        if (!accumulated && inlineError) {
+            const st = inlineError.status;
+            const code = st === 429
+                ? 'RATE_LIMIT'
+                : (st === 400 ? 'BAD_REQUEST' : ((st === 401 || st === 403 || st === 404) ? 'MODEL_UNAVAILABLE' : 'HTTP_ERROR'));
+            throw new ChubbyApiError(`${modelId} stream error (${st || 'ERR'}): ${inlineError.message.slice(0, 140)}`, { code, status: st });
+        }
+
         if (!accumulated) {
-            throw new ChubbyApiError(`${modelId} stream ended with empty output`, { code: 'EMPTY' });
+            throw new ChubbyApiError(`${modelId} stream ended with empty output`, {
+                code: 'EMPTY',
+                finishReason: lastFinishReason,
+                blockReason,
+            });
         }
         return { text: accumulated, latencyMs: Math.round(performance.now() - t0) };
     } catch (err) {
@@ -360,7 +425,7 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
     }
 }
 
-async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeoutMs = 45000 } = {}) {
+async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeoutMs = 90000 } = {}) {
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
     const t0 = performance.now();
@@ -386,7 +451,13 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
         }
         const data = await res.json();
         const text = extractVisibleTextFromParts(data?.candidates?.[0]?.content?.parts);
-        if (!text) throw new ChubbyApiError(`${modelId} returned empty text`, { code: 'EMPTY' });
+        if (!text) {
+            throw new ChubbyApiError(`${modelId} returned empty text`, {
+                code: 'EMPTY',
+                finishReason: data?.candidates?.[0]?.finishReason || null,
+                blockReason: data?.promptFeedback?.blockReason || null,
+            });
+        }
         return { text, latencyMs: Math.round(performance.now() - t0) };
     } catch (err) {
         if (err instanceof ChubbyApiError) throw err;
@@ -400,10 +471,10 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
 }
 
 /**
- * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with a single
- * `:generateContent` retry only on pure network/stream transport failure and clean
- * fallback to `gemini-2.5-pro` -> `gemini-2.5-flash` (never burning duplicate RPD
- * on HTTP errors or empty model outputs).
+ * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with targeted
+ * Hydrogen self-healing (`400` -> retry without `thinkingConfig`, `503` -> brief
+ * backoff retry, `NETWORK_ERROR` -> non-stream retry) and clean fallback to
+ * `gemini-2.5-pro` -> `gemini-2.5-flash`. Never exposes fallback errors in UI.
  */
 export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, signal } = {}) {
     if (!apiKey) {
@@ -415,6 +486,9 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
 
     const models = ['gemini-4-hydrogen', 'gemini-2.5-pro', 'gemini-2.5-flash'];
     let lastError = null;
+    const makeBadge = (modelId) => (modelId === 'gemini-4-hydrogen'
+        ? 'HYDROGEN'
+        : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`);
 
     for (let i = 0; i < models.length; i++) {
         const modelId = models[i];
@@ -424,7 +498,7 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
             return {
                 text: res.text,
                 model: modelId,
-                modelBadge: modelId === 'gemini-4-hydrogen' ? 'HYDROGEN' : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`,
+                modelBadge: makeBadge(modelId),
                 isFallback,
                 latencyMs: res.latencyMs,
             };
@@ -433,25 +507,57 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
             if (err && (err.code === 'RATE_LIMIT' || err.code === 'ABORTED' || err.code === 'OFFLINE' || err.code === 'NO_KEY')) {
                 throw err;
             }
-            // Retry non-streaming once on the same model strictly for pure stream transport failures
-            if (err && err.code === 'NETWORK_ERROR') {
+            recordDiag({
+                model: modelId,
+                code: err?.code || 'ERR',
+                status: err?.status || 0,
+                finishReason: err?.finishReason || null,
+                blockReason: err?.blockReason || null,
+                message: err?.message || '',
+            });
+
+            // Self-healing retries on Hydrogen (400 thinkingConfig reject or transient 503) or pure stream transport failures
+            let retryPromise = null;
+            if (modelId === 'gemini-4-hydrogen' && err && err.code === 'BAD_REQUEST') {
+                retryPromise = runSingleHydrogenStream(apiKey, modelId, stripThinkingConfigOnly(requestBody), { onChunk, signal });
+            } else if (modelId === 'gemini-4-hydrogen' && err && err.status === 503) {
+                await sleepMs(1200, signal);
+                retryPromise = runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal });
+            } else if (err && err.code === 'NETWORK_ERROR') {
+                retryPromise = runSingleNonStream(apiKey, modelId, requestBody, { signal }).then((r) => {
+                    if (typeof onChunk === 'function') onChunk(r.text, r.text);
+                    return r;
+                });
+            }
+
+            if (retryPromise) {
                 try {
-                    const nonStream = await runSingleNonStream(apiKey, modelId, requestBody, { signal });
-                    if (typeof onChunk === 'function') onChunk(nonStream.text, nonStream.text);
+                    const retryRes = await retryPromise;
+                    recordDiag({ model: modelId, recovered: true });
                     return {
-                        text: nonStream.text,
+                        text: retryRes.text,
                         model: modelId,
-                        modelBadge: modelId === 'gemini-4-hydrogen' ? 'HYDROGEN' : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`,
+                        modelBadge: makeBadge(modelId),
                         isFallback,
-                        latencyMs: nonStream.latencyMs,
+                        latencyMs: retryRes.latencyMs,
                     };
                 } catch (err2) {
                     lastError = err2;
                     if (err2 && (err2.code === 'RATE_LIMIT' || err2.code === 'ABORTED' || err2.code === 'OFFLINE' || err2.code === 'NO_KEY')) {
                         throw err2;
                     }
+                    recordDiag({
+                        model: modelId,
+                        retryFailed: true,
+                        code: err2?.code || 'ERR',
+                        status: err2?.status || 0,
+                        finishReason: err2?.finishReason || null,
+                        blockReason: err2?.blockReason || null,
+                        message: err2?.message || '',
+                    });
                 }
             }
+
             if (i < models.length - 1) {
                 console.warn('[Chubby]', modelId, 'failed -> fallback:', lastError?.code || 'ERR', lastError?.status || '', lastError?.message || '');
             }

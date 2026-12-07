@@ -13,6 +13,9 @@ import {
     SessionFocus,
     idbGet,
     idbSet,
+    saveAllAsync,
+    mergeChubbyPractices,
+    finalizeStaleChubbyPractices,
     getDailyHistory,
     todayLocalKey,
 } from './storage.js';
@@ -27,6 +30,8 @@ import {
     generateSuggestedPrompts,
     generateLiveGreeting,
     formatDurationCompact,
+    parseBlitzCommand,
+    buildBlitzAutopsySummary,
 } from './chubby-engine.js';
 import {
     routePromptWithApi,
@@ -79,13 +84,16 @@ function roundRectPath(ctx, x, y, w, h, r) {
 
 let _mounted = false;
 let _isOpen = false;
-let _activeTab = 'ask'; // 'ask' | 'logbook'
+let _activeTab = 'ask'; // 'ask' | 'practice' | 'logbook'
 let _mood = 'idle'; // idle | listening | routing | exact | synthesizing | synthesized | offline | error
 let _historyLoaded = false;
 let _history = [];
 let _noticeAck = false;
 let _activeResult = null;
 let _prevFilters = null;
+let _workingSet = null; // Multi-turn working memory: { prompt, filters, resolvedChapter, questionIds }
+let _expandedPracticeId = null;
+let _practiceFilter = 'all'; // 'all' | 'completed' | 'timed_out' | 'aborted'
 let _abortController = null;
 let _blockedTimer = null;
 let _closeTimer = null;
@@ -676,6 +684,8 @@ function ensureMounted() {
             <div id="chubby-ambient-aura" aria-hidden="true"></div>
             <div class="chubby-shell">
                 <header class="chubby-topbar" id="chubby-topbar">
+                    <button type="button" class="chubby-ghost-nav is-active" id="chubby-tab-ask">Ask</button>
+                    <button type="button" class="chubby-ghost-nav" id="chubby-tab-practice">Practice (<span id="chubby-practice-count">0</span>)</button>
                     <button type="button" class="chubby-ghost-nav" id="chubby-tab-logbook">History (<span id="chubby-log-count">0</span>)</button>
                     <button type="button" class="chubby-ghost-nav" id="chubby-close-btn" aria-label="Close Chubby">Esc</button>
                 </header>
@@ -705,6 +715,7 @@ function ensureMounted() {
                         <div id="chubby-result-slot"></div>
                     </section>
 
+                    <section id="chubby-practice-pane" hidden></section>
                     <section id="chubby-logbook-pane" hidden></section>
                 </main>
             </div>
@@ -837,6 +848,23 @@ async function saveHistory() {
 function updateLogCountBadge() {
     const el = document.getElementById('chubby-log-count');
     if (el) el.textContent = String(_history.length);
+}
+
+function updatePracticeCountBadge() {
+    const el = document.getElementById('chubby-practice-count');
+    const list = Array.isArray(AppState.chubbyPractices) ? AppState.chubbyPractices : [];
+    if (el) el.textContent = String(list.length);
+}
+
+function _reconcileStalePracticesInState() {
+    const cur = Array.isArray(AppState.chubbyPractices) ? AppState.chubbyPractices : [];
+    const activeSid = AppState.chubbyBlitz && AppState.chubbyBlitz.sessionId ? AppState.chubbyBlitz.sessionId : null;
+    const { list, changed } = finalizeStaleChubbyPractices(cur, activeSid);
+    if (changed) {
+        AppState.chubbyPractices = list;
+        idbSet('chubby_practices', mergeChubbyPractices(list, [], 200)).catch(() => {});
+    }
+    updatePracticeCountBadge();
 }
 
 async function appendHistoryEntry(entry) {
@@ -1056,6 +1084,84 @@ function renderActiveResult() {
     if (greet) greet.hidden = true;
 
     const r = _activeResult;
+    if (r.lane === 'blitz-preview' && r.blitzPlan) {
+        const bp = r.blitzPlan;
+        const poolLen = Array.isArray(bp.poolIds) ? bp.poolIds.length : bp.questions.length;
+        const countChoices = Array.from(new Set([2, 3, 5, 8, 10].filter(n => n <= poolLen)));
+        if (bp.count > 0 && !countChoices.includes(bp.count) && bp.count <= poolLen) {
+            countChoices.push(bp.count);
+            countChoices.sort((a, b) => a - b);
+        }
+        const durChoices = [
+            [300, '5m'],
+            [600, '10m'],
+            [900, '15m'],
+            [1200, '20m'],
+            [0, 'Untimed'],
+        ];
+        if (bp.durationSecs > 0 && !durChoices.some(([s]) => s === bp.durationSecs)) {
+            durChoices.unshift([bp.durationSecs, formatDurationCompact(bp.durationSecs)]);
+        }
+
+        const timeLabel = bp.durationSecs > 0 ? formatDurationCompact(bp.durationSecs) : 'Untimed';
+        const subBits = [
+            `${bp.questions.length} ${bp.questions.length === 1 ? 'question' : 'questions'}`,
+            timeLabel,
+            bp.vaultCount ? `${bp.vaultCount} vault` : null,
+            bp.normalCount ? `${bp.normalCount} bank` : null,
+            bp.prevTotalSecs > 0 ? `prior pace ${formatDurationCompact(bp.prevTotalSecs)}` : null,
+        ].filter(Boolean).join(' · ');
+
+        const rowsHtml = bp.questions.length > 0
+            ? bp.questions.map((item, idx) => {
+                const qid = String(item.id);
+                const isVault = Boolean(item.errorReason || item.status === 'error' || item.status === 'wrong');
+                const snip = String(item.extractedText || '').replace(/\s+/g, ' ').trim().slice(0, 72) || `${item.chapter || 'Question'} · ${qid}`;
+                const tStr = Number(item.timeTaken) > 0 ? formatDurationCompact(item.timeTaken) : '—';
+                return `
+                <div class="chubby-blitz-item">
+                    <div class="chubby-blitz-item-main">
+                        <div class="chubby-q-title">${idx + 1}. ${escapeHtml(snip)}</div>
+                        <div class="chubby-q-sub">
+                            <span class="chubby-subj-dot is-${escapeHtml((item.subject || 'physics').toLowerCase())}" aria-hidden="true"></span>
+                            <span>${escapeHtml(item.chapter || 'General')}</span>
+                            ${isVault ? `<span class="chubby-vault-tag">VAULT</span>` : ''}
+                            <span>·</span>
+                            <span>${escapeHtml(tStr)}</span>
+                        </div>
+                    </div>
+                    <button type="button" class="chubby-blitz-drop" data-blitz-drop="${escapeHtml(qid)}" aria-label="Remove question">×</button>
+                </div>`;
+            }).join('')
+            : `<div class="chubby-q-sub" style="padding:10px 0;">No matching questions available for this Blitz.</div>`;
+
+        slot.innerHTML = `
+        <div class="chubby-result chubby-blitz-preview">
+            <div class="chubby-result-head">
+                <h3 class="chubby-headline">⚡ ${escapeHtml(bp.title)}</h3>
+                <div class="chubby-head-meta"><span>${escapeHtml(subBits)}</span></div>
+            </div>
+            ${bp.missingCount > 0 ? `<div class="chubby-autopsy-note">${bp.missingCount} deleted question(s) skipped from original set.</div>` : ''}
+            <div class="chubby-blitz-controls">
+                ${countChoices.length > 1 ? `
+                <div class="chubby-blitz-ctrl-group">
+                    <span class="chubby-ctrl-lbl">COUNT</span>
+                    ${countChoices.map(n => `<button type="button" class="chubby-ctrl-pill ${bp.questions.length === n ? 'is-active' : ''}" data-blitz-count="${n}">${n}</button>`).join('')}
+                </div>` : ''}
+                <div class="chubby-blitz-ctrl-group">
+                    <span class="chubby-ctrl-lbl">TIMER</span>
+                    ${durChoices.map(([sec, lbl]) => `<button type="button" class="chubby-ctrl-pill ${bp.durationSecs === sec ? 'is-active' : ''}" data-blitz-dur="${sec}">${escapeHtml(lbl)}</button>`).join('')}
+                </div>
+            </div>
+            <div class="chubby-blitz-list">${rowsHtml}</div>
+            <div class="chubby-blitz-cta-row">
+                <button type="button" class="chubby-start-blitz-btn" id="chubby-start-blitz-btn" ${bp.questions.length === 0 ? 'disabled' : ''}>Start Blitz →</button>
+                <button type="button" class="chubby-foot-link" id="chubby-cancel-blitz-btn">Cancel</button>
+            </div>
+        </div>`;
+        return;
+    }
+
     const q = r.queryResult;
     const isSynth = r.lane === 'synthesis';
     const historyMatch = _history.find(h => h.id === r.id);
@@ -1112,6 +1218,7 @@ function renderActiveResult() {
         ${q.intent !== 'unsupported' ? `
         <div class="chubby-result-foot">
             <div class="chubby-foot-links">
+                ${q.rows && q.rows.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-quick-blitz-btn">⚡ Blitz top ${Math.min(5, q.rows.length)}</button>` : ''}
                 <button type="button" class="chubby-foot-link is-uv" id="chubby-escalate-btn">Ask Hydrogen why →</button>
                 ${r.id ? `<button type="button" class="chubby-foot-link ${isPinned ? 'is-active' : ''}" data-pin-id="${escapeHtml(r.id)}">${isPinned ? '★ pinned' : '☆ pin'}</button>` : ''}
             </div>
@@ -1192,6 +1299,155 @@ async function renderLogbook() {
     `;
 }
 
+// ── Rendering: Chubby Practice History & Autopsy Tab ─────────────────────────
+
+const AUTOPSY_FRICTION_TAGS = ['CALC', 'CONCEPT', 'FORMULA', 'APPROACH'];
+
+function _statusLabelForPractice(st) {
+    if (st === 'completed') return ['DONE', 'is-done'];
+    if (st === 'timed_out') return ['TIME UP', 'is-timeout'];
+    if (st === 'in_progress') return ['LIVE', 'is-live'];
+    return ['ABORTED', 'is-aborted'];
+}
+
+function renderAutopsyDetailHtml(session) {
+    const sum = buildBlitzAutopsySummary(session);
+    const items = Array.isArray(session.items) ? session.items : [];
+    const plannedQids = Array.isArray(session.plannedQids) ? session.plannedQids : [];
+    const submittedSet = new Set(items.map(it => String(it.qid)));
+    const unsubmittedQids = plannedQids.filter(id => !submittedSet.has(String(id)));
+
+    const runStr = formatDurationCompact(sum.totalRunSecs);
+    const prevStr = sum.totalPrevSecs > 0 ? formatDurationCompact(sum.totalPrevSecs) : null;
+    const deltaSign = sum.timeDeltaSecs <= 0 ? '−' : '+';
+    const pctStr = sum.pctChange != null ? ` (${sum.pctChange <= 0 ? '' : '+'}${sum.pctChange}%)` : '';
+    const paceSummary = prevStr
+        ? `${runStr} vs ${prevStr} prior · ${deltaSign}${formatDurationCompact(Math.abs(sum.timeDeltaSecs))}${pctStr}`
+        : `Total active time ${runStr}`;
+
+    const rowsHtml = items.map((it) => {
+        const isCorrect = it.result === 'correct';
+        const prevT = it.prevTimeSecs > 0 ? formatDurationCompact(it.prevTimeSecs) : '—';
+        const runT = formatDurationCompact(it.runTimeSecs);
+        const eloStr = it.eloDelta ? `${it.eloDelta > 0 ? '+' : ''}${it.eloDelta} ELO` : '';
+        const curFrics = Array.isArray(it.friction) ? it.friction : [];
+        const frictionPicker = (it.wasVault && !isCorrect) ? `
+            <div class="chubby-friction-row">
+                <span class="chubby-friction-lbl">${curFrics.length ? 'Tagged:' : 'Unclassified — tag fault:'}</span>
+                <div class="chubby-friction-pills">
+                    ${AUTOPSY_FRICTION_TAGS.map(tag => `
+                        <button type="button" class="chubby-ctrl-pill ${curFrics.includes(tag) ? 'is-active' : ''}"
+                            data-autopsy-sid="${escapeHtml(session.sessionId)}"
+                            data-autopsy-qid="${escapeHtml(it.qid)}"
+                            data-autopsy-log="${escapeHtml(it.logId || '')}"
+                            data-autopsy-tag="${tag}">${tag}</button>
+                    `).join('')}
+                </div>
+            </div>` : '';
+
+        return `
+        <div class="chubby-autopsy-item">
+            <div class="chubby-autopsy-item-top">
+                <div class="chubby-autopsy-item-id">
+                    <button type="button" class="chubby-cite-chip" data-open-qid="${escapeHtml(it.qid)}">${escapeHtml(it.qid)}</button>
+                    <span class="chubby-q-sub" style="display:inline-flex;">${escapeHtml(it.chapter || '')} · ${escapeHtml(it.tier || '')}</span>
+                    ${it.wasVault ? `<span class="chubby-vault-tag">VAULT</span>` : ''}
+                </div>
+                <div class="chubby-autopsy-item-metrics">
+                    <span class="${isCorrect ? 'chubby-q-status-solved' : 'chubby-q-status-wrong'}">${isCorrect ? 'HIT' : 'WRONG'}</span>
+                    <span class="chubby-mono">${escapeHtml(prevT)} → ${escapeHtml(runT)}</span>
+                    ${eloStr ? `<span class="chubby-mono">${escapeHtml(eloStr)}</span>` : ''}
+                </div>
+            </div>
+            ${frictionPicker}
+        </div>`;
+    }).join('');
+
+    const skippedHtml = unsubmittedQids.length > 0 ? `
+        <div class="chubby-autopsy-note">Timed out / unsubmitted (${unsubmittedQids.length} untouched in bank): ${unsubmittedQids.map(id => escapeHtml(id)).join(', ')}</div>` : '';
+
+    return `
+    <div class="chubby-autopsy-card">
+        <div class="chubby-diff-banner">${sum.correct}/${sum.planned} hit${sum.accuracyPct != null ? ` (${sum.accuracyPct}%)` : ''} · ${escapeHtml(paceSummary)}</div>
+        ${sum.earlyGuardedCount > 0 ? `<div class="chubby-autopsy-note">SR interval preserved (&lt;12h) on ${sum.earlyGuardedCount} non-due Vault ${sum.earlyGuardedCount === 1 ? 'card' : 'cards'}.</div>` : ''}
+        <div class="chubby-autopsy-list">${rowsHtml || '<div class="chubby-q-sub">No questions submitted in this run.</div>'}</div>
+        ${skippedHtml}
+    </div>`;
+}
+
+function renderPracticeHistory() {
+    const pane = document.getElementById('chubby-practice-pane');
+    if (!pane) return;
+    _reconcileStalePracticesInState();
+
+    const list = Array.isArray(AppState.chubbyPractices) ? AppState.chubbyPractices : [];
+    const filtered = list.filter((s) => {
+        if (!s) return false;
+        if (_practiceFilter === 'all') return true;
+        return s.status === _practiceFilter;
+    });
+
+    const filterBtns = [
+        ['all', 'all'],
+        ['completed', 'done'],
+        ['timed_out', 'time up'],
+        ['aborted', 'aborted'],
+    ].map(([k, lbl]) => `
+        <button type="button" class="chubby-log-filter-btn ${(_practiceFilter === k) ? 'is-active' : ''}" data-practice-filter="${k}">${lbl}</button>
+    `).join('');
+
+    const groups = new Map();
+    for (const s of filtered) {
+        const dKey = todayLocalKey(new Date(s.startedAt || s.updatedAt || Date.now()));
+        if (!groups.has(dKey)) groups.set(dKey, []);
+        groups.get(dKey).push(s);
+    }
+
+    let bodyHtml = '';
+    if (filtered.length === 0) {
+        bodyHtml = `<div class="chubby-log-sub" style="padding:14px 0;">No Chubby practice runs yet. Ask Chubby for a Blitz to start one.</div>`;
+    } else {
+        for (const [dKey, entries] of groups.entries()) {
+            bodyHtml += `<div class="chubby-log-day-lbl">${escapeHtml(dKey)}</div>`;
+            for (const s of entries) {
+                const sum = buildBlitzAutopsySummary(s);
+                const [stLbl, stCls] = _statusLabelForPractice(s.status);
+                const tStr = new Date(s.startedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const isExp = _expandedPracticeId === s.sessionId;
+                const items = Array.isArray(s.items) ? s.items : [];
+                const wrongSet = new Set(items.filter(it => it.result !== 'correct').map(it => String(it.qid)));
+                const submittedSet = new Set(items.map(it => String(it.qid)));
+                const missedCount = (Array.isArray(s.plannedQids) ? s.plannedQids : []).filter(id => wrongSet.has(String(id)) || !submittedSet.has(String(id))).length;
+                const subStr = `${sum.correct}/${sum.planned} hit · ${formatDurationCompact(sum.totalRunSecs)}${sum.totalPrevSecs > 0 ? ` (was ${formatDurationCompact(sum.totalPrevSecs)})` : ''}`;
+
+                bodyHtml += `
+                <div class="chubby-practice-entry">
+                    <div class="chubby-log-entry-top">
+                        <div class="chubby-log-prompt" data-practice-toggle="${escapeHtml(s.sessionId)}">⚡ ${escapeHtml(s.title || 'Custom Blitz')} <span class="chubby-practice-pill ${stCls}">${stLbl}</span></div>
+                        <span class="chubby-log-time">${escapeHtml(tStr)}</span>
+                    </div>
+                    <div class="chubby-log-sub">${escapeHtml(subStr)}</div>
+                    <div class="chubby-log-actions">
+                        <button type="button" class="chubby-foot-link is-uv" data-practice-toggle="${escapeHtml(s.sessionId)}">${isExp ? 'hide autopsy' : 'autopsy'}</button>
+                        <button type="button" class="chubby-foot-link" data-practice-rerun="${escapeHtml(s.sessionId)}">re-run</button>
+                        ${missedCount > 0 ? `<button type="button" class="chubby-foot-link" data-practice-rematch="${escapeHtml(s.sessionId)}">rematch missed (${missedCount})</button>` : ''}
+                        <button type="button" class="chubby-foot-link" data-practice-del="${escapeHtml(s.sessionId)}">delete</button>
+                    </div>
+                    ${isExp ? renderAutopsyDetailHtml(s) : ''}
+                </div>`;
+            }
+        }
+    }
+
+    pane.innerHTML = `
+        <div class="chubby-logbook-controls">
+            <div class="chubby-log-filters">${filterBtns}</div>
+            ${list.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-clear-practices">clear</button>` : ''}
+        </div>
+        ${bodyHtml}
+    `;
+}
+
 // ── Query Execution Orchestrator (Lane A & Lane B) ───────────────────────────
 
 async function runAskPrompt(rawPrompt, opts = {}) {
@@ -1210,6 +1466,22 @@ async function runAskPrompt(rawPrompt, opts = {}) {
     try {
         setMood('routing', 'Scanning question bank…');
         const snapshot = await buildDataSnapshot();
+
+        if (!opts.forcedFilters) {
+            const blitzPlan = parseBlitzCommand(prompt, _workingSet, snapshot);
+            if (blitzPlan) {
+                _activeResult = {
+                    id: `blitz_prev_${Date.now()}`,
+                    prompt,
+                    lane: 'blitz-preview',
+                    blitzPlan,
+                };
+                renderActiveResult();
+                setMood(blitzPlan.questions.length ? 'exact' : 'error', blitzPlan.questions.length ? '' : 'No matching questions found');
+                return;
+            }
+        }
+
         const meta = collectBankMeta(snapshot.questions, snapshot.chapters);
 
         const routed = opts.forcedFilters
@@ -1231,6 +1503,14 @@ async function runAskPrompt(rawPrompt, opts = {}) {
 
         _prevFilters = routed.filters;
         const queryResult = executeQuery(routed.filters, snapshot);
+        if (queryResult.intent !== 'unsupported' && Array.isArray(queryResult.rawCandidateQuestions)) {
+            _workingSet = {
+                prompt,
+                filters: queryResult.filters,
+                resolvedChapter: queryResult.resolvedChapter,
+                questionIds: queryResult.rawCandidateQuestions.map(x => String(x.id)),
+            };
+        }
         const entryId = `chub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
         if (routed.lane !== 'synthesis' || queryResult.intent === 'unsupported') {
@@ -1294,7 +1574,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
         renderActiveResult();
 
         setMood('synthesizing', `Gemini 4 Hydrogen synthesizing from ${evidencePack.evidenceRows.length} items…`);
-        const reqBody = buildHydrogenRequest(prompt, evidencePack, { thinkingLevel: 'MEDIUM' });
+        const reqBody = buildHydrogenRequest(prompt, evidencePack, { thinkingLevel: 'LOW' });
         const synthRes = await streamHydrogenSynthesis(AppState.geminiApiKey, reqBody, {
             signal,
             onChunk: (_delta, fullSoFar) => {
@@ -1379,25 +1659,26 @@ async function applyLocalFilterUpdate(patch) {
 // ── Event Binding ────────────────────────────────────────────────────────────
 
 function switchChubbyTab(tab) {
-    _activeTab = tab === 'logbook' ? 'logbook' : 'ask';
+    _activeTab = (tab === 'logbook' || tab === 'practice') ? tab : 'ask';
     const askPane = document.getElementById('chubby-ask-pane');
+    const practicePane = document.getElementById('chubby-practice-pane');
     const logPane = document.getElementById('chubby-logbook-pane');
     const stage = document.getElementById('chubby-stage');
+    const askBtn = document.getElementById('chubby-tab-ask');
+    const pracBtn = document.getElementById('chubby-tab-practice');
     const logBtn = document.getElementById('chubby-tab-logbook');
 
     if (askPane) askPane.hidden = (_activeTab !== 'ask');
+    if (practicePane) practicePane.hidden = (_activeTab !== 'practice');
     if (logPane) logPane.hidden = (_activeTab !== 'logbook');
-    if (stage) stage.hidden = (_activeTab === 'logbook');
+    if (stage) stage.hidden = (_activeTab !== 'ask');
 
-    if (logBtn) {
-        logBtn.classList.toggle('is-active', _activeTab === 'logbook');
-        if (_activeTab === 'logbook') {
-            logBtn.textContent = 'Ask';
-        } else {
-            logBtn.innerHTML = `History (<span id="chubby-log-count">${_history.length}</span>)`;
-        }
-    }
-    if (_activeTab === 'logbook') void renderLogbook();
+    if (askBtn) askBtn.classList.toggle('is-active', _activeTab === 'ask');
+    if (pracBtn) pracBtn.classList.toggle('is-active', _activeTab === 'practice');
+    if (logBtn) logBtn.classList.toggle('is-active', _activeTab === 'logbook');
+
+    if (_activeTab === 'practice') renderPracticeHistory();
+    else if (_activeTab === 'logbook') void renderLogbook();
 }
 
 function bindOverlayEvents(ov) {
@@ -1438,9 +1719,15 @@ function bindOverlayEvents(ov) {
         topbar.addEventListener('touchend', () => { swipeY = null; }, { passive: true });
     }
 
-    // History <-> Ask toggle
+    // Ask <-> Practice <-> History navigation
+    document.getElementById('chubby-tab-ask')?.addEventListener('click', () => {
+        switchChubbyTab('ask');
+    });
+    document.getElementById('chubby-tab-practice')?.addEventListener('click', () => {
+        switchChubbyTab('practice');
+    });
     document.getElementById('chubby-tab-logbook')?.addEventListener('click', () => {
-        switchChubbyTab(_activeTab === 'logbook' ? 'ask' : 'logbook');
+        switchChubbyTab('logbook');
     });
 
     // Prompt form
@@ -1503,6 +1790,213 @@ function bindOverlayEvents(ov) {
             const ch = drillRow.getAttribute('data-drill-chapter');
             const subj = drillRow.getAttribute('data-drill-subject') || 'any';
             void applyLocalFilterUpdate({ intent: 'find_questions', chapter: ch, subject: subj });
+            return;
+        }
+
+        if (e.target.closest('#chubby-quick-blitz-btn') && _activeResult && _activeResult.queryResult) {
+            const rows = Array.isArray(_activeResult.queryResult.rawCandidateQuestions) ? _activeResult.queryResult.rawCandidateQuestions : [];
+            const picked = rows.slice(0, Math.min(5, rows.length));
+            if (picked.length > 0) {
+                const durSecs = Math.max(300, picked.length * 120);
+                const prevTotalSecs = picked.reduce((s, item) => s + Math.max(0, Math.round(Number(item.timeTaken) || 0)), 0);
+                const vaultCount = picked.filter(item => item && (item.errorReason || item.status === 'error' || item.status === 'wrong')).length;
+                const ch = _activeResult.queryResult.resolvedChapter || 'Custom';
+                _activeResult = {
+                    id: `blitz_prev_${Date.now()}`,
+                    prompt: `Blitz ${picked.length} from ${ch}`,
+                    lane: 'blitz-preview',
+                    blitzPlan: {
+                        isBlitzCommand: true,
+                        title: `${ch} Blitz (${picked.length})`,
+                        sourcePrompt: _activeResult.prompt || '',
+                        durationSecs: durSecs,
+                        requestedCount: picked.length,
+                        count: picked.length,
+                        selectionMode: 'top',
+                        useWorkingSet: true,
+                        missingCount: 0,
+                        poolQuestions: rows,
+                        poolIds: rows.map(x => String(x.id)),
+                        questions: picked,
+                        questionIds: picked.map(x => String(x.id)),
+                        prevTotalSecs,
+                        vaultCount,
+                        normalCount: picked.length - vaultCount,
+                    },
+                };
+                renderActiveResult();
+            }
+            return;
+        }
+
+        const countBtn = e.target.closest('[data-blitz-count]');
+        if (countBtn && _activeResult && _activeResult.blitzPlan) {
+            const n = parseInt(countBtn.getAttribute('data-blitz-count'), 10);
+            const bp = _activeResult.blitzPlan;
+            if (Number.isFinite(n) && n > 0 && Array.isArray(bp.poolQuestions)) {
+                bp.questions = bp.poolQuestions.slice(0, n);
+                bp.questionIds = bp.questions.map(x => String(x.id));
+                bp.count = bp.questions.length;
+                bp.prevTotalSecs = bp.questions.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+                bp.vaultCount = bp.questions.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+                bp.normalCount = bp.questions.length - bp.vaultCount;
+                bp.title = bp.title.replace(/\(\d+\)$/, `(${bp.questions.length})`);
+                renderActiveResult();
+            }
+            return;
+        }
+
+        const durBtn = e.target.closest('[data-blitz-dur]');
+        if (durBtn && _activeResult && _activeResult.blitzPlan) {
+            const s = parseInt(durBtn.getAttribute('data-blitz-dur'), 10);
+            if (Number.isFinite(s) && s >= 0) {
+                _activeResult.blitzPlan.durationSecs = s;
+                renderActiveResult();
+            }
+            return;
+        }
+
+        const dropBtn = e.target.closest('[data-blitz-drop]');
+        if (dropBtn && _activeResult && _activeResult.blitzPlan) {
+            const dropId = dropBtn.getAttribute('data-blitz-drop');
+            const bp = _activeResult.blitzPlan;
+            bp.questions = bp.questions.filter(x => String(x.id) !== String(dropId));
+            bp.questionIds = bp.questions.map(x => String(x.id));
+            bp.count = bp.questions.length;
+            bp.prevTotalSecs = bp.questions.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+            bp.vaultCount = bp.questions.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+            bp.normalCount = bp.questions.length - bp.vaultCount;
+            bp.title = bp.title.replace(/\(\d+\)$/, `(${bp.questions.length})`);
+            renderActiveResult();
+            return;
+        }
+
+        if (e.target.closest('#chubby-start-blitz-btn') && _activeResult && _activeResult.blitzPlan) {
+            const bp = _activeResult.blitzPlan;
+            if (bp.questionIds.length > 0 && typeof window.startChubbyBlitzSession === 'function') {
+                const payload = {
+                    title: bp.title,
+                    sourcePrompt: bp.sourcePrompt,
+                    durationSecs: bp.durationSecs,
+                    questionIds: [...bp.questionIds],
+                };
+                closeChubby();
+                window.startChubbyBlitzSession(payload);
+            }
+            return;
+        }
+
+        if (e.target.closest('#chubby-cancel-blitz-btn')) {
+            _activeResult = null;
+            renderActiveResult();
+            setMood('idle', '');
+            return;
+        }
+
+        const pracFilterBtn = e.target.closest('[data-practice-filter]');
+        if (pracFilterBtn) {
+            _practiceFilter = pracFilterBtn.getAttribute('data-practice-filter') || 'all';
+            renderPracticeHistory();
+            return;
+        }
+
+        if (e.target.closest('#chubby-clear-practices')) {
+            AppState.chubbyPractices = [];
+            _expandedPracticeId = null;
+            updatePracticeCountBadge();
+            saveAllAsync().catch(console.error);
+            renderPracticeHistory();
+            return;
+        }
+
+        const pracToggleBtn = e.target.closest('[data-practice-toggle]');
+        if (pracToggleBtn) {
+            const sid = pracToggleBtn.getAttribute('data-practice-toggle');
+            _expandedPracticeId = (_expandedPracticeId === sid) ? null : sid;
+            renderPracticeHistory();
+            return;
+        }
+
+        const pracDelBtn = e.target.closest('[data-practice-del]');
+        if (pracDelBtn) {
+            const sid = pracDelBtn.getAttribute('data-practice-del');
+            AppState.chubbyPractices = (AppState.chubbyPractices || []).filter(s => s && s.sessionId !== sid);
+            if (_expandedPracticeId === sid) _expandedPracticeId = null;
+            updatePracticeCountBadge();
+            saveAllAsync().catch(console.error);
+            renderPracticeHistory();
+            return;
+        }
+
+        const pracRerunBtn = e.target.closest('[data-practice-rerun],[data-practice-rematch]');
+        if (pracRerunBtn) {
+            const isRematch = pracRerunBtn.hasAttribute('data-practice-rematch');
+            const sid = pracRerunBtn.getAttribute(isRematch ? 'data-practice-rematch' : 'data-practice-rerun');
+            const sess = (AppState.chubbyPractices || []).find(s => s && s.sessionId === sid);
+            if (sess) {
+                const bank = Array.isArray(AppState.questionBank) ? AppState.questionBank : [];
+                const byId = new Map(bank.filter(x => x && x.id != null).map(x => [String(x.id), x]));
+                const items = Array.isArray(sess.items) ? sess.items : [];
+                const wrongSet = new Set(items.filter(it => it.result !== 'correct').map(it => String(it.qid)));
+                const subSet = new Set(items.map(it => String(it.qid)));
+                const targetIds = (Array.isArray(sess.plannedQids) ? sess.plannedQids : [])
+                    .filter(id => !isRematch || wrongSet.has(String(id)) || !subSet.has(String(id)));
+                const live = [];
+                let missing = 0;
+                for (const id of targetIds) {
+                    const found = byId.get(String(id));
+                    if (found) live.push(found);
+                    else missing++;
+                }
+                const prevTotalSecs = live.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+                const vaultCount = live.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+                _activeResult = {
+                    id: `blitz_prev_${Date.now()}`,
+                    prompt: sess.sourcePrompt || sess.title,
+                    lane: 'blitz-preview',
+                    blitzPlan: {
+                        isBlitzCommand: true,
+                        title: isRematch ? `Rematch (${live.length})` : `${sess.title.replace(/\s*\(\d+\)$/, '')} (${live.length})`,
+                        sourcePrompt: sess.sourcePrompt || '',
+                        durationSecs: Number(sess.durationSecs) || 0,
+                        requestedCount: live.length,
+                        count: live.length,
+                        selectionMode: 'top',
+                        useWorkingSet: true,
+                        missingCount: missing,
+                        poolQuestions: live,
+                        poolIds: live.map(x => String(x.id)),
+                        questions: live,
+                        questionIds: live.map(x => String(x.id)),
+                        prevTotalSecs,
+                        vaultCount,
+                        normalCount: live.length - vaultCount,
+                    },
+                };
+                switchChubbyTab('ask');
+                renderActiveResult();
+            }
+            return;
+        }
+
+        const fricBtn = e.target.closest('[data-autopsy-tag]');
+        if (fricBtn) {
+            const sid = fricBtn.getAttribute('data-autopsy-sid');
+            const qid = fricBtn.getAttribute('data-autopsy-qid');
+            const logId = fricBtn.getAttribute('data-autopsy-log');
+            const tag = fricBtn.getAttribute('data-autopsy-tag');
+            const sess = (AppState.chubbyPractices || []).find(s => s && s.sessionId === sid);
+            const item = sess && Array.isArray(sess.items) ? sess.items.find(it => String(it.qid) === String(qid)) : null;
+            if (item && tag) {
+                item.friction = [tag];
+                sess.updatedAt = Date.now();
+                if (typeof window.patchVaultLogFriction === 'function') {
+                    window.patchVaultLogFriction(qid, logId || item.logId, { frictionTypes: [tag] });
+                } else {
+                    saveAllAsync().catch(console.error);
+                }
+                renderPracticeHistory();
+            }
             return;
         }
 
@@ -1656,7 +2150,11 @@ export async function openChubby(opts = {}) {
     startFerroLoop();
 
     await loadHistory();
+    _reconcileStalePracticesInState();
     if (!_isOpen) return false;
+    if (opts.tab) {
+        switchChubbyTab(opts.tab);
+    }
     renderLenses();
     const snapshot = await buildDataSnapshot();
     if (!_isOpen) return false;
@@ -2009,11 +2507,20 @@ function installGlobalTriggers() {
         _noticeAck = false;
         _activeResult = null;
         _prevFilters = null;
+        _workingSet = null;
+        _expandedPracticeId = null;
+        AppState.chubbyPractices = [];
         updateLogCountBadge();
+        updatePracticeCountBadge();
         renderLenses();
         renderActiveResult();
         closeChubby();
     });
+}
+
+export async function openPracticeAutopsy(sessionId) {
+    _expandedPracticeId = sessionId ? String(sessionId) : null;
+    return openChubby({ origin: 'system', tab: 'practice' });
 }
 
 // ── Boot & Public Namespace ──────────────────────────────────────────────────
@@ -2022,6 +2529,8 @@ export const Chubby = {
     open: openChubby,
     close: closeChubby,
     toggle: toggleChubby,
+    openPracticeAutopsy,
+    switchTab: switchChubbyTab,
     isOpen: () => _isOpen,
     isBlocked: isChubbyBlocked,
     getBlockReason,

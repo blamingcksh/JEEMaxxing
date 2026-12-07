@@ -1452,3 +1452,186 @@ export function generateLiveGreeting(dataSnapshot = {}) {
 
     return 'Ask anything about your questions, solve pace, mistakes, or Heartbeat.';
 }
+
+// ── Chubby Custom Blitz Command Parser & Autopsy Helpers ─────────────────────
+
+function _extractBlitzCount(cleanPrompt, fallbackCount = 5) {
+    // Strip explicit time expressions first so "10 min" is never misread as count=10
+    const noTime = cleanPrompt.replace(/\b\d+(?:\.\d+)?\s*(?:min|mins|minute|minutes|hr|hrs|hour|hours|sec|secs|second|seconds|m|s)\b/gi, ' ');
+    const patterns = [
+        /\b(\d{1,2})\s*(?:questions?|qs?|problems?|items?)\b/i,
+        /\b(\d{1,2})\s*(?:out\s+of|from)\s+(?:them|these|those|above|list)\b/i,
+        /\b(?:pick|take|select|give|choose|top|worst|slowest|random|shuffle)\s+(?:me\s+)?(?:the\s+)?(\d{1,2})\b/i,
+        /\b(\d{1,2})\b/,
+    ];
+    for (const rx of patterns) {
+        const m = noTime.match(rx);
+        if (m) {
+            const n = parseInt(m[1], 10);
+            if (Number.isFinite(n) && n >= 1 && n <= 30) return n;
+        }
+    }
+    return fallbackCount;
+}
+
+function _extractBlitzDurationSecs(cleanPrompt, count) {
+    if (/\b(untimed|no\s+timer|no\s+time\s+limit)\b/i.test(cleanPrompt)) return 0;
+    const minMatch = cleanPrompt.match(/\b(\d+(?:\.\d+)?)\s*(?:min|mins|minute|minutes|m)\b/i);
+    if (minMatch) {
+        const mins = parseFloat(minMatch[1]);
+        if (Number.isFinite(mins) && mins > 0) return Math.round(Math.min(180, mins) * 60);
+    }
+    const secMatch = cleanPrompt.match(/\b(\d+)\s*(?:sec|secs|second|seconds|s)\b/i);
+    if (secMatch) {
+        const secs = parseInt(secMatch[1], 10);
+        if (Number.isFinite(secs) && secs >= 15) return Math.min(3600, secs);
+    }
+    const hrMatch = cleanPrompt.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b/i);
+    if (hrMatch) {
+        const hrs = parseFloat(hrMatch[1]);
+        if (Number.isFinite(hrs) && hrs > 0) return Math.round(Math.min(3, hrs) * 3600);
+    }
+    return Math.max(300, Math.min(30, count) * 120);
+}
+
+/**
+ * Deterministic parser for Chubby Blitz / Custom Timed Practice commands.
+ * Resolves workingSet references ("pick 5 out of them") or fresh bank queries
+ * locally with zero Hydrogen RPD usage.
+ */
+export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) {
+    const clean = String(prompt || '').trim();
+    if (!clean) return null;
+
+    const hasExplicitBlitzWord = /\b(blitz|custom\s+practice|timed\s+drill|timed\s+practice|practice\s+set|timed\s+set)\b/i.test(clean);
+    const hasPickTimedPattern = /\b(pick|take|give|start|run|make|build|generate|create|set)\b/i.test(clean)
+        && /\b(them|these|those|above|that\s+list|\d+\s*(?:questions?|qs?|min|mins|minutes?|m|secs?|s))\b/i.test(clean)
+        && /\b(practice|drill|blitz|set|test|timed|timer|min|mins|minutes?|secs?)\b/i.test(clean);
+
+    if (!hasExplicitBlitzWord && !hasPickTimedPattern) return null;
+
+    const allQuestions = Array.isArray(dataSnapshot.questions) ? dataSnapshot.questions : [];
+    const allowMock = /\bmock\b/i.test(clean);
+    const liveById = new Map();
+    for (const q of allQuestions) {
+        if (!q || q.id == null) continue;
+        if (!allowMock && isMockQuestion(q)) continue;
+        liveById.set(String(q.id), q);
+    }
+
+    const requestedCount = _extractBlitzCount(clean, 5);
+    const durationSecs = _extractBlitzDurationSecs(clean, requestedCount);
+    const selectionMode = /\b(random|shuffle|mix)\b/i.test(clean)
+        ? 'random'
+        : (/\b(wrong|mistake|vault|error)\b/i.test(clean) ? 'wrong_only' : 'top');
+
+    const wsIds = (workingSet && Array.isArray(workingSet.questionIds)) ? workingSet.questionIds.map(String) : [];
+    const refersToPrevious = /\b(them|these|those|above|that\s+list|out\s+of\s+them|from\s+them|from\s+these)\b/i.test(clean);
+    const meta = collectBankMeta(allQuestions, dataSnapshot.chapters);
+    const localRoute = routeLocally(clean, { chapters: meta.chapters, tags: meta.tags });
+    const hasExplicitScope = localRoute.filters.chapter !== 'any' || localRoute.filters.subject !== 'any';
+    const useWorkingSet = wsIds.length > 0 && (refersToPrevious || !hasExplicitScope);
+
+    let pool = [];
+    let missingCount = 0;
+    let resolvedLabel = '';
+
+    if (useWorkingSet) {
+        for (const id of wsIds) {
+            const q = liveById.get(id);
+            if (q) pool.push(q);
+            else missingCount++;
+        }
+        resolvedLabel = (workingSet && (workingSet.resolvedChapter || (workingSet.filters && workingSet.filters.subject !== 'any' ? workingSet.filters.subject : ''))) || 'Selected';
+    } else {
+        const filters = {
+            ...localRoute.filters,
+            intent: 'find_questions',
+            resultFilter: selectionMode === 'wrong_only' ? 'wrong' : localRoute.filters.resultFilter,
+        };
+        const qr = executeQuery(filters, {
+            ...dataSnapshot,
+            questions: Array.from(liveById.values()),
+        });
+        pool = Array.isArray(qr.rawCandidateQuestions) ? qr.rawCandidateQuestions : [];
+        resolvedLabel = qr.resolvedChapter || (filters.subject !== 'any' ? filters.subject : 'Custom');
+    }
+
+    if (selectionMode === 'wrong_only') {
+        const onlyWrong = pool.filter(q => q.errorReason || q.status === 'error' || q.status === 'wrong' || firstAttemptResult(q) === 'incorrect');
+        if (onlyWrong.length > 0) pool = onlyWrong;
+    }
+
+    let ordered = [...pool];
+    if (selectionMode === 'random' && ordered.length > 1) {
+        for (let i = ordered.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+        }
+    }
+
+    const picked = ordered.slice(0, Math.min(requestedCount, ordered.length));
+    const prevTotalSecs = picked.reduce((s, q) => s + Math.max(0, Math.round(Number(q.timeTaken) || 0)), 0);
+    const vaultCount = picked.filter(q => q && (q.errorReason || q.status === 'error' || q.status === 'wrong')).length;
+
+    const niceLabel = resolvedLabel
+        ? `${resolvedLabel.charAt(0).toUpperCase()}${resolvedLabel.slice(1)} Blitz`
+        : 'Custom Blitz';
+
+    return {
+        isBlitzCommand: true,
+        title: `${niceLabel} (${picked.length})`,
+        sourcePrompt: clean,
+        durationSecs,
+        requestedCount,
+        count: picked.length,
+        selectionMode,
+        useWorkingSet,
+        missingCount,
+        poolQuestions: ordered,
+        poolIds: ordered.map(q => String(q.id)),
+        questions: picked,
+        questionIds: picked.map(q => String(q.id)),
+        prevTotalSecs,
+        vaultCount,
+        normalCount: picked.length - vaultCount,
+    };
+}
+
+export function buildBlitzAutopsySummary(session) {
+    if (!session || typeof session !== 'object') {
+        return {
+            submitted: 0, planned: 0, correct: 0, wrong: 0, timedOut: 0,
+            accuracyPct: null, totalRunSecs: 0, totalPrevSecs: 0, timeDeltaSecs: 0, pctChange: null,
+            earlyGuardedCount: 0, unclassifiedWrongCount: 0,
+        };
+    }
+    const items = Array.isArray(session.items) ? session.items : [];
+    const planned = Math.max(items.length, Number(session.plannedCount) || 0);
+    const submitted = items.length;
+    const correct = items.filter(it => it && it.result === 'correct').length;
+    const wrong = items.filter(it => it && it.result === 'incorrect').length;
+    const timedOut = Math.max(0, planned - submitted);
+    const accuracyPct = submitted > 0 ? Math.round((correct / submitted) * 100) : null;
+    const totalRunSecs = items.reduce((s, it) => s + Math.max(0, Number(it?.runTimeSecs) || 0), 0);
+    const totalPrevSecs = items.reduce((s, it) => s + Math.max(0, Number(it?.prevTimeSecs) || 0), 0);
+    const timeDeltaSecs = totalPrevSecs > 0 ? (totalRunSecs - totalPrevSecs) : 0;
+    const pctChange = totalPrevSecs > 0 ? Math.round(((totalRunSecs - totalPrevSecs) / totalPrevSecs) * 100) : null;
+    const earlyGuardedCount = items.filter(it => Boolean(it && it.earlyReviewGuarded)).length;
+    const unclassifiedWrongCount = items.filter(it => it && it.wasVault && it.result === 'incorrect' && (!Array.isArray(it.friction) || it.friction.length === 0)).length;
+
+    return {
+        submitted,
+        planned,
+        correct,
+        wrong,
+        timedOut,
+        accuracyPct,
+        totalRunSecs,
+        totalPrevSecs,
+        timeDeltaSecs,
+        pctChange,
+        earlyGuardedCount,
+        unclassifiedWrongCount,
+    };
+}
