@@ -3616,6 +3616,7 @@ export function showLockinComplete(data) {
         _showDuelCompletionModal(d);
         return;
     }
+    playBell(); return; // popup removed
     _setNotifyVariant('complete');
     const kicker = $('notify-kicker');
     if (kicker) kicker.hidden = true;
