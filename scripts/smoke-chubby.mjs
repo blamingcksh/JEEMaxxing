@@ -346,6 +346,18 @@ console.log('── [7] Chubby Complete: unsolved/ELO queries, telemetry, action
     const tag = act.parseFastAction('tag these as trap-check', { questionIds: ['u1', 'u2'] }, snap);
     ok(tag && tag.tier === 2 && tag.kind === 'bulk_tag_questions' && tag.questionIds.length === 2, 'Tier 2 bulk tag parsed from working set');
     ok(Array.isArray(act.CHUBBY_TOOL_DECLARATIONS) && act.CHUBBY_TOOL_DECLARATIONS.length >= 10, 'tool declarations exported');
+
+    console.log('── [8] Hey Chubby Wake Phrase Matching ──');
+    const w1 = eng.matchWakePhrase('Hey Chubby');
+    ok(w1.matched === true && w1.command === '', 'matchWakePhrase("Hey Chubby") matches with empty command');
+    const w2 = eng.matchWakePhrase('hey chubby, show slowest physics');
+    ok(w2.matched === true && w2.command === 'show slowest physics', 'matchWakePhrase extracts trailing command after comma');
+    const w3 = eng.matchWakePhrase('ok chuby how is my heartbeat');
+    ok(w3.matched === true && w3.command === 'how is my heartbeat', 'matchWakePhrase handles phonetic variant "ok chuby"');
+    const w4 = eng.matchWakePhrase('hello world');
+    ok(w4.matched === false && w4.command === '', 'matchWakePhrase ignores unrelated speech');
+    const w5 = eng.matchWakePhrase('');
+    ok(w5.matched === false && w5.command === '', 'matchWakePhrase handles empty string safely');
 }
 
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);

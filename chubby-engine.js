@@ -2040,3 +2040,18 @@ export function buildBlitzAutopsySummary(session) {
         unclassifiedWrongCount,
     };
 }
+
+/**
+ * Detect a "Hey Chubby" voice wake phrase and extract any trailing command.
+ * Pure string helper (safe for Node & browser).
+ */
+export function matchWakePhrase(transcript) {
+    const clean = String(transcript || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return { matched: false, command: '' };
+    const m = clean.match(/\b(?:hey|hay|hi|ok|okay)\s+(?:chubby|chabby|chuby|chubi|chubbie|chubby's|chobby)\b[,:\s?!.-]*(.*)$/i);
+    if (!m) return { matched: false, command: '' };
+    return {
+        matched: true,
+        command: String(m[1] || '').replace(/^[,:\s?!.-]+/, '').trim(),
+    };
+}

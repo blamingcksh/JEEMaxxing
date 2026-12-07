@@ -1400,3 +1400,493 @@ html.fx-effects-off .chubby-stage-whisper.is-thinking .chubby-thinking-text {
 .chubby-mic-btn { background: transparent; border: 0; color: inherit; opacity: .55; width: 32px; height: 32px; font-size: 14px; cursor: pointer; }
 .chubby-mic-btn.is-live { color: #ff6b6b; opacity: 1; }
 @media (pointer: coarse) { .chubby-action-card, .chubby-undo-bar { backdrop-filter: none; -webkit-backdrop-filter: none; } }
+
+/* ── Subtle Hands-Free "Hey Chubby" Wake Pill ────────────────────────────── */
+.chubby-wake-pill {
+    position: fixed;
+    right: calc(18px + env(safe-area-inset-right, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index: 8400;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(5, 8, 14, 0.62);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: rgba(232, 240, 255, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.22s ease, border-color 0.22s ease, color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.chubby-wake-pill[hidden] {
+    display: none;
+}
+
+.chubby-wake-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: rgba(182, 208, 240, 0.45);
+    flex-shrink: 0;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.chubby-wake-pill[data-wake-state="standby"] {
+    border-color: rgba(190, 232, 255, 0.25);
+    color: rgba(230, 244, 255, 0.88);
+}
+
+.chubby-wake-pill[data-wake-state="standby"] .chubby-wake-dot {
+    background: #bce4ff;
+}
+
+.chubby-wake-pill[data-wake-state="listening"] {
+    border-color: rgba(75, 226, 255, 0.42);
+    color: #e6f4ff;
+    box-shadow: 0 0 18px -6px rgba(75, 226, 255, 0.35);
+}
+
+.chubby-wake-pill[data-wake-state="listening"] .chubby-wake-dot {
+    background: #4be2ff;
+    box-shadow: 0 0 8px rgba(75, 226, 255, 0.9);
+    animation: chubby-dot-pulse 1.5s ease-in-out infinite;
+}
+
+.chubby-wake-pill[data-wake-state="denied"] {
+    border-color: rgba(255, 43, 61, 0.45);
+    color: #ffd1d6;
+}
+
+.chubby-wake-pill[data-wake-state="denied"] .chubby-wake-dot {
+    background: #ff2b3d;
+}
+
+body.chubby-open .chubby-wake-pill,
+body.chubby-mini-open .chubby-wake-pill,
+body.pq-active .chubby-wake-pill,
+body.mock-running .chubby-wake-pill,
+body.hb-booting .chubby-wake-pill {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* ── Compact Translucent "Hey Chubby" Modal ──────────────────────────────── */
+#chubby-mini-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 9520;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(1, 2, 6, 0.26);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#chubby-mini-modal[hidden] {
+    display: none;
+}
+
+#chubby-mini-modal.is-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.chubby-mini-card {
+    position: relative;
+    width: min(392px, calc(100vw - 28px));
+    max-height: min(540px, calc(100vh - 36px - var(--kb, 0px)));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 6px;
+    background: linear-gradient(165deg, rgba(12, 19, 34, 0.44) 0%, rgba(5, 8, 16, 0.58) 100%);
+    backdrop-filter: blur(26px) saturate(145%);
+    -webkit-backdrop-filter: blur(26px) saturate(145%);
+    border: 1px solid rgba(210, 236, 255, 0.22);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(75, 226, 255, 0.14),
+        inset 1px 0 0 rgba(255, 255, 255, 0.09),
+        inset -1px 0 0 rgba(255, 255, 255, 0.09),
+        0 28px 80px rgba(0, 0, 0, 0.72),
+        0 0 46px -14px rgba(75, 226, 255, 0.26);
+    color: rgba(235, 242, 255, 0.92);
+    font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    transform: translateY(10px) scale(0.96);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.24s ease;
+}
+
+#chubby-mini-modal.is-open .chubby-mini-card {
+    transform: none;
+}
+
+#chubby-mini-modal[data-state="listening"] .chubby-mini-card {
+    border-color: rgba(75, 226, 255, 0.42);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(75, 226, 255, 0.22),
+        0 28px 80px rgba(0, 0, 0, 0.72),
+        0 0 54px -12px rgba(75, 226, 255, 0.34);
+}
+
+#chubby-mini-modal[data-state="routing"] .chubby-mini-card,
+#chubby-mini-modal[data-state="synthesizing"] .chubby-mini-card {
+    border-color: rgba(168, 100, 255, 0.44);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(168, 100, 255, 0.22),
+        0 28px 80px rgba(0, 0, 0, 0.72),
+        0 0 54px -12px rgba(168, 100, 255, 0.32);
+}
+
+#chubby-mini-modal[data-state="exact"] .chubby-mini-card,
+#chubby-mini-modal[data-state="synthesized"] .chubby-mini-card {
+    border-color: rgba(110, 231, 183, 0.36);
+}
+
+.chubby-mini-walls {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse 80% 48% at 50% 0%, rgba(190, 232, 255, 0.12) 0%, transparent 65%),
+        radial-gradient(ellipse 65% 45% at 50% 100%, rgba(75, 226, 255, 0.08) 0%, transparent 70%);
+}
+
+.chubby-mini-head {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px 4px;
+}
+
+.chubby-mini-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(210, 232, 255, 0.76);
+}
+
+.chubby-mini-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #4be2ff;
+    box-shadow: 0 0 8px rgba(75, 226, 255, 0.8);
+}
+
+#chubby-mini-modal[data-state="routing"] .chubby-mini-dot,
+#chubby-mini-modal[data-state="synthesizing"] .chubby-mini-dot {
+    background: #a864ff;
+    box-shadow: 0 0 8px rgba(168, 100, 255, 0.85);
+}
+
+.chubby-mini-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.chubby-mini-icon-btn {
+    appearance: none;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 3px;
+    padding: 4px 8px;
+    color: rgba(220, 234, 255, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.chubby-mini-stage {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 14px 8px;
+    flex-shrink: 0;
+}
+
+#chubby-mini-canvas {
+    width: 154px;
+    height: 154px;
+    display: block;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.chubby-mini-whisper {
+    min-height: 16px;
+    margin-top: -4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: rgba(190, 220, 250, 0.78);
+    text-align: center;
+}
+
+.chubby-mini-whisper.is-thinking .chubby-thinking-text {
+    background: linear-gradient(90deg, rgba(200, 220, 255, 0.55) 0%, #ffffff 45%, #c4b5fd 70%, rgba(200, 220, 255, 0.55) 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: chubby-shimmer 1.8s linear infinite;
+}
+
+.chubby-mini-reply {
+    position: relative;
+    z-index: 1;
+    overflow-y: auto;
+    max-height: 176px;
+    padding: 10px 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(3, 6, 13, 0.34);
+    font-size: 12.5px;
+    line-height: 1.5;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.chubby-mini-reply[hidden] {
+    display: none;
+}
+
+.chubby-mini-head-line {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff;
+    margin-bottom: 3px;
+}
+
+.chubby-mini-res.is-refused .chubby-mini-head-line {
+    color: #ff6b6b;
+}
+
+.chubby-mini-meta {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.68);
+    margin-bottom: 6px;
+}
+
+.chubby-mini-sub {
+    color: rgba(214, 230, 250, 0.8);
+    font-size: 12px;
+}
+
+.chubby-mini-synth-body p { margin: 0 0 6px; }
+.chubby-mini-synth-body p:last-child { margin-bottom: 0; }
+.chubby-mini-synth-body ul,
+.chubby-mini-synth-body ol { margin: 4px 0 6px 16px; padding: 0; }
+.chubby-mini-synth-body h4 { margin: 6px 0 3px; font-size: 12px; color: #e6f4ff; }
+
+.chubby-mini-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 4px;
+}
+
+.chubby-mini-row,
+.chubby-mini-q-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    padding: 5px 8px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(228, 238, 255, 0.9);
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.chubby-mini-row { cursor: default; }
+
+.chubby-mini-q-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.chubby-mini-q-meta {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.66);
+    flex-shrink: 0;
+}
+
+.chubby-mini-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.chubby-mini-form {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 12px 12px;
+    padding: 6px 6px 6px 13px;
+    border-radius: 999px;
+    background: rgba(8, 13, 24, 0.56);
+    border: 1px solid rgba(230, 244, 255, 0.16);
+}
+
+.chubby-mini-form:focus-within {
+    border-color: rgba(125, 226, 255, 0.45);
+}
+
+#chubby-mini-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: #ffffff;
+    font-size: 13px;
+    outline: none;
+}
+
+#chubby-mini-input::placeholder {
+    color: rgba(182, 208, 240, 0.48);
+}
+
+.chubby-mini-mic-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: rgba(220, 234, 255, 0.62);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.chubby-mini-mic-btn[hidden] {
+    display: none;
+}
+
+.chubby-mini-mic-btn.is-live {
+    color: #4be2ff;
+    text-shadow: 0 0 10px rgba(75, 226, 255, 0.85);
+}
+
+.chubby-mini-send-btn {
+    appearance: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(230, 244, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-size: 14px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chubby-wake-pill:hover {
+        border-color: rgba(230, 244, 255, 0.36);
+        color: #ffffff;
+    }
+    .chubby-mini-icon-btn:hover,
+    .chubby-mini-q-btn:hover {
+        border-color: rgba(230, 244, 255, 0.3);
+        color: #ffffff;
+    }
+    .chubby-mini-send-btn:hover:not(:disabled) {
+        border-color: rgba(75, 226, 255, 0.5);
+        background: rgba(75, 226, 255, 0.18);
+        transform: scale(1.05);
+    }
+}
+
+@media (pointer: coarse) {
+    .chubby-wake-pill {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(6, 9, 16, 0.90);
+    }
+    .chubby-mini-card {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(7, 11, 22, 0.86);
+    }
+}
+
+@media (max-width: 600px) {
+    #chubby-mini-canvas {
+        width: 134px;
+        height: 134px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chubby-wake-dot {
+        animation: none !important;
+    }
+    .chubby-mini-card {
+        transition: opacity 0.18s ease !important;
+        transform: none !important;
+    }
+    .chubby-mini-whisper.is-thinking .chubby-thinking-text {
+        animation: none !important;
+        color: #d8b4fe;
+    }
+}
+
+html.fx-effects-off .chubby-wake-dot {
+    animation: none !important;
+}
+html.fx-effects-off .chubby-mini-card {
+    transition: opacity 0.18s ease !important;
+    transform: none !important;
+}
+html.fx-effects-off .chubby-mini-whisper.is-thinking .chubby-thinking-text {
+    animation: none !important;
+    color: #d8b4fe;
+}
