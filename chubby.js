@@ -37,7 +37,14 @@ import {
     routePromptWithApi,
     scoreEvidenceWithApi,
     streamHydrogenSynthesis,
+    runHydrogenAgentLoop,
 } from './chubby-api.js';
+import {
+    CHUBBY_TOOL_DECLARATIONS,
+    parseFastAction,
+    executeChubbyAction,
+    undoChubbyAction,
+} from './chubby-actions.js';
 
 const HISTORY_IDB_KEY = 'chubby_history';
 const MAX_HISTORY_ENTRIES = 500;
@@ -807,7 +814,35 @@ async function buildDataSnapshot() {
         prescription,
         todayKey: todayLocalKey(),
         nowMs: Date.now(),
+        ..._buildExtendedSnapshot(),
     };
+}
+
+function _buildExtendedSnapshot() {
+    const out = {};
+    try {
+        const w = typeof window !== 'undefined' ? window : {};
+        const cns = {};
+        let maxScore = 0;
+        if (w.CNSLoad && typeof w.CNSLoad.getLastCnsReading === 'function') {
+            for (const s of ['physics', 'chemistry', 'maths']) {
+                const r = w.CNSLoad.getLastCnsReading(s);
+                if (r) cns[s] = r;
+            }
+            const m = typeof w.CNSLoad.getMaxCnsReading === 'function' ? w.CNSLoad.getMaxCnsReading() : null;
+            maxScore = Number(m && (m.score ?? m)) || 0;
+            if (Object.keys(cns).length || maxScore) out.cns = { ...cns, maxScore };
+        }
+        if (w.__pomodoro && typeof w.__pomodoro.getLedger === 'function') out.focusLedger = w.__pomodoro.getLedger();
+        if (AppState.bounty) out.bounty = AppState.bounty;
+        if (AppState.chapterTheta) out.chapterTheta = AppState.chapterTheta;
+        if (AppState.mockFocus) out.mockFocus = AppState.mockFocus;
+        out.chubbyPractices = Array.isArray(AppState.chubbyPractices) ? AppState.chubbyPractices : [];
+        if (AppState.examDate) out.examDate = AppState.examDate;
+        if (AppState.userChapterWeights) out.userChapterWeights = AppState.userChapterWeights;
+        if (AppState.chapterWeights) out.chapterWeights = AppState.chapterWeights;
+    } catch (_) {}
+    return out;
 }
 
 // ── History Logbook Persistence (IDB: 'chubby_history') ───────────────────────
@@ -933,7 +968,10 @@ function renderLenses() {
     `).join('');
 }
 
-function buildQuestionRowsHtml(rows) {
+let _activeRowMetric = 'total_time';
+
+function buildQuestionRowsHtml(rows, metric) {
+    _activeRowMetric = metric || 'total_time';
     if (!rows || rows.length === 0) {
         return `<div class="chubby-q-sub" style="padding:10px 0;">No matching questions in this slice.</div>`;
     }
@@ -949,6 +987,13 @@ function buildQuestionRowsHtml(rows) {
         const isWrong = r.status === 'wrong' || r.status === 'error' || r.firstResult === 'incorrect';
         const statusCls = isWrong ? 'chubby-q-status-wrong' : (r.status === 'solved' ? 'chubby-q-status-solved' : '');
         const statusTxt = r.errorReason || (r.status === 'solved' ? 'solved' : (r.status || 'unsolved'));
+        const unsolvedTag = (!r.isSolved && !isWrong) ? `<span class="chubby-unsolved-tag">UNSOLVED</span>` : '';
+        const metricKey = _activeRowMetric;
+        let metricHtml = '';
+        if (metricKey === 'qelo' && r.qElo != null) metricHtml = `<div class="chubby-q-time chubby-metric-elo">${r.qElo} ELO</div>`;
+        else if (metricKey === 'retrievability' && r.retrievability != null) metricHtml = `<div class="chubby-q-time">${r.retrievability}% recall</div>`;
+        else if (metricKey === 'lapses') metricHtml = `<div class="chubby-q-time">${r.lapses} lapse${r.lapses === 1 ? '' : 's'}</div>`;
+        else if (metricKey === 'chapter_weight') metricHtml = `<div class="chubby-q-time">${r.chapterWeight} wt</div>`;
         const titleTxt = r.snippet || `${r.chapter} · ${r.id}`;
         return `
         <button type="button" class="chubby-q-row" style="--i:${Math.min(idx, 12)}" data-open-qid="${escapeHtml(r.id)}">
@@ -961,11 +1006,12 @@ function buildQuestionRowsHtml(rows) {
                     <span>${escapeHtml(r.tier)}</span>
                     <span>·</span>
                     <span class="${statusCls}">${escapeHtml(statusTxt)}</span>
+                    ${unsolvedTag}
                 </div>
             </div>
             <div class="chubby-q-metrics">
-                <div class="chubby-q-time ${timeCls}">${escapeHtml(timeStr)}</div>
-                ${deltaHtml}
+                ${metricHtml || `<div class="chubby-q-time ${timeCls}">${escapeHtml(timeStr)}</div>`}
+                ${metricHtml ? '' : deltaHtml}
             </div>
         </button>`;
     }).join('')}</div>`;
@@ -1037,7 +1083,22 @@ function buildIntentBodyHtml(res) {
         </div>`;
     }
 
-    return buildQuestionRowsHtml(q.rows);
+    if (q.intent === 'cortex_leaks') {
+        const leaks = q.cortexLeaks || [];
+        if (!leaks.length) return `<div class="chubby-q-sub" style="padding:10px 0;">No leak signals yet.</div>`;
+        return `<div class="chubby-hb-list">${leaks.map(l => `<div class="chubby-hb-row"><span>${escapeHtml(l.tag)} · ${escapeHtml(l.namespace)}</span><strong>${l.leakPct}%</strong></div>`).join('')}</div>`;
+    }
+    if (q.intent === 'elo_status' && q.eloView) {
+        const ev = q.eloView;
+        const top = (ev.topChapters || []).map(c => `<div class="chubby-hb-row"><span>${escapeHtml(c.chapter)}</span><strong>${c.theta}</strong></div>`).join('');
+        return `<div class="chubby-hb-list"><div class="chubby-hb-row"><span>Physics</span><strong>${ev.physics}</strong></div><div class="chubby-hb-row"><span>Chemistry</span><strong>${ev.chemistry}</strong></div><div class="chubby-hb-row"><span>Maths</span><strong>${ev.maths}</strong></div>${top}</div>`;
+    }
+    if (q.intent === 'mock_status' && q.mockView && q.mockView.focusRows.length) {
+        return `<div class="chubby-hb-list">${q.mockView.focusRows.map(f => `<div class="chubby-hb-row"><span>${escapeHtml(f.key)}</span><strong>${f.mass}</strong></div>`).join('')}</div>`;
+    }
+    if (['cns_status', 'focus_status', 'bounty_status', 'chubby_practice_summary', 'elo_status', 'mock_status'].includes(q.intent)) return '';
+
+    return buildQuestionRowsHtml(q.rows, q.filters && q.filters.metric);
 }
 
 function buildCompactHeadSummary(r) {
@@ -1084,6 +1145,20 @@ function renderActiveResult() {
     if (greet) greet.hidden = true;
 
     const r = _activeResult;
+    if (r.lane === 'action') {
+        const a = r.action || {};
+        const isPending = r.state === 'pending';
+        const isRefused = r.state === 'refused';
+        const body = [r.agentText ? `<div class="chubby-synth-body">${escapeHtml(r.agentText)}</div>` : '', r.summary ? `<div class="chubby-q-sub" style="padding:6px 0;">${escapeHtml(r.summary)}</div>` : ''].join('');
+        slot.innerHTML = `
+        <div class="chubby-result chubby-action-card${isRefused ? ' is-refused' : ''}" data-action-state="${escapeHtml(r.state)}">
+            <div class="chubby-headline">${escapeHtml(a.title || (isRefused ? 'PROTECTED INVARIANT' : 'ACTION'))}</div>
+            ${body}
+            ${isPending ? `<div class="chubby-action-btns"><button type="button" class="chubby-foot-link is-uv" data-action-apply="1">apply</button><button type="button" class="chubby-foot-link" data-action-dismiss="1">dismiss</button></div>` : ''}
+            ${r.undoId && r.state === 'done' ? `<div class="chubby-undo-bar"><span>Applied</span><button type="button" class="chubby-foot-link is-uv" data-action-undo="${escapeHtml(r.undoId)}">undo</button></div>` : ''}
+        </div>`;
+        return;
+    }
     if (r.lane === 'blitz-preview' && r.blitzPlan) {
         const bp = r.blitzPlan;
         const poolLen = Array.isArray(bp.poolIds) ? bp.poolIds.length : bp.questions.length;
@@ -1450,6 +1525,126 @@ function renderPracticeHistory() {
 
 // ── Query Execution Orchestrator (Lane A & Lane B) ───────────────────────────
 
+const TELEMETRY_DOMAIN_INTENT = {
+    heartbeat: 'heartbeat_status', elo: 'elo_status', cns: 'cns_status', cortex: 'cortex_leaks',
+    mocks: 'mock_status', focus: 'focus_status', bounty: 'bounty_status', practices: 'chubby_practice_summary',
+};
+let _undoTimer = null;
+
+function buildBlitzPlanFromIds(ids, title, durationSecs, snapshot, sourcePrompt) {
+    const byId = new Map((snapshot.questions || []).map(q => [String(q.id), q]));
+    const picked = (ids || []).map(String).map(id => byId.get(id)).filter(Boolean).slice(0, 30);
+    const vaultCount = picked.filter(q => q.errorReason || q.status === 'error' || q.status === 'wrong').length;
+    return {
+        isBlitzCommand: true,
+        title: title || `Custom Blitz (${picked.length})`,
+        sourcePrompt: sourcePrompt || '',
+        durationSecs: Math.max(0, Math.round(Number(durationSecs) || 0)),
+        requestedCount: picked.length,
+        count: picked.length,
+        selectionMode: 'top',
+        useWorkingSet: false,
+        missingCount: 0,
+        poolQuestions: picked,
+        poolIds: picked.map(q => String(q.id)),
+        questions: picked,
+        questionIds: picked.map(q => String(q.id)),
+        prevTotalSecs: picked.reduce((s, q) => s + Math.max(0, Math.round(Number(q.timeTaken) || 0)), 0),
+        vaultCount,
+        normalCount: picked.length - vaultCount,
+    };
+}
+
+async function handleFastAction(fast, prompt, snapshot) {
+    const id = `act_${Date.now()}`;
+    if (fast.kind === 'blitz_preview') {
+        const plan = buildBlitzPlanFromIds(fast.questionIds, fast.title, fast.durationSecs, snapshot, fast.sourcePrompt);
+        _activeResult = { id, prompt, lane: 'blitz-preview', blitzPlan: plan };
+        renderActiveResult();
+        setMood(plan.questions.length ? 'exact' : 'error', plan.questions.length ? '' : 'No matching questions found');
+        return;
+    }
+    if (fast.tier === 3) {
+        _activeResult = { id, prompt, lane: 'action', action: fast, state: 'refused', summary: fast.summary };
+        renderActiveResult();
+        setMood('exact', '');
+        return;
+    }
+    if (fast.tier === 2) {
+        _activeResult = { id, prompt, lane: 'action', action: fast, state: 'pending', summary: fast.summary };
+        renderActiveResult();
+        setMood('exact', '');
+        return;
+    }
+    const res = await executeChubbyAction(fast);
+    _activeResult = { id, prompt, lane: 'action', action: { ...fast, title: fast.title || 'DONE' }, state: res.ok ? 'done' : 'refused', summary: res.summary || fast.summary };
+    renderActiveResult();
+    setMood('exact', '');
+    if (res.ok && res.closeOverlay) setTimeout(() => { try { closeChubby(); } catch (_) {} }, 250);
+}
+
+async function runAgentTurn(prompt, snapshot, signal) {
+    let pendingBlitz = null;
+    let pendingTier2 = null;
+    const systemText = 'You are Chubby, the JEEMaxxing study OS agent. Use tools to read data and perform actions. Never invent question IDs. Be brief. Never falsify ELO, Heartbeat, or solve history.';
+    const exec = async (name, args) => {
+        if (name === 'query_bank') {
+            const qr = executeQuery({ ...DEFAULT_FILTERS, intent: 'find_questions', ...args }, snapshot);
+            const lim = Math.min(30, Math.max(1, Number(args.limit) || 15));
+            return { headline: qr.headline, rows: (qr.rows || []).slice(0, lim).map(r => ({ id: r.id, chapter: r.chapter, subject: r.subject, status: r.status, qElo: r.qElo, tier: r.tier })) };
+        }
+        if (name === 'get_telemetry') {
+            const intent = TELEMETRY_DOMAIN_INTENT[args.domain] || 'heartbeat_status';
+            const qr = executeQuery({ ...DEFAULT_FILTERS, intent }, snapshot);
+            return { headline: qr.headline, subtitle: qr.subtitle };
+        }
+        if (name === 'prepare_blitz_preview') {
+            pendingBlitz = buildBlitzPlanFromIds(args.questionIds, args.title, (Number(args.durationMinutes) || 0) * 60, snapshot, prompt);
+            return { ok: true, count: pendingBlitz.questions.length };
+        }
+        const fast = { tier: ['toggle_sleep_seal', 'bulk_tag_questions', 'set_chapter_weight', 'set_exam_date'].includes(name) ? 2 : 1, kind: name, ...args };
+        if (fast.tier === 2) {
+            fast.title = fast.title || name.replace(/_/g, ' ');
+            fast.summary = fast.summary || `Run ${name.replace(/_/g, ' ')}. Undo available for 10s.`;
+            pendingTier2 = fast;
+            return { pending_user_confirmation: true };
+        }
+        const r = await executeChubbyAction(fast);
+        return { ok: r.ok, summary: r.summary };
+    };
+    const out = await runHydrogenAgentLoop(AppState.geminiApiKey, systemText, prompt, CHUBBY_TOOL_DECLARATIONS, exec, { signal });
+    const id = `agent_${Date.now()}`;
+    if (pendingBlitz && pendingBlitz.questions.length) {
+        _activeResult = { id, prompt, lane: 'blitz-preview', blitzPlan: pendingBlitz };
+    } else if (pendingTier2) {
+        _activeResult = { id, prompt, lane: 'action', action: pendingTier2, state: 'pending', summary: pendingTier2.summary, agentText: out.text };
+    } else if (out.text || out.toolCalls.length) {
+        _activeResult = { id, prompt, lane: 'action', action: { title: 'CHUBBY' }, state: 'done', summary: '', agentText: out.text || out.toolCalls.map(t => t.result && t.result.summary).filter(Boolean).join(' ') };
+    } else {
+        return false;
+    }
+    renderActiveResult();
+    setMood('synthesized', '');
+    return true;
+}
+
+async function applyPendingAction() {
+    const r = _activeResult;
+    if (!r || r.lane !== 'action' || r.state !== 'pending') return;
+    const res = await executeChubbyAction(r.action);
+    r.state = res.ok ? 'done' : 'refused';
+    r.summary = res.summary || r.summary;
+    r.undoId = res.undoId || null;
+    renderActiveResult();
+    if (_undoTimer) clearTimeout(_undoTimer);
+    if (r.undoId) {
+        _undoTimer = setTimeout(() => {
+            if (_activeResult === r) { r.undoId = null; renderActiveResult(); }
+        }, 10000);
+    }
+    if (res.ok && res.closeOverlay) setTimeout(() => { try { closeChubby(); } catch (_) {} }, 250);
+}
+
 async function runAskPrompt(rawPrompt, opts = {}) {
     const prompt = String(rawPrompt || '').trim();
     if (!prompt) return;
@@ -1482,6 +1677,14 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             }
         }
 
+        if (!opts.forcedFilters) {
+            const fast = parseFastAction(prompt, _workingSet, snapshot);
+            if (fast) {
+                await handleFastAction(fast, prompt, snapshot);
+                return;
+            }
+        }
+
         const meta = collectBankMeta(snapshot.questions, snapshot.chapters);
 
         const routed = opts.forcedFilters
@@ -1500,6 +1703,16 @@ async function runAskPrompt(rawPrompt, opts = {}) {
                 prevFilters: _prevFilters,
                 signal,
             });
+
+        if (!opts.forcedFilters && routed.filters && routed.filters.intent === 'agent_action' && AppState.geminiApiKey && !isOfflineNow()) {
+            try {
+                const handled = await runAgentTurn(prompt, snapshot, signal);
+                if (handled) return;
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                // fall through to normal lanes silently
+            }
+        }
 
         _prevFilters = routed.filters;
         const queryResult = executeQuery(routed.filters, snapshot);
@@ -1750,8 +1963,47 @@ function bindOverlayEvents(ov) {
         });
     }
 
+    // Optional push-to-talk (hidden when unsupported)
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR && form && input && !document.getElementById('chubby-mic-btn')) {
+        const mic = document.createElement('button');
+        mic.type = 'button';
+        mic.id = 'chubby-mic-btn';
+        mic.className = 'chubby-mic-btn';
+        mic.setAttribute('aria-label', 'Speak to Chubby');
+        mic.textContent = '\u25CF';
+        form.insertBefore(mic, document.getElementById('chubby-ask-btn'));
+        mic.addEventListener('click', () => {
+            try {
+                const rec = new SR();
+                rec.lang = 'en-IN';
+                rec.interimResults = false;
+                mic.classList.add('is-live');
+                rec.onresult = (ev) => {
+                    const t = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+                    if (t) { input.value = t; syncPromptHasText(); void runAskPrompt(t); }
+                };
+                rec.onend = () => mic.classList.remove('is-live');
+                rec.onerror = () => mic.classList.remove('is-live');
+                rec.start();
+            } catch (_) { mic.classList.remove('is-live'); }
+        });
+    }
+
     // Delegated clicks across ASK & LOGBOOK panes
     ov.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
+        if (e.target.closest('[data-action-dismiss]')) { _activeResult = null; renderActiveResult(); return; }
+        const undoBtn = e.target.closest('[data-action-undo]');
+        if (undoBtn) {
+            const res = await undoChubbyAction(undoBtn.getAttribute('data-action-undo'));
+            if (_activeResult && _activeResult.lane === 'action') {
+                _activeResult.undoId = null;
+                _activeResult.summary = res.summary || 'Undone.';
+                renderActiveResult();
+            }
+            return;
+        }
         const suggestBtn = e.target.closest('[data-suggest-prompt]');
         if (suggestBtn) {
             const p = suggestBtn.getAttribute('data-suggest-prompt');

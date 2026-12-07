@@ -18,6 +18,14 @@ import {
     parseFrictionTypes,
     buildMistakeReport,
 } from './report.js';
+import { retrievabilityAt } from './memory.js';
+import {
+    buildTagInventory,
+    computeTagProfiles,
+    collectLapseEvents,
+    cortexPriority,
+} from './cortex.js';
+import { getChapterWeight } from './chapter-weights.js';
 
 export const CHUBBY_INTENTS = [
     'find_questions',
@@ -26,14 +34,22 @@ export const CHUBBY_INTENTS = [
     'trend',
     'revision_due',
     'heartbeat_status',
+    'elo_status',
+    'cns_status',
+    'mock_status',
+    'cortex_leaks',
+    'focus_status',
+    'bounty_status',
+    'chubby_practice_summary',
     'explain',
     'plan',
     'compare',
+    'agent_action',
     'refine_previous',
     'unsupported',
 ];
 
-export const REASONING_INTENTS = new Set(['explain', 'plan', 'compare']);
+export const REASONING_INTENTS = new Set(['explain', 'plan', 'compare', 'agent_action']);
 
 export const DEFAULT_FILTERS = Object.freeze({
     intent: 'find_questions',
@@ -43,6 +59,7 @@ export const DEFAULT_FILTERS = Object.freeze({
     sort: 'desc',
     range: 'all',
     resultFilter: 'any',
+    questionType: 'any',
     tierFilter: 'any',
     mistakeTag: 'any',
 });
@@ -192,12 +209,21 @@ function matchesMistakeTag(q, mistakeTag) {
     });
 }
 
-function matchesResultFilter(q, resultFilter, chapterAvgSecs) {
+function matchesResultFilter(q, resultFilter, chapterAvgSecs, nowMs = Date.now()) {
     if (!resultFilter || resultFilter === 'any') return true;
     const first = firstAttemptResult(q);
     const due = getDueStatus(q);
+    const solvedOrLogged = isQuestionSolvedOrLogged(q);
+    const isWrong = q.status === 'wrong' || q.status === 'error' || first === 'incorrect' || Boolean(q.errorReason);
+
+    if (resultFilter === 'unsolved') {
+        return !solvedOrLogged;
+    }
+    if (resultFilter === 'attempted') {
+        return solvedOrLogged;
+    }
     if (resultFilter === 'wrong') {
-        return q.status === 'wrong' || q.status === 'error' || first === 'incorrect' || Boolean(q.errorReason);
+        return isWrong;
     }
     if (resultFilter === 'correct') {
         return q.status === 'solved' || first === 'correct';
@@ -205,12 +231,46 @@ function matchesResultFilter(q, resultFilter, chapterAvgSecs) {
     if (resultFilter === 'due') {
         return (due.status === 'ready' || due.status === 'due_soon') && !q.isMastered;
     }
+    if (resultFilter === 'overdue') {
+        const dueMs = q.nextReviewAt ? Date.parse(q.nextReviewAt) : NaN;
+        return !q.isMastered && Number.isFinite(dueMs) && dueMs < nowMs;
+    }
+    if (resultFilter === 'mastered') {
+        return Boolean(q.isMastered);
+    }
+    if (resultFilter === 'low_recall') {
+        return solvedOrLogged && retrievabilityAt(q, nowMs) < 0.70;
+    }
+    if (resultFilter === 'high_lapse') {
+        const wrongs = Array.isArray(q.historyLogs) ? q.historyLogs.filter(l => l && l.result === 'incorrect').length : 0;
+        return (Number(q.lapses) || 0) >= 2 || wrongs >= 2;
+    }
+    if (resultFilter === 'fast_wrong') {
+        return isWrong && Number(q.timeTaken) > 0 && Number(q.timeTaken) < 45;
+    }
+    if (resultFilter === 'has_image') {
+        return Boolean(q.imageDataUrl || q.driveImageId || q.diagramImageUrl);
+    }
+    if (resultFilter === 'mock_wrong') {
+        return isMockQuestion(q) && isWrong;
+    }
     if (resultFilter === 'incubating') {
         return Boolean(q._hbIncubating || Number(q._hbIncubateAdvanceRatio) > 0);
     }
     if (resultFilter === 'slow_2x') {
         return Number(q.timeTaken) > 0 && chapterAvgSecs > 0 && Number(q.timeTaken) >= (2 * chapterAvgSecs);
     }
+    return true;
+}
+
+function matchesQuestionType(q, questionType) {
+    if (!questionType || questionType === 'any') return true;
+    const t = String(q && q.type || '').trim().toLowerCase();
+    const hasArr = Array.isArray(q && q.correctAnswer);
+    if (questionType === 'mcq') return t === 'mcq' && !hasArr;
+    if (questionType === 'multi_mcq') return t === 'mcq' && hasArr;
+    if (questionType === 'numeric') return t === 'numeric';
+    if (questionType === 'text') return !t || (t !== 'mcq' && t !== 'numeric');
     return true;
 }
 
@@ -309,14 +369,22 @@ export function buildRouterPayload(prompt, opts = {}) {
                 instructions: 'Classify the user query intent for a JEE study stats & question bank assistant.',
                 criteria: {
                     find_questions: 'User wants a list of specific questions matching filters or from a top/bottom chapter.',
-                    rank_chapters: 'User wants chapters ranked/compared in a table by time, accuracy, or errors.',
+                    rank_chapters: 'User wants chapters ranked/compared in a table by time, accuracy, errors, weight, or unsolved count.',
                     stat_readout: 'User wants summary stats or counts across their bank.',
                     trend: 'User wants daily or multi-day progress/time trend over days.',
                     revision_due: 'User asks which questions or chapters are due for spaced-repetition revision.',
                     heartbeat_status: 'User asks about Heartbeat survival clock, remaining hours, daily targets, Pact minutes, or sleep seal.',
+                    elo_status: 'User asks about their ELO ratings (Physics/Chem/Maths/Global), Glicko RD, or chapter Theta.',
+                    cns_status: 'User asks about CNS Load fatigue index, junk-rep yield multiplier, or overtraining state.',
+                    mock_status: 'User asks about mock exam scores, history, or mock loss-focus chapters.',
+                    cortex_leaks: 'User asks about top Cortex leak tags, error clusters, or weak concept tags.',
+                    focus_status: 'User asks about today\'s Pomodoro / deep-work blocks, streaks, or forfeits.',
+                    bounty_status: 'User asks about today\'s Daily Bounty boss question or bounty status.',
+                    chubby_practice_summary: 'User asks about summary stats of their Chubby Blitz sessions.',
                     explain: 'User asks WHY something is happening or asks to explain a pattern/mistake.',
                     plan: 'User asks for a study plan, schedule, or priority strategy.',
                     compare: 'User asks to compare two time windows, subjects, or chapters with reasoning.',
+                    agent_action: 'User requests a multi-step compound command combining querying, modifying, and/or launching sessions.',
                     refine_previous: 'User modifies the previous query ("only the wrong ones", "now in Maths", "switch to average").',
                     unsupported: 'Prompt is unrelated to JEE study data, stats, questions, or Heartbeat.',
                 },
@@ -347,14 +415,20 @@ export function buildRouterPayload(prompt, opts = {}) {
                     wrong_count: 'Count of wrong/flagged mistakes.',
                     qelo: 'Difficulty rating (qElo / tier).',
                     time_vs_avg: 'Time relative to the chapter average.',
+                    retrievability: 'FSRS memory recall percentage (retrievability).',
+                    lapses: 'Repeat lapse count.',
+                    chapter_weight: 'JEE exam chapter weightage (0.3-1.0).',
+                    cortex_priority: 'Cortex priority / urgency score.',
+                    recency: 'Most recently or oldest attempted timestamp.',
+                    unsolved_count: 'Count of unattempted / unsolved questions remaining.',
                 },
             },
             sort: {
                 type: 'choice',
                 instructions: 'Sort direction requested by the user.',
                 criteria: {
-                    desc: 'Highest / slowest / most / worst mistakes first.',
-                    asc: 'Lowest / fastest / least / worst accuracy first.',
+                    desc: 'Highest / slowest / most / worst mistakes / newest first.',
+                    asc: 'Lowest / fastest / least / worst accuracy / oldest first.',
                 },
             },
             range: {
@@ -370,14 +444,34 @@ export function buildRouterPayload(prompt, opts = {}) {
             },
             result_filter: {
                 type: 'choice',
-                instructions: 'Question outcome or status filter.',
+                instructions: 'Question outcome or practice status filter.',
                 criteria: {
-                    any: 'All statuses.',
+                    any: 'All statuses (solved, wrong, or unsolved).',
+                    unsolved: 'Untouched / unattempted / never practiced questions ("haven\'t practiced", "unsolved").',
+                    attempted: 'Already attempted / solved / logged questions.',
                     wrong: 'Wrong, flagged, or error-vault questions.',
                     correct: 'Solved / correct questions.',
-                    due: 'Due for spaced-repetition revision.',
+                    due: 'Due or coming due for spaced-repetition revision.',
+                    overdue: 'Strictly past due date for revision.',
+                    mastered: 'Graduated / mastered questions.',
+                    low_recall: 'Low FSRS recall / forgetting (<70% retrievability).',
+                    high_lapse: 'Repeat-lapse mistakes (>=2 failures).',
+                    fast_wrong: 'Quick/silly wrong (<45s).',
+                    has_image: 'Questions with an attached image or diagram.',
+                    mock_wrong: 'Wrong questions originally from mock tests.',
                     incubating: 'Skipped/incubating questions.',
                     slow_2x: 'Questions taking >= 2x the chapter average time.',
+                },
+            },
+            question_type: {
+                type: 'choice',
+                instructions: 'Format/type of question requested.',
+                criteria: {
+                    any: 'Any question format.',
+                    mcq: 'Single-correct MCQ.',
+                    multi_mcq: 'Multi-correct MCQ.',
+                    numeric: 'Numerical / integer-type question.',
+                    text: 'Free-response / text / subjective question.',
                 },
             },
             tier_filter: {
@@ -431,6 +525,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
     const sortAns = answers.sort || {};
     const rangeAns = answers.range || {};
     const resAns = answers.result_filter || {};
+    const qTypeAns = answers.question_type || {};
     const tierAns = answers.tier_filter || {};
     const tagAns = answers.mistake_tag || {};
     const reasonAns = answers.needs_reasoning || {};
@@ -450,6 +545,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
         sort: sortAns.choice === 'asc' ? 'asc' : 'desc',
         range: rangeAns.choice || 'all',
         resultFilter: resAns.choice || 'any',
+        questionType: qTypeAns.choice || 'any',
         tierFilter: tierAns.choice || 'any',
         mistakeTag: rawTag,
     };
@@ -514,6 +610,7 @@ function mergeFiltersWithPrev(prev, next) {
     if (next.metric && next.metric !== DEFAULT_FILTERS.metric) merged.metric = next.metric;
     if (next.range && next.range !== 'all') merged.range = next.range;
     if (next.resultFilter && next.resultFilter !== 'any') merged.resultFilter = next.resultFilter;
+    if (next.questionType && next.questionType !== 'any') merged.questionType = next.questionType;
     if (next.tierFilter && next.tierFilter !== 'any') merged.tierFilter = next.tierFilter;
     if (next.mistakeTag && next.mistakeTag !== 'any') merged.mistakeTag = next.mistakeTag;
     if (next.sort) merged.sort = next.sort;
@@ -572,11 +669,41 @@ export function routeLocally(prompt, opts = {}) {
     else if (/\b(t3|t4|mains)\b/i.test(low)) filters.tierFilter = 'T3_T4';
 
     // Result filter detection
-    if (/\b(2x|twice|double|more than 2|slower than avg)\b/i.test(low)) filters.resultFilter = 'slow_2x';
-    else if (/\b(wrong|incorrect|mistake|mistakes|error|errors|failed|flagged)\b/i.test(low)) filters.resultFilter = 'wrong';
-    else if (/\b(due|revision|revise|review|spaced repetition|sr)\b/i.test(low)) filters.resultFilter = 'due';
-    else if (/\b(incubat|skipped)\b/i.test(low)) filters.resultFilter = 'incubating';
-    else if (/\b(correct|solved|verified)\b/i.test(low)) filters.resultFilter = 'correct';
+    if (/\b(haven'?t\s+practiced|have\s+not\s+practiced|not\s+practiced|never\s+(?:practiced|solved|tried|attempted)|unsolved|unpracticed|unattempted|untouched|brand\s+new)\b/i.test(low)) {
+        filters.resultFilter = 'unsolved';
+    } else if (/\bmock\b.*\b(wrong|mistake|missed|error)\b|\b(wrong|mistake|missed)\b.*\bmock\b/i.test(low)) {
+        filters.resultFilter = 'mock_wrong';
+    } else if (/\b(2x|twice|double|more than 2|slower than avg)\b/i.test(low)) {
+        filters.resultFilter = 'slow_2x';
+    } else if (/\b(fast\s+wrong|silly\s+(?:wrong|mistake)|rushed\s+(?:wrong|mistake))\b/i.test(low)) {
+        filters.resultFilter = 'fast_wrong';
+    } else if (/\b(repeat\s+mistakes?|multi[- ]?lapse|lapses?\s*(?:>=?|more\s+than)\s*2)\b/i.test(low)) {
+        filters.resultFilter = 'high_lapse';
+    } else if (/\b(overdue|past\s+due)\b/i.test(low)) {
+        filters.resultFilter = 'overdue';
+    } else if (/\b(mastered|graduated)\b/i.test(low)) {
+        filters.resultFilter = 'mastered';
+    } else if (/\b(forgetting|decaying|low\s+recall|fading)\b/i.test(low)) {
+        filters.resultFilter = 'low_recall';
+    } else if (/\b(with\s+(?:image|diagram|photo)|has\s+image)\b/i.test(low)) {
+        filters.resultFilter = 'has_image';
+    } else if (/\b(already\s+(?:attempted|practiced|solved)|attempted)\b/i.test(low)) {
+        filters.resultFilter = 'attempted';
+    } else if (/\b(wrong|incorrect|mistake|mistakes|error|errors|failed|flagged)\b/i.test(low)) {
+        filters.resultFilter = 'wrong';
+    } else if (/\b(due|revision|revise|review|spaced repetition|sr)\b/i.test(low)) {
+        filters.resultFilter = 'due';
+    } else if (/\b(incubat|skipped)\b/i.test(low)) {
+        filters.resultFilter = 'incubating';
+    } else if (/\b(correct|solved|verified)\b/i.test(low)) {
+        filters.resultFilter = 'correct';
+    }
+
+    // Question type detection
+    if (/\b(multi[- ]?(?:correct|choice|mcq)|multiple[- ]?correct)\b/i.test(low)) filters.questionType = 'multi_mcq';
+    else if (/\b(mcqs?|single[- ]?choice)\b/i.test(low)) filters.questionType = 'mcq';
+    else if (/\b(numeric|numerical|integer)\b/i.test(low)) filters.questionType = 'numeric';
+    else if (/\b(subjective|free[- ]?response|text\s+questions?)\b/i.test(low)) filters.questionType = 'text';
 
     // Mistake tag detection
     for (const t of tags) {
@@ -600,7 +727,25 @@ export function routeLocally(prompt, opts = {}) {
         filters.sort = /\b(worst|lowest|bad|weakest|poor)\b/i.test(low) ? 'asc' : 'desc';
     } else if (/\b(qelo|hardest|toughest|elo|difficulty)\b/i.test(low)) {
         filters.metric = 'qelo';
-        filters.sort = /\b(easiest|lowest)\b/i.test(low) ? 'asc' : 'desc';
+        filters.sort = /\b(easiest|lowest|weakest)\b/i.test(low) ? 'asc' : 'desc';
+    } else if (/\b(retrievability|recall|forgetting|decaying)\b/i.test(low)) {
+        filters.metric = 'retrievability';
+        filters.sort = /\b(highest|strongest|best)\b/i.test(low) ? 'desc' : 'asc';
+    } else if (/\b(lapses?|most\s+lapsed)\b/i.test(low)) {
+        filters.metric = 'lapses';
+        filters.sort = 'desc';
+    } else if (/\b(weight|weightage|high\s+yield)\b/i.test(low)) {
+        filters.metric = 'chapter_weight';
+        filters.sort = /\b(lowest|least)\b/i.test(low) ? 'asc' : 'desc';
+    } else if (/\b(cortex|priority|urgent|salien)\b/i.test(low)) {
+        filters.metric = 'cortex_priority';
+        filters.sort = 'desc';
+    } else if (/\b(recent|newest|latest|oldest)\b/i.test(low)) {
+        filters.metric = 'recency';
+        filters.sort = /\b(oldest)\b/i.test(low) ? 'asc' : 'desc';
+    } else if (/\b(most\s+unsolved|unpracticed\s+left|unsolved\s+left)\b/i.test(low)) {
+        filters.metric = 'unsolved_count';
+        filters.sort = 'desc';
     } else if (/\b(slow|slowest|most time|longest|spend the most|spent the most|time)\b/i.test(low)) {
         filters.metric = 'total_time';
         filters.sort = /\b(fast|fastest|least)\b/i.test(low) ? 'asc' : 'desc';
@@ -619,11 +764,28 @@ export function routeLocally(prompt, opts = {}) {
     }
 
     // Intent classification
+    const hasCompoundAction = /\b(find|pick|tag|set|build|start|run|launch|open|purge|update)\b.*\b(and|then)\b.*\b(tag|set|build|start|run|launch|open|blitz|timer|duel|mock)\b/i.test(low);
     const wantsReasoning = /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
-    if (wantsReasoning) {
+    if (hasCompoundAction) {
+        filters.intent = 'agent_action';
+    } else if (wantsReasoning) {
         if (/\b(plan|schedule|next \d+ hour|target|strategy)\b/i.test(low)) filters.intent = 'plan';
         else if (/\b(compare|vs|versus|changed)\b/i.test(low)) filters.intent = 'compare';
         else filters.intent = 'explain';
+    } else if (/\b(cns|fatigue|junk\s*reps?|yield\s*multiplier|overtrain)\b/i.test(low)) {
+        filters.intent = 'cns_status';
+    } else if (/\b(elo|rating|theta|rd)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
+        filters.intent = 'elo_status';
+    } else if (/\b(mocks?|mock\s+tests?|mock\s+papers?|mock\s+focus)\b/i.test(low) && filters.resultFilter !== 'mock_wrong') {
+        filters.intent = 'mock_status';
+    } else if (/\b(cortex|leak\s+tags?|friction\s+profile|weakest\s+tags?)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
+        filters.intent = 'cortex_leaks';
+    } else if (/\b(pomodoro|focus\s+ledger|deep\s+work|pomo\s+streak|chain)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
+        filters.intent = 'focus_status';
+    } else if (/\b(bounty|daily\s+boss)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
+        filters.intent = 'bounty_status';
+    } else if (/\b(blitz\s+summary|chubby\s+practice|blitz\s+stats)\b/i.test(low)) {
+        filters.intent = 'chubby_practice_summary';
     } else if (/\b(heartbeat|clock|reservoir|hours left|sleep|pact|target|quota|survive|deload|wipe|leash|vitals)\b/i.test(low)) {
         filters.intent = 'heartbeat_status';
     } else if (/\b(trend|daily|per day|over the last|last \d+ days|history)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
@@ -663,7 +825,7 @@ export function routeLocally(prompt, opts = {}) {
 
 // ── Pure JS Query Execution Engine (Deterministic, Zero Hallucinations) ──────
 
-function computeChapterAggregates(questions) {
+function computeChapterAggregates(questions, weightMaps = {}) {
     const byChap = new Map();
     for (const q of questions) {
         const ch = (q.chapter && String(q.chapter).trim()) || 'Uncategorized';
@@ -677,6 +839,7 @@ function computeChapterAggregates(questions) {
                 chapter: ch,
                 questions: [],
                 totalCount: 0,
+                unsolvedCount: 0,
                 timedCount: 0,
                 totalTimeSecs: 0,
                 firstAttempted: 0,
@@ -685,12 +848,16 @@ function computeChapterAggregates(questions) {
                 dueCount: 0,
                 qEloSum: 0,
                 qEloCount: 0,
+                chapterWeight: getChapterWeight(ch, weightMaps),
                 mistakeCounts: {},
             };
             byChap.set(key, bucket);
         }
         bucket.questions.push(q);
         bucket.totalCount += 1;
+        if (!isQuestionSolvedOrLogged(q)) {
+            bucket.unsolvedCount += 1;
+        }
 
         const tt = Number(q.timeTaken) || 0;
         if (tt > 0) {
@@ -734,6 +901,7 @@ function computeChapterAggregates(questions) {
             subject: b.subject,
             chapter: b.chapter,
             totalCount: b.totalCount,
+            unsolvedCount: b.unsolvedCount,
             timedCount: b.timedCount,
             totalTimeSecs: Math.round(b.totalTimeSecs),
             avgTimeSecs,
@@ -743,6 +911,7 @@ function computeChapterAggregates(questions) {
             wrongCount: b.wrongCount,
             dueCount: b.dueCount,
             avgQElo,
+            chapterWeight: b.chapterWeight,
             dominantMistake,
             questions: b.questions,
         });
@@ -757,6 +926,8 @@ function metricValueForChapter(chRow, metric) {
     if (metric === 'wrong_count') return chRow.wrongCount;
     if (metric === 'attempts') return chRow.firstAttempted || chRow.totalCount;
     if (metric === 'qelo') return chRow.avgQElo == null ? 0 : chRow.avgQElo;
+    if (metric === 'chapter_weight') return chRow.chapterWeight || 0.5;
+    if (metric === 'unsolved_count') return chRow.unsolvedCount || 0;
     return chRow.totalTimeSecs;
 }
 
@@ -776,7 +947,7 @@ function sortChaptersByMetric(chapterRows, metric, sortDir) {
     });
 }
 
-function questionSortValue(q, metric, chapterAvgMap) {
+function questionSortValue(q, metric, chapterAvgMap, weightMaps = {}, nowMs = Date.now(), cortexCtx = null) {
     const tt = Number(q.timeTaken) || 0;
     const key = `${normSubjKey(q.subject)}::${q.chapter || 'Uncategorized'}`;
     const chAvg = chapterAvgMap.get(key) || 0;
@@ -785,10 +956,19 @@ function questionSortValue(q, metric, chapterAvgMap) {
     if (metric === 'qelo') return Number(q.qElo) || 0;
     if (metric === 'wrong_count') return (q.status === 'wrong' || q.status === 'error' || q.errorReason) ? 1 : 0;
     if (metric === 'accuracy') return firstAttemptResult(q) === 'correct' ? 1 : 0;
+    if (metric === 'retrievability') return isQuestionSolvedOrLogged(q) ? Math.round(retrievabilityAt(q, nowMs) * 1000) : -1;
+    if (metric === 'lapses') {
+        const wrongLogs = Array.isArray(q.historyLogs) ? q.historyLogs.filter(l => l && l.result === 'incorrect').length : 0;
+        return Math.max(Number(q.lapses) || 0, wrongLogs);
+    }
+    if (metric === 'chapter_weight') return getChapterWeight(q.chapter, weightMaps);
+    if (metric === 'cortex_priority') return cortexCtx ? cortexPriority(q, cortexCtx) : 0;
+    if (metric === 'recency') return getQuestionTimestampMs(q);
+    if (metric === 'unsolved_count') return isQuestionSolvedOrLogged(q) ? 0 : 1;
     return tt;
 }
 
-function mapQuestionRow(q, chapterAvgMap) {
+function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now()) {
     const subj = normSubjKey(q.subject);
     const ch = (q.chapter && String(q.chapter).trim()) || 'Uncategorized';
     const chAvgSecs = chapterAvgMap.get(`${subj}::${ch}`) || 0;
@@ -799,6 +979,7 @@ function mapQuestionRow(q, chapterAvgMap) {
     const solved = isQuestionSolvedOrLogged(q);
     const rawSnippet = solved ? String(q.extractedText || '').replace(/\s+/g, ' ').trim() : '';
     const snippet = rawSnippet.length > 140 ? rawSnippet.slice(0, 137) + '...' : rawSnippet;
+    const wrongLogs = Array.isArray(q.historyLogs) ? q.historyLogs.filter(l => l && l.result === 'incorrect').length : 0;
     return {
         id: String(q.id),
         subject: subj,
@@ -811,13 +992,112 @@ function mapQuestionRow(q, chapterAvgMap) {
         timeRatio,
         qElo: Number.isFinite(Number(q.qElo)) ? Math.round(Number(q.qElo)) : null,
         tier: getTierCode(q),
+        questionType: String(q.type || 'text').toLowerCase(),
         errorReason: q.errorReason || null,
         tags: Array.isArray(q.tags) ? q.tags.slice(0, 6) : [],
         dueStatus: due.status,
         dueLabel: due.label,
         isSolved: solved,
+        isMastered: Boolean(q.isMastered),
+        hasImage: Boolean(q.imageDataUrl || q.driveImageId || q.diagramImageUrl),
+        retrievability: solved ? Math.round(retrievabilityAt(q, nowMs) * 100) : null,
+        lapses: Math.max(Number(q.lapses) || 0, wrongLogs),
+        chapterWeight: Number(getChapterWeight(ch, weightMaps).toFixed(2)),
         snippet,
         timestampMs: getQuestionTimestampMs(q),
+    };
+}
+
+function buildEloView(dataSnapshot) {
+    const elo = dataSnapshot.elo || { physics: 1200, chemistry: 1200, maths: 1200, global: 1200, rd: {} };
+    const thetaObj = dataSnapshot.chapterTheta && typeof dataSnapshot.chapterTheta === 'object' ? dataSnapshot.chapterTheta : {};
+    const chapList = Object.entries(thetaObj)
+        .filter(([, v]) => v && Number.isFinite(Number(v.e)) && (Number(v.n) || 0) > 0)
+        .map(([ch, v]) => ({ chapter: ch, theta: Math.round(Number(v.e)), count: Number(v.n) || 0 }))
+        .sort((a, b) => b.theta - a.theta);
+    return {
+        global: Math.round(Number(elo.global) || 1200),
+        physics: Math.round(Number(elo.physics) || 1200),
+        chemistry: Math.round(Number(elo.chemistry) || 1200),
+        maths: Math.round(Number(elo.maths) || 1200),
+        rd: elo.rd || {},
+        topChapters: chapList.slice(0, 4),
+        weakChapters: chapList.slice(-4).reverse(),
+    };
+}
+
+function buildMockView(dataSnapshot) {
+    const mocks = Array.isArray(dataSnapshot.mocks) ? dataSnapshot.mocks : [];
+    const completed = mocks.filter(m => m && (m.status === 'done' || m.status === 'completed' || m.submittedAt));
+    const latestRaw = completed[completed.length - 1] || mocks[mocks.length - 1] || null;
+    const focusObj = dataSnapshot.mockFocus && typeof dataSnapshot.mockFocus === 'object' ? dataSnapshot.mockFocus : {};
+    const focusRows = Object.entries(focusObj)
+        .map(([k, v]) => ({ key: k, mass: Math.round(Number(v) * 100) / 100 }))
+        .filter(x => x.mass > 0)
+        .sort((a, b) => b.mass - a.mass)
+        .slice(0, 6);
+    return {
+        totalCount: mocks.length,
+        completedCount: completed.length,
+        latest: latestRaw ? {
+            id: latestRaw.id,
+            name: latestRaw.name || 'Mock Paper',
+            status: latestRaw.status || 'draft',
+            scoreText: latestRaw.scorecard ? `${latestRaw.scorecard.score}/${latestRaw.scorecard.maxScore}` : null,
+            accuracyPct: latestRaw.scorecard && Number.isFinite(Number(latestRaw.scorecard.accuracyPct)) ? Math.round(Number(latestRaw.scorecard.accuracyPct)) : null,
+        } : null,
+        focusRows,
+    };
+}
+
+function buildCortexLeaksView(allQuestions, nowMs) {
+    if (!Array.isArray(allQuestions) || allQuestions.length === 0) return [];
+    try {
+        const inventory = buildTagInventory(allQuestions);
+        const profiles = computeTagProfiles(allQuestions, { nowMs, inventory });
+        return Array.from(profiles.entries())
+            .filter(([k, prof]) => prof && prof.attempts >= 1 && (k.startsWith('p:') || k.startsWith('c:') || k.startsWith('f:')))
+            .map(([key, prof]) => {
+                const label = key.replace(/^[pcf]:/, '');
+                const leak = Math.max(0, Math.min(1, Number(prof.leak) || 0));
+                return {
+                    key,
+                    namespace: key[0] === 'p' ? 'tag' : (key[0] === 'c' ? 'error' : 'friction'),
+                    tag: label,
+                    leakPct: Math.round(leak * 100),
+                    attempts: Math.round(Number(prof.attempts) || 0),
+                };
+            })
+            .sort((a, b) => (b.leakPct * 10 + b.attempts) - (a.leakPct * 10 + a.attempts))
+            .slice(0, 8);
+    } catch (_) {
+        return [];
+    }
+}
+
+function buildPracticeSummaryView(chubbyPractices) {
+    const list = Array.isArray(chubbyPractices) ? chubbyPractices.filter(Boolean) : [];
+    const done = list.filter(s => s.status === 'completed' || s.status === 'timed_out');
+    let totalHit = 0;
+    let totalSub = 0;
+    let totalRunSecs = 0;
+    let totalPrevSecs = 0;
+    for (const s of list) {
+        const sum = buildBlitzAutopsySummary(s);
+        totalHit += sum.correct;
+        totalSub += sum.submitted;
+        totalRunSecs += sum.totalRunSecs;
+        totalPrevSecs += sum.totalPrevSecs;
+    }
+    return {
+        sessionCount: list.length,
+        completedCount: done.length,
+        totalSubmitted: totalSub,
+        totalCorrect: totalHit,
+        avgAccuracyPct: totalSub > 0 ? Math.round((totalHit / totalSub) * 100) : null,
+        totalRunSecs,
+        totalPrevSecs,
+        timeSavedSecs: totalPrevSecs > 0 ? (totalPrevSecs - totalRunSecs) : 0,
     };
 }
 
@@ -828,24 +1108,32 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     const vitals = dataSnapshot.vitals || null;
     const forecast = dataSnapshot.forecast || null;
     const prescription = dataSnapshot.prescription || null;
+    const weightMaps = {
+        overrides: dataSnapshot.userChapterWeights || {},
+        ai: dataSnapshot.chapterWeights || {},
+    };
     const mesocycleStartMs = vitals && vitals.mesocycle && vitals.mesocycle.cycleStartAt
         ? Date.parse(vitals.mesocycle.cycleStartAt)
         : null;
 
-    const allQuestions = Array.isArray(dataSnapshot.questions)
-        ? dataSnapshot.questions.filter(q => q && q.id != null && !isMockQuestion(q))
+    const includeMocks = filters.resultFilter === 'mock_wrong';
+    const rawQuestions = Array.isArray(dataSnapshot.questions)
+        ? dataSnapshot.questions.filter(q => q && q.id != null)
         : [];
+    const nonMockQuestions = rawQuestions.filter(q => !isMockQuestion(q));
+    const allQuestions = includeMocks ? rawQuestions : nonMockQuestions;
 
-    // 1. Base scope: subject + range + tier + mistakeTag
+    // 1. Base scope: subject + range + tier + mistakeTag + questionType
     const scopedQuestions = allQuestions.filter(q => {
         if (filters.subject !== 'any' && normSubjKey(q.subject) !== filters.subject) return false;
         if (!matchesRangeFilter(q, filters.range, { todayKey, nowMs, mesocycleStartMs })) return false;
         if (!matchesTierFilter(q, filters.tierFilter)) return false;
         if (!matchesMistakeTag(q, filters.mistakeTag)) return false;
+        if (!matchesQuestionType(q, filters.questionType)) return false;
         return true;
     });
 
-    const chapterRowsAll = computeChapterAggregates(scopedQuestions);
+    const chapterRowsAll = computeChapterAggregates(scopedQuestions, weightMaps);
     const chapterAvgMap = new Map(
         chapterRowsAll.map(r => [`${r.subject}::${r.chapter}`, r.avgTimeSecs])
     );
@@ -856,9 +1144,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     let effectiveQuestions = scopedQuestions;
 
     if (filters.chapter === 'TOP_BY_METRIC' || filters.chapter === 'BOTTOM_BY_METRIC') {
-        const dir = filters.chapter === 'BOTTOM_BY_METRIC'
-            ? (filters.sort === 'asc' ? 'asc' : 'asc')
-            : (filters.sort === 'asc' ? 'asc' : 'desc');
+        const dir = filters.chapter === 'BOTTOM_BY_METRIC' ? 'asc' : (filters.sort === 'asc' ? 'asc' : 'desc');
         // Exclude 0-time chapters if ranking by time so empty chapters don't win BOTTOM
         const rankPool = (filters.metric === 'total_time' || filters.metric === 'avg_time')
             ? chapterRowsAll.filter(r => r.timedCount > 0)
@@ -879,19 +1165,39 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         resolvedChapterSummary = chapterRowsAll.find(r => r.chapter.toLowerCase() === targetLow) || null;
     }
 
-    // 3. Apply result filter (wrong, correct, due, incubating, slow_2x)
+    // 3. Apply result filter
     const filteredQuestions = effectiveQuestions.filter(q => {
         const key = `${normSubjKey(q.subject)}::${q.chapter || 'Uncategorized'}`;
-        return matchesResultFilter(q, filters.resultFilter, chapterAvgMap.get(key) || 0);
+        return matchesResultFilter(q, filters.resultFilter, chapterAvgMap.get(key) || 0, nowMs);
     });
+
+    // Optional lazy Cortex priority context
+    let cortexCtx = null;
+    if (filters.metric === 'cortex_priority' && filteredQuestions.length > 0) {
+        try {
+            const inventory = buildTagInventory(nonMockQuestions);
+            const profiles = computeTagProfiles(nonMockQuestions, { nowMs, inventory });
+            const lapseEvents = collectLapseEvents(nonMockQuestions, nowMs);
+            cortexCtx = {
+                nowMs,
+                examDateMs: dataSnapshot.examDate ? Date.parse(dataSnapshot.examDate) : null,
+                inventory,
+                profiles,
+                lapseEvents,
+                chapterWeight: (ch) => getChapterWeight(ch, weightMaps),
+            };
+        } catch (_) {
+            cortexCtx = null;
+        }
+    }
 
     // 4. Sort questions
     const sortDir = filters.sort === 'asc' ? 1 : -1;
     const sortedQuestions = [...filteredQuestions].sort((a, b) => {
-        const av = questionSortValue(a, filters.metric, chapterAvgMap);
-        const bv = questionSortValue(b, filters.metric, chapterAvgMap);
+        const av = questionSortValue(a, filters.metric, chapterAvgMap, weightMaps, nowMs, cortexCtx);
+        const bv = questionSortValue(b, filters.metric, chapterAvgMap, weightMaps, nowMs, cortexCtx);
         if (av !== bv) return (av - bv) * sortDir;
-        return (Number(b.timeTaken) || 0) - (Number(a.timeTaken) || 0);
+        return (Number(b.qElo) || 0) - (Number(a.qElo) || 0);
     });
 
     // 5. Compute aggregates over filteredQuestions
@@ -912,9 +1218,11 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         const d = getDueStatus(q);
         return (d.status === 'ready' || d.status === 'due_soon') && !q.isMastered;
     }).length;
+    const unsolvedCount = filteredQuestions.filter(q => !isQuestionSolvedOrLogged(q)).length;
 
     const aggregates = {
         questionCount: filteredQuestions.length,
+        unsolvedCount,
         timedCount: timed.length,
         totalTimeSecs,
         avgTimeSecs,
@@ -931,7 +1239,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     // 6. Trend days (dailyHistory + live today)
     const trendDays = buildTrendDays(dataSnapshot.dailyHistory, filters.range, todayKey, nowMs);
 
-    // 7. Heartbeat summary view
+    // 7. Telemetry views (Heartbeat, ELO, CNS, Mocks, Cortex, Focus, Bounty, Chubby Practices)
     const vitalsView = vitals ? {
         reservoirHours: Number(vitals.reservoirHours) || 0,
         isDeload: Boolean(vitals.mesocycle && vitals.mesocycle.isDeload),
@@ -947,8 +1255,29 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         sleepSealActive: Boolean(vitals.sleepSeal && vitals.sleepSeal.active),
     } : null;
 
+    const eloView = buildEloView(dataSnapshot);
+    const cnsView = dataSnapshot.cns || null;
+    const mockView = buildMockView(dataSnapshot);
+    const cortexLeaks = (filters.intent === 'cortex_leaks')
+        ? buildCortexLeaksView(nonMockQuestions, nowMs)
+        : [];
+    const focusView = dataSnapshot.focusLedger || null;
+    const rawBounty = dataSnapshot.bounty || null;
+    const bountyQ = rawBounty && rawBounty.questionId != null
+        ? rawQuestions.find(x => x && String(x.id) === String(rawBounty.questionId))
+        : null;
+    const bountyView = rawBounty ? {
+        active: Boolean(rawBounty.active),
+        done: Boolean(rawBounty.done),
+        questionId: rawBounty.questionId || null,
+        chapter: bountyQ ? (bountyQ.chapter || 'Unknown') : null,
+        subject: bountyQ ? normSubjKey(bountyQ.subject) : null,
+        timeLimitSecs: Number(rawBounty.timeLimit) || 180,
+    } : null;
+    const practiceSummaryView = buildPracticeSummaryView(dataSnapshot.chubbyPractices);
+
     // 8. Build headline & subtitle
-    const rows = sortedQuestions.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap));
+    const rows = sortedQuestions.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap, weightMaps, nowMs));
     const { headline, subtitle } = buildReadoutTitles(filters, {
         resolvedChapter,
         resolvedChapterSummary,
@@ -956,6 +1285,13 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         rankedChapters,
         trendDays,
         vitalsView,
+        eloView,
+        cnsView,
+        mockView,
+        cortexLeaks,
+        focusView,
+        bountyView,
+        practiceSummaryView,
     });
 
     const resultSnapshot = rows.slice(0, 25).map(r => ({
@@ -983,6 +1319,13 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         chapterRows: rankedChapters.slice(0, 30),
         trendDays,
         vitalsView,
+        eloView,
+        cnsView,
+        mockView,
+        cortexLeaks,
+        focusView,
+        bountyView,
+        practiceSummaryView,
         resultSnapshot,
         rawCandidateQuestions: sortedQuestions,
     };
@@ -1030,6 +1373,62 @@ function buildReadoutTitles(filters, ctx) {
             subtitle: ctx.vitalsView.verdict || `${subjLabel} · Pact ${ctx.vitalsView.pactMins}/${ctx.vitalsView.pactTargetMins}m`,
         };
     }
+    if (filters.intent === 'elo_status') {
+        const ev = ctx.eloView || { global: 1200, physics: 1200, chemistry: 1200, maths: 1200 };
+        return {
+            headline: `${ev.global} GLOBAL ELO`,
+            subtitle: `Physics ${ev.physics} · Chemistry ${ev.chemistry} · Maths ${ev.maths}`,
+        };
+    }
+    if (filters.intent === 'cns_status') {
+        const cv = ctx.cnsView;
+        if (!cv) return { headline: 'CNS FATIGUE LOAD', subtitle: 'No live CNS load reading recorded yet.' };
+        const pct = Math.round((Number(cv.maxScore) || 0) * 100);
+        return {
+            headline: `${pct}% PEAK CNS LOAD`,
+            subtitle: `Yield multipliers active across P / C / M`,
+        };
+    }
+    if (filters.intent === 'mock_status') {
+        const mv = ctx.mockView || { totalCount: 0, completedCount: 0, latest: null };
+        return {
+            headline: `${mv.completedCount} COMPLETED MOCKS (${mv.totalCount} TOTAL)`,
+            subtitle: mv.latest ? `Latest: ${mv.latest.name}${mv.latest.scoreText ? ' · ' + mv.latest.scoreText : ''}` : 'No mock papers logged yet.',
+        };
+    }
+    if (filters.intent === 'cortex_leaks') {
+        const leaks = ctx.cortexLeaks || [];
+        const top = leaks[0];
+        return {
+            headline: top ? `TOP LEAK: ${top.tag.toUpperCase()} (${top.leakPct}%)` : 'CORTEX LEAK MAP',
+            subtitle: `${leaks.length} active failure signals tracked across your Vault`,
+        };
+    }
+    if (filters.intent === 'focus_status') {
+        const fv = ctx.focusView || { done: 0, forfeit: 0, chain: 0, best: 0, deep: 0 };
+        const deepMins = Math.round((Number(fv.deep) || 0) / 60);
+        return {
+            headline: `${fv.done} FOCUS BLOCKS · ${deepMins}M DEEP WORK`,
+            subtitle: `Chain ${fv.chain} · Best ${fv.best} · Forfeits ${fv.forfeit}`,
+        };
+    }
+    if (filters.intent === 'bounty_status') {
+        const bv = ctx.bountyView;
+        if (!bv || !bv.active) {
+            return { headline: 'NO ACTIVE DAILY BOUNTY', subtitle: 'Miss a marked-wrong review to spawn tomorrow\'s Bounty Boss.' };
+        }
+        return {
+            headline: bv.done ? 'DAILY BOUNTY CLEARED' : `BOUNTY BOSS LIVE · ${bv.chapter || 'TARGET'}`,
+            subtitle: `${bv.subject ? bv.subject.toUpperCase() + ' · ' : ''}Limit ${formatDurationCompact(bv.timeLimitSecs)}`,
+        };
+    }
+    if (filters.intent === 'chubby_practice_summary') {
+        const pv = ctx.practiceSummaryView;
+        return {
+            headline: `${pv.sessionCount} CHUBBY BLITZ RUNS`,
+            subtitle: `${pv.totalCorrect}/${pv.totalSubmitted} hit${pv.avgAccuracyPct != null ? ` (${pv.avgAccuracyPct}%)` : ''}${pv.timeSavedSecs > 0 ? ` · ${formatDurationCompact(pv.timeSavedSecs)} faster than prior pace` : ''}`,
+        };
+    }
     if (filters.intent === 'trend') {
         const total = ctx.trendDays.reduce((s, d) => s + d.count, 0);
         return {
@@ -1068,9 +1467,15 @@ function buildReadoutTitles(filters, ctx) {
             subtitle: `Avg ${avgStr}/q · ${ctx.aggregates.accuracyPct != null ? ctx.aggregates.accuracyPct + '% first-hit' : 'unattempted'} · ${ctx.aggregates.wrongCount} wrong`,
         };
     }
+    const filterTag = filters.resultFilter && filters.resultFilter !== 'any'
+        ? ` · ${filters.resultFilter.replace('_', ' ')}`
+        : '';
+    const paceOrCount = filters.resultFilter === 'unsolved'
+        ? `${subjLabel}${filterTag} · sorted by ${filters.metric.replace('_', ' ')}`
+        : `${subjLabel}${filterTag} · ${formatDurationCompact(ctx.aggregates.totalTimeSecs)} total · avg ${formatDurationCompact(ctx.aggregates.avgTimeSecs)}/q`;
     return {
         headline: `${ctx.aggregates.questionCount} MATCHING QUESTIONS`,
-        subtitle: `${subjLabel} · ${formatDurationCompact(ctx.aggregates.totalTimeSecs)} total · avg ${formatDurationCompact(ctx.aggregates.avgTimeSecs)}/q`,
+        subtitle: paceOrCount,
     };
 }
 

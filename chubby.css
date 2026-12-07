@@ -1389,3 +1389,14 @@ html.fx-effects-off .chubby-stage-whisper.is-thinking .chubby-thinking-text {
 html.fx-effects-off .chubby-stage-whisper.is-thinking .chubby-thinking-text {
     color: #d8b4fe;
 }
+
+/* ── Chubby Complete: actions, undo, metric chips, mic ── */
+.chubby-action-card { border: 0; background: transparent; padding: 4px 0; }
+.chubby-action-card.is-refused .chubby-headline { color: #ff6b6b; }
+.chubby-action-btns { display: flex; gap: 14px; padding-top: 8px; }
+.chubby-undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 12px; opacity: .85; }
+.chubby-unsolved-tag { font-size: 9px; letter-spacing: .12em; opacity: .7; margin-left: 6px; }
+.chubby-metric-elo { color: #f5c842; }
+.chubby-mic-btn { background: transparent; border: 0; color: inherit; opacity: .55; width: 32px; height: 32px; font-size: 14px; cursor: pointer; }
+.chubby-mic-btn.is-live { color: #ff6b6b; opacity: 1; }
+@media (pointer: coarse) { .chubby-action-card, .chubby-undo-bar { backdrop-filter: none; -webkit-backdrop-filter: none; } }

@@ -1,5 +1,5 @@
-/* ============================================================================
- * sw.js — JEEMaxxing service worker
+﻿/* ============================================================================
+ * sw.js â€” JEEMaxxing service worker
  *
  * Strategy: network-first for the HTML shell (so a cached index.html can
  * never pin old code), stale-while-revalidate for JS/CSS/fonts/CDN assets,
@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v182 — CHUBBY Custom Timed Blitz, Practice History Tab & Core Vault SR Parity
-const VERSION = 'jeemax-v182';
+// v182 â€” CHUBBY Custom Timed Blitz, Practice History Tab & Core Vault SR Parity
+const VERSION = 'jeemax-v183';
 
 const SHELL = [
   './',
@@ -65,6 +65,7 @@ const SHELL = [
   './chubby.js',
   './chubby-engine.js',
   './chubby-api.js',
+  './chubby-actions.js',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',
@@ -102,7 +103,7 @@ const SHELL = [
   './vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2'
 ];
 
-// CDN assets fetched lazily at runtime (three.js, fonts) — never part of the
+// CDN assets fetched lazily at runtime (three.js, fonts) â€” never part of the
 // install-critical shell. KaTeX is vendored locally and lives in SHELL above.
 const CDN_SHELL = [];
 
@@ -113,12 +114,12 @@ const CDN_PREFIXES = [
 ];
 
 self.addEventListener('install', (event) => {
-  // ALL-SETTLED SHELL PRECACHE — a single 404 must never brick updates.
+  // ALL-SETTLED SHELL PRECACHE â€” a single 404 must never brick updates.
   // cache.addAll() rejects the WHOLE install when any shell asset fails to
   // fetch (a stale CDN, a not-yet-deployed file, a dropped font request). A
   // failed install means the previous SW version stays active forever, and
   // that stale worker keeps serving the OLD app.js against the NEW
-  // index.html — the exact "Analysis tab is dead / new nav does nothing"
+  // index.html â€” the exact "Analysis tab is dead / new nav does nothing"
   // failure. With allSettled, every asset that CAN be cached is, activation
   // always proceeds, and the network-first HTML fetch + stale-while-
   // revalidate asset path cover anything that missed the cache.
@@ -168,7 +169,7 @@ self.addEventListener('fetch', (event) => {
   const isCdn = isCDN(req.url);
   if (!isLocal && !isCdn) return;
 
-  // ── HTML navigations: network-first ────────────────────────────────────
+  // â”€â”€ HTML navigations: network-first â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Stale-while-revalidate for the SHELL HTML is what left devices running
   // OLD code after an update: the cached index.html (which references the old
   // app.js) is served first, indefinitely, and even a hard refresh never
@@ -179,7 +180,7 @@ self.addEventListener('fetch', (event) => {
       fetch(req).then((res) => {
         // Only a healthy HTML shell may be returned AND cached. A 404/500 or
         // a captive-portal interception must never replace (or poison) the
-        // cached copy — fall through to the good cached shell instead.
+        // cached copy â€” fall through to the good cached shell instead.
         const ct = res && res.headers ? (res.headers.get('content-type') || '') : '';
         if (!res || !res.ok || !ct.includes('text/html')) {
           throw new Error('bad-shell-response ' + (res ? res.status : 'network'));
@@ -197,7 +198,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Only cache same-origin http(s) + cross-origin CDN GETs (skip query-noise
-  // for local files — index.html is served with ?v= hashing in some setups).
+  // for local files â€” index.html is served with ?v= hashing in some setups).
   // .html included so the manifest start_url (./index.html) is served from
   // cache offline; .woff2 for the vendored KaTeX fonts.
   if (isLocal && url.pathname.includes('.') && !/(\.m?js|\.css|\.png|\.webmanifest|\.ico|\.woff2?|\.html|\.mp3|\.wav|\.svg|\.json)$/.test(url.pathname)) {
@@ -217,3 +218,4 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+

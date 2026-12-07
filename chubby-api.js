@@ -117,10 +117,11 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
         `Allowed intent: ${CHUBBY_INTENTS.join(', ')}`,
         'Allowed subject: any, physics, chemistry, maths',
         `Allowed chapter: any, TOP_BY_METRIC, BOTTOM_BY_METRIC, or one of: ${chapters.join(' | ')}`,
-        'Allowed metric: total_time, avg_time, accuracy, attempts, wrong_count, qelo, time_vs_avg',
+        'Allowed metric: total_time, avg_time, accuracy, attempts, wrong_count, qelo, time_vs_avg, retrievability, lapses, chapter_weight',
+        'Allowed questionType: any, mcq, numerical, integer, multi',
         'Allowed sort: desc, asc',
         'Allowed range: all, today, 7d, 30d, mesocycle',
-        'Allowed resultFilter: any, wrong, correct, incubating, due, slow_2x',
+        'Allowed resultFilter: any, wrong, correct, incubating, due, slow_2x, unsolved, attempted, overdue, mastered, low_recall, high_lapse, fast_wrong, has_image, mock_wrong',
         'Allowed tierFilter: any, T1_T2, T3_T4, T5_PLUS, T6_T7',
         `Allowed mistakeTag: any or one of: ${tags.join(' | ')}`,
         'Also include boolean fields: needsReasoning, refinesPrevious.',
@@ -161,6 +162,7 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
             sort: parsed.sort === 'asc' ? 'asc' : 'desc',
             range: parsed.range || 'all',
             resultFilter: parsed.resultFilter || 'any',
+            questionType: parsed.questionType || 'any',
             tierFilter: parsed.tierFilter || 'any',
             mistakeTag: parsed.mistakeTag || 'any',
         };
@@ -565,4 +567,100 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
     }
 
     throw lastError || new ChubbyApiError('All synthesis models failed.', { code: 'ALL_FAILED' });
+}
+
+
+/**
+ * Native function-calling loop on Gemini 4 Hydrogen. The raw model `content`
+ * (including every `thoughtSignature`) is echoed back verbatim each turn.
+ * `executeTool(name, args)` returns a JSON-serialisable result object.
+ * Falls back to gemini-2.5-flash (no thinkingConfig) if Hydrogen is unavailable.
+ */
+export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolDeclarations, executeTool, {
+    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 4,
+} = {}) {
+    if (!apiKey) throw new ChubbyApiError('Missing API key.', { code: 'NO_KEY' });
+    if (!isOnline()) throw new ChubbyApiError('Offline.', { code: 'OFFLINE' });
+
+    const contents = [{ role: 'user', parts: [{ text: String(userPrompt || '') }] }];
+    let modelId = 'gemini-4-hydrogen';
+    let useThinking = true;
+    let text = '';
+    const toolCalls = [];
+
+    const call = async () => {
+        const body = {
+            systemInstruction: { parts: [{ text: systemText || '' }] },
+            contents,
+            tools: [{ functionDeclarations: toolDeclarations }],
+        };
+        if (modelId === 'gemini-4-hydrogen') {
+            if (useThinking) body.generationConfig = { thinkingConfig: { thinkingLevel } };
+        } else {
+            body.generationConfig = { temperature: 0.3 };
+        }
+        const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const { signal: sig, cleanup } = createAbortSignal(signal, 60000);
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+                signal: sig,
+            });
+            if (!res.ok) throw new ChubbyApiError(`${modelId} agent failed (${res.status})`, { code: res.status === 429 ? 'RATE_LIMIT' : 'HTTP_ERROR', status: res.status });
+            return await res.json();
+        } catch (err) {
+            if (err instanceof ChubbyApiError) throw err;
+            if (err && err.name === 'AbortError') throw new ChubbyApiError('Aborted.', { code: 'ABORTED' });
+            throw new ChubbyApiError(err ? err.message : 'Network error', { code: 'NETWORK_ERROR' });
+        } finally {
+            cleanup();
+        }
+    };
+
+    for (let turn = 0; turn < maxTurns; turn++) {
+        let data;
+        try {
+            data = await call();
+        } catch (err) {
+            if (err.code === 'RATE_LIMIT' || err.code === 'ABORTED') throw err;
+            if (modelId === 'gemini-4-hydrogen' && err.status === 400 && useThinking) {
+                useThinking = false;
+                data = await call();
+            } else if (modelId === 'gemini-4-hydrogen' && err.status === 503) {
+                await sleepMs(1200, signal);
+                try { data = await call(); } catch (_) { data = null; }
+            }
+            if (!data) {
+                if (modelId !== 'gemini-4-hydrogen') throw err;
+                // Different models use different signatures; restart on fallback model.
+                modelId = 'gemini-2.5-flash';
+                contents.length = 1;
+                toolCalls.length = 0;
+                data = await call();
+            }
+        }
+        const content = data?.candidates?.[0]?.content;
+        const parts = Array.isArray(content?.parts) ? content.parts : [];
+        const calls = parts.filter((p) => p && p.functionCall);
+        const visible = extractVisibleTextFromParts(parts);
+        if (visible) text = visible;
+        if (!calls.length) break;
+
+        contents.push(content); // verbatim, thoughtSignature intact
+        const responseParts = [];
+        for (const p of calls) {
+            const { name, args } = p.functionCall;
+            if (typeof onStatus === 'function') onStatus(name, args);
+            let result;
+            try { result = await executeTool(name, args || {}); }
+            catch (e) { result = { error: String(e && e.message || e) }; }
+            toolCalls.push({ name, args: args || {}, result });
+            responseParts.push({ functionResponse: { name, response: { result } } });
+        }
+        contents.push({ role: 'user', parts: responseParts });
+    }
+
+    return { text, toolCalls, model: modelId };
 }

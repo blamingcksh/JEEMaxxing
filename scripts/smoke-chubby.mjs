@@ -316,5 +316,37 @@ const autopsy = buildBlitzAutopsySummary({
 ok(autopsy.correct === 1 && autopsy.timeDeltaSecs === -330 && autopsy.earlyGuardedCount === 1 && autopsy.unclassifiedWrongCount === 1,
     'buildBlitzAutopsySummary computes speed delta, early SR guard count, and unclassified wrong count');
 
+console.log('── [7] Chubby Complete: unsolved/ELO queries, telemetry, actions ──');
+{
+    const eng = await import('../chubby-engine.js');
+    const act = await import('../chubby-actions.js');
+    const qs = [
+        { id: 'u1', subject: 'physics', chapter: 'Rotational Mechanics', status: 'unsolved', qElo: 2050, type: 'text' },
+        { id: 'u2', subject: 'physics', chapter: 'Electrostatics', status: 'unsolved', qElo: 1500, type: 'text' },
+        { id: 's1', subject: 'physics', chapter: 'Electrostatics', status: 'solved', qElo: 2300, timeTaken: 100, extractedText: 'x', type: 'text', historyLogs: [{ result: 'correct' }] },
+        { id: 'c1', subject: 'chemistry', chapter: 'GOC', status: 'unsolved', qElo: 2400, type: 'text' },
+    ];
+    const snap = { questions: qs, chapters: {}, elo: { physics: 1300, chemistry: 1200, maths: 1200, global: 1250 }, mocks: [], dailyHistory: [], nowMs: NOW, todayKey: '2026-12-07' };
+    const route = eng.routeLocally
+        ? eng.routeLocally('Can u show me highest elo questions of physics i havent practiced?', { chapters: ['Rotational Mechanics', 'Electrostatics', 'GOC'], tags: [] })
+        : null;
+    const filt = route && (route.filters || route);
+    ok(filt && filt.resultFilter === 'unsolved' && filt.metric === 'qelo' && filt.subject === 'physics',
+        'local router maps "havent practiced" -> unsolved + qelo + physics');
+    const qr = eng.executeQuery({ ...eng.DEFAULT_FILTERS, intent: 'find_questions', subject: 'physics', resultFilter: 'unsolved', metric: 'qelo', sort: 'desc' }, snap);
+    ok(qr.rows.length === 2 && qr.rows[0].id === 'u1' && qr.rows[0].qElo === 2050, 'unsolved physics by ELO returns u1 (2050) first, excludes solved/chem');
+    for (const intent of ['elo_status', 'cns_status', 'mock_status', 'cortex_leaks', 'focus_status', 'bounty_status', 'chubby_practice_summary']) {
+        const r = eng.executeQuery({ ...eng.DEFAULT_FILTERS, intent }, snap);
+        ok(r.headline && r.intent === intent, `telemetry intent ${intent} yields a headline`);
+    }
+    const t3 = act.parseFastAction('give me +500 elo', null, snap);
+    ok(t3 && t3.tier === 3 && t3.kind === 'refused', 'Tier 3 refuses ELO forging');
+    const nav = act.parseFastAction('open mock studio', null, snap);
+    ok(nav && nav.tier === 1 && nav.kind === 'navigate_app', 'Tier 1 navigation parsed without API');
+    const tag = act.parseFastAction('tag these as trap-check', { questionIds: ['u1', 'u2'] }, snap);
+    ok(tag && tag.tier === 2 && tag.kind === 'bulk_tag_questions' && tag.questionIds.length === 2, 'Tier 2 bulk tag parsed from working set');
+    ok(Array.isArray(act.CHUBBY_TOOL_DECLARATIONS) && act.CHUBBY_TOOL_DECLARATIONS.length >= 10, 'tool declarations exported');
+}
+
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
