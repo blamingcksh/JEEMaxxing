@@ -1,0 +1,851 @@
+/* ============================================================================
+ * chubby.css — CHUBBY Read-Only AI Mode (Zero-Clutter Floating Chamber)
+ *   • No outer boxes, no boxed headers, no KPI card grids, no badge soup
+ *   • Centered Ferro magnetic plush canvas + bare floating prompt underline
+ *   • Subtle Hydrogen violet shimmer bar only during/after generative synthesis
+ *   • Coarse-pointer WebGL budget (no backdrop-filter on mobile/iPad)
+ * ========================================================================== */
+
+:root {
+    --chubby-ox: 50vw;
+    --chubby-oy: 50vh;
+    --chubby-xenon: #e6f4ff;
+    --chubby-uv: #a864ff;
+    --chubby-phys: #4be2ff;
+    --chubby-chem: #bd7dff;
+    --chubby-math: #ffc65c;
+    --chubby-emerald: #6ee7b7;
+    --chubby-crimson: #ff2b3d;
+}
+
+/* Dim the live Void canvas softly underneath */
+body.chubby-open .hb-void {
+    filter: brightness(0.24) saturate(0.8);
+    transition: filter 0.4s ease;
+}
+
+/* ── 2-Finger Hold Charge Reticle ────────────────────────────────────────── */
+#chubby-hold-reticle {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 88px;
+    height: 88px;
+    transform: translate(-50%, -50%) scale(0.85);
+    pointer-events: none;
+    z-index: 9600;
+    opacity: 0;
+    transition: opacity 0.14s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#chubby-hold-reticle.is-active {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+}
+
+#chubby-hold-reticle .chubby-reticle-track {
+    fill: rgba(4, 7, 13, 0.68);
+    stroke: rgba(255, 255, 255, 0.16);
+    stroke-width: 1;
+}
+
+#chubby-hold-reticle .chubby-reticle-arc {
+    fill: none;
+    stroke: var(--chubby-xenon);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    transform: rotate(-90deg);
+    transform-origin: 44px 44px;
+    filter: drop-shadow(0 0 6px rgba(230, 244, 255, 0.55));
+}
+
+#chubby-hold-reticle .chubby-reticle-lbl {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--chubby-xenon);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+}
+
+/* ── Blocked / Locked Whisper Toast ──────────────────────────────────────── */
+#chubby-blocked-whisper {
+    position: fixed;
+    top: calc(18px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translate(-50%, -8px);
+    z-index: 9600;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(6, 8, 13, 0.94);
+    border: 1px solid rgba(255, 43, 61, 0.45);
+    border-radius: 999px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.88);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ffd1d6;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    max-width: calc(100vw - 28px);
+}
+
+#chubby-blocked-whisper.is-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+/* ── Main Fullscreen Floating Overlay ────────────────────────────────────── */
+#chubby-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: rgba(1, 2, 5, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: rgba(235, 242, 255, 0.92);
+    font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#chubby-overlay[hidden] {
+    display: none;
+}
+
+#chubby-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.chubby-mono {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.chubby-shell {
+    position: relative;
+    width: min(600px, calc(100vw - 32px));
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding-top: calc(14px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--kb, 0px));
+    box-sizing: border-box;
+    transform: translateY(8px);
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#chubby-overlay.is-open .chubby-shell {
+    transform: translateY(0);
+}
+
+/* ── Quiet Top-Right Ghost Links (No Boxed Header Bar) ───────────────────── */
+.chubby-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 18px;
+    padding: 4px 0 6px;
+    flex-shrink: 0;
+    touch-action: pan-x;
+}
+
+.chubby-ghost-nav {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    color: rgba(200, 218, 245, 0.52);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.16s ease;
+}
+
+.chubby-ghost-nav.is-active {
+    color: #ffffff;
+}
+
+/* ── Scrollable Body ─────────────────────────────────────────────────────── */
+.chubby-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 4px 2px 28px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+/* ── Ferro Mascot Canvas Stage ───────────────────────────────────────────── */
+.chubby-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 4px 0 8px;
+}
+
+#chubby-bot-canvas {
+    width: 184px;
+    height: 184px;
+    display: block;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.chubby-stage-whisper {
+    min-height: 16px;
+    margin-top: -6px;
+    margin-bottom: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(182, 208, 240, 0.62);
+    text-align: center;
+    transition: opacity 0.2s ease, color 0.2s ease;
+}
+
+.chubby-stage-whisper:empty {
+    opacity: 0;
+    margin-bottom: 0;
+}
+
+#chubby-overlay[data-lane="synthesis"] .chubby-stage-whisper {
+    color: rgba(216, 180, 254, 0.85);
+}
+
+/* ── Bare Floating Prompt Underline (Zero Box) ───────────────────────────── */
+.chubby-prompt-wrap {
+    margin-bottom: 14px;
+}
+
+.chubby-prompt-form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0 9px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+    transition: border-color 0.2s ease;
+}
+
+.chubby-prompt-form:focus-within {
+    border-bottom-color: rgba(230, 244, 255, 0.5);
+}
+
+#chubby-overlay[data-lane="synthesis"] .chubby-prompt-form:focus-within {
+    border-bottom-color: rgba(168, 100, 255, 0.68);
+}
+
+#chubby-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    padding: 2px 0;
+}
+
+#chubby-input::placeholder {
+    color: rgba(200, 218, 245, 0.36);
+}
+
+.chubby-ask-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    color: rgba(214, 238, 255, 0.82);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.16s ease, opacity 0.16s ease;
+}
+
+.chubby-ask-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* Subtle Hydrogen Shimmer Bar directly under prompt underline */
+#chubby-hydrogen-bar {
+    height: 1.5px;
+    width: 100%;
+    background: linear-gradient(90deg, transparent 0%, #a864ff 35%, #4be2ff 65%, transparent 100%);
+    background-size: 200% 100%;
+    animation: chubby-shimmer 2s linear infinite;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+}
+
+#chubby-overlay[data-lane="synthesis"] #chubby-hydrogen-bar {
+    opacity: 1;
+}
+
+/* ── Quiet Inline Suggestions & Pinned Lenses ────────────────────────────── */
+.chubby-whispers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 6px 0 12px;
+}
+
+.chubby-whispers[hidden] {
+    display: none;
+}
+
+.chubby-whisper-link {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 3px 2px;
+    color: rgba(182, 208, 240, 0.56);
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: color 0.16s ease;
+}
+
+.chubby-whisper-link.is-synth {
+    color: rgba(216, 180, 254, 0.68);
+}
+
+.chubby-whisper-link.is-lens {
+    color: rgba(255, 214, 130, 0.78);
+}
+
+.chubby-whisper-sep {
+    color: rgba(255, 255, 255, 0.18);
+    font-size: 12px;
+    user-select: none;
+}
+
+/* ── Borderless Result Container ─────────────────────────────────────────── */
+.chubby-result {
+    padding-top: 4px;
+    animation: chubby-fade-up 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chubby-result-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 14px;
+    padding-bottom: 10px;
+}
+
+.chubby-headline {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #ffffff;
+    line-height: 1.35;
+}
+
+.chubby-head-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    color: rgba(182, 208, 240, 0.62);
+}
+
+.chubby-inline-toggle {
+    appearance: none;
+    background: transparent;
+    border: none;
+    border-bottom: 1px dashed rgba(75, 226, 255, 0.45);
+    padding: 0 1px;
+    color: rgba(125, 226, 255, 0.9);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+/* Hairline Question List (No Boxes) */
+.chubby-q-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-q-row {
+    appearance: none;
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 4px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.14s ease;
+}
+
+.chubby-q-main {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.chubby-q-title {
+    font-size: 13.5px;
+    color: rgba(242, 247, 255, 0.92);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 3px;
+}
+
+.chubby-q-sub {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    color: rgba(182, 208, 240, 0.54);
+}
+
+.chubby-subj-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.chubby-subj-dot.is-physics { background: var(--chubby-phys); }
+.chubby-subj-dot.is-chemistry { background: var(--chubby-chem); }
+.chubby-subj-dot.is-maths { background: var(--chubby-math); }
+
+.chubby-q-status-wrong { color: #ff8e98; }
+.chubby-q-status-solved { color: var(--chubby-emerald); }
+
+.chubby-q-metrics {
+    text-align: right;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.chubby-q-time {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #ffffff;
+}
+.chubby-q-time.is-slow { color: #ffb37c; }
+.chubby-q-time.is-fast { color: var(--chubby-emerald); }
+
+.chubby-q-delta {
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.52);
+    margin-top: 1px;
+}
+
+/* Hairline Chapter Ranking Table */
+.chubby-table-wrap {
+    overflow-x: auto;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+}
+
+.chubby-table th {
+    text-align: left;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(182, 208, 240, 0.5);
+    padding: 8px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.chubby-table td {
+    padding: 9px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    color: rgba(232, 240, 255, 0.88);
+}
+
+.chubby-table tr.is-clickable {
+    cursor: pointer;
+}
+
+/* Minimal PCM Trend Bars */
+.chubby-trend-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 110px;
+    padding: 12px 4px 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-trend-col {
+    flex: 1 1 0;
+    min-width: 16px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+}
+
+.chubby-trend-stack {
+    width: 100%;
+    max-width: 22px;
+    display: flex;
+    flex-direction: column-reverse;
+    border-radius: 2px 2px 0 0;
+    overflow: hidden;
+}
+
+.chubby-trend-seg.is-physics { background: var(--chubby-phys); }
+.chubby-trend-seg.is-chemistry { background: var(--chubby-chem); }
+.chubby-trend-seg.is-maths { background: var(--chubby-math); }
+
+.chubby-trend-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.5);
+}
+
+/* Compact Heartbeat Lines */
+.chubby-hb-list {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.chubby-hb-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 9px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 13px;
+}
+.chubby-hb-row strong {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+}
+
+/* Synthesis Prose & Violet-Underlined Citation Links */
+.chubby-synth-body {
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: rgba(235, 242, 255, 0.92);
+}
+
+.chubby-synth-body p {
+    margin: 0 0 10px;
+}
+
+.chubby-synth-body ul {
+    margin: 0 0 10px;
+    padding-left: 18px;
+}
+
+.chubby-synth-body li {
+    margin-bottom: 6px;
+}
+
+.chubby-synth-body code {
+    padding: 1px 5px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+}
+
+.chubby-cite-chip {
+    appearance: none;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(192, 132, 252, 0.55);
+    padding: 0 2px;
+    margin: 0 1px;
+    color: #d8b4fe;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.chubby-result-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+}
+
+.chubby-foot-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+}
+
+.chubby-foot-link {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 2px 0;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: rgba(182, 208, 240, 0.56);
+    cursor: pointer;
+    transition: color 0.16s ease;
+}
+
+.chubby-foot-link.is-uv {
+    color: rgba(216, 180, 254, 0.85);
+}
+
+.chubby-foot-link.is-active {
+    color: var(--chubby-math);
+}
+
+.chubby-evidence-drawer {
+    margin-top: 10px;
+    padding-left: 12px;
+    border-left: 1px solid rgba(168, 100, 255, 0.35);
+    font-size: 12px;
+    color: rgba(182, 208, 240, 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chubby-evidence-drawer[hidden] {
+    display: none;
+}
+
+/* Snapshot Delta Hairline Callout */
+.chubby-diff-banner {
+    margin-bottom: 12px;
+    padding-left: 10px;
+    border-left: 2px solid var(--chubby-emerald);
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: #b7f7dc;
+}
+
+/* ── Borderless History Logbook ──────────────────────────────────────────── */
+.chubby-logbook-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    margin-bottom: 14px;
+}
+
+.chubby-log-filters {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.chubby-log-filter-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 2px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(182, 208, 240, 0.48);
+    cursor: pointer;
+}
+
+.chubby-log-filter-btn.is-active {
+    color: #ffffff;
+}
+
+.chubby-log-search {
+    flex: 1 1 160px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 4px 0;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+}
+
+.chubby-log-search::placeholder {
+    color: rgba(182, 208, 240, 0.36);
+}
+
+.chubby-log-day-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.16em;
+    color: rgba(182, 208, 240, 0.42);
+    margin: 14px 0 6px;
+}
+
+.chubby-log-entry {
+    padding: 10px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chubby-log-entry-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.chubby-log-prompt {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: #ffffff;
+    cursor: pointer;
+}
+
+.chubby-log-time {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: rgba(182, 208, 240, 0.48);
+    flex-shrink: 0;
+}
+
+.chubby-log-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: rgba(182, 208, 240, 0.6);
+}
+
+.chubby-log-actions {
+    margin-top: 6px;
+    display: flex;
+    gap: 14px;
+}
+
+/* ── Desktop Hover Gate ──────────────────────────────────────────────────── */
+@media (hover: hover) and (pointer: fine) {
+    .chubby-ghost-nav:hover,
+    .chubby-ask-btn:hover,
+    .chubby-whisper-link:hover,
+    .chubby-foot-link:hover,
+    .chubby-log-filter-btn:hover {
+        color: #ffffff;
+    }
+    .chubby-q-row:hover {
+        background: rgba(255, 255, 255, 0.03);
+    }
+    .chubby-table tr.is-clickable:hover td {
+        background: rgba(255, 255, 255, 0.03);
+    }
+}
+
+/* ── Coarse Pointer WebGL Budget (iPad / Touch) ──────────────────────────── */
+@media (pointer: coarse) {
+    #chubby-overlay {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(2, 3, 7, 0.96);
+    }
+}
+
+@media (max-width: 600px) {
+    .chubby-shell {
+        width: calc(100vw - 24px);
+    }
+    #chubby-bot-canvas {
+        width: 156px;
+        height: 156px;
+    }
+    .chubby-result-head {
+        flex-direction: column;
+        gap: 4px;
+    }
+}
+
+@keyframes chubby-shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+}
+
+@keyframes chubby-fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Reduced Motion & FX Off ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .chubby-shell,
+    .chubby-result {
+        transition: opacity 0.18s ease !important;
+        transform: none !important;
+        animation: none !important;
+    }
+    #chubby-hydrogen-bar {
+        animation: none !important;
+    }
+}
+
+html.fx-effects-off .chubby-shell,
+html.fx-effects-off .chubby-result {
+    transition: opacity 0.18s ease !important;
+    transform: none !important;
+    animation: none !important;
+}
+html.fx-effects-off #chubby-hydrogen-bar {
+    animation: none !important;
+}

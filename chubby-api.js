@@ -1,0 +1,425 @@
+/**
+ * chubby-api.js — Network client for CHUBBY's dual-model pipeline:
+ *   1. Decision-1 (`POST /v1beta/decisions`) for closed-set prompt routing &
+ *      candidate evidence scoring (high limits, 0 output tokens).
+ *   2. Gemini 4 Hydrogen (`gemini-4-hydrogen:streamGenerateContent?alt=sse`)
+ *      for grounded prose synthesis over capped evidence packs.
+ *   3. Resilient fallbacks: Flash-Lite JSON router -> deterministic local router;
+ *      Hydrogen -> 2.5-Pro -> 2.5-Flash (never crashing on offline/CORS/404).
+ */
+
+import {
+    CHUBBY_INTENTS,
+    DEFAULT_FILTERS,
+    REASONING_INTENTS,
+    buildRouterPayload,
+    parseRouterResponse,
+    routeLocally,
+    buildEvidenceScorerPayload,
+} from './chubby-engine.js';
+
+const DECISIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
+const GENERATE_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+export class ChubbyApiError extends Error {
+    constructor(message, { code = 'API_ERROR', status = 0 } = {}) {
+        super(message);
+        this.name = 'ChubbyApiError';
+        this.code = code;
+        this.status = status;
+    }
+}
+
+function createAbortSignal(userSignal, timeoutMs) {
+    const controller = new AbortController();
+    let timer = null;
+    const onUserAbort = () => controller.abort();
+    if (userSignal) {
+        if (userSignal.aborted) controller.abort();
+        else userSignal.addEventListener('abort', onUserAbort, { once: true });
+    }
+    if (timeoutMs > 0) {
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    return {
+        signal: controller.signal,
+        cleanup: () => {
+            if (timer) clearTimeout(timer);
+            if (userSignal) userSignal.removeEventListener('abort', onUserAbort);
+        },
+    };
+}
+
+function isOnline() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    return true;
+}
+
+/**
+ * Call Gemini Decisions API (`gemini-decision-1`).
+ */
+export async function callDecisionApi(apiKey, payload, { signal, timeoutMs = 12000 } = {}) {
+    if (!apiKey) throw new ChubbyApiError('No Gemini API key configured', { code: 'NO_KEY' });
+    if (!isOnline()) throw new ChubbyApiError('Offline', { code: 'OFFLINE' });
+
+    const t0 = performance.now();
+    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+    try {
+        const res = await fetch(DECISIONS_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+            },
+            body: JSON.stringify(payload),
+            signal: combinedSignal,
+        });
+        const latencyMs = Math.round(performance.now() - t0);
+        if (res.status === 429) {
+            throw new ChubbyApiError('Decision-1 rate limit reached (429).', { code: 'RATE_LIMIT', status: 429 });
+        }
+        if (res.status === 401 || res.status === 403) {
+            throw new ChubbyApiError(`Decision-1 auth/access error (${res.status}).`, { code: 'AUTH_OR_ACCESS', status: res.status });
+        }
+        if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new ChubbyApiError(`Decision-1 failed (${res.status}): ${errTxt.slice(0, 140)}`, { code: 'HTTP_ERROR', status: res.status });
+        }
+        const data = await res.json();
+        return { data, latencyMs };
+    } catch (err) {
+        if (err instanceof ChubbyApiError) throw err;
+        if (err && err.name === 'AbortError') {
+            throw new ChubbyApiError('Decision request timed out or aborted.', { code: 'ABORTED' });
+        }
+        throw new ChubbyApiError(err ? err.message : 'Decision network error', { code: 'NETWORK_ERROR' });
+    } finally {
+        cleanup();
+    }
+}
+
+/**
+ * Structured JSON fallback router using gemini-2.5-flash-lite if /v1beta/decisions
+ * is unavailable or blocked by CORS.
+ */
+export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
+    if (!apiKey || !isOnline()) {
+        throw new ChubbyApiError('Unavailable for Flash-Lite router fallback', { code: 'UNAVAILABLE' });
+    }
+    const chapters = Array.isArray(opts.chapters) ? opts.chapters.slice(0, 180) : [];
+    const tags = Array.isArray(opts.tags) ? opts.tags.slice(0, 80) : [];
+    const prev = opts.prevFilters ? JSON.stringify(opts.prevFilters) : 'none';
+
+    const routerPrompt = [
+        'Return a JSON object classifying this JEE prep query.',
+        `Allowed intent: ${CHUBBY_INTENTS.join(', ')}`,
+        'Allowed subject: any, physics, chemistry, maths',
+        `Allowed chapter: any, TOP_BY_METRIC, BOTTOM_BY_METRIC, or one of: ${chapters.join(' | ')}`,
+        'Allowed metric: total_time, avg_time, accuracy, attempts, wrong_count, qelo, time_vs_avg',
+        'Allowed sort: desc, asc',
+        'Allowed range: all, today, 7d, 30d, mesocycle',
+        'Allowed resultFilter: any, wrong, correct, incubating, due, slow_2x',
+        'Allowed tierFilter: any, T1_T2, T3_T4, T5_PLUS, T6_T7',
+        `Allowed mistakeTag: any or one of: ${tags.join(' | ')}`,
+        'Also include boolean fields: needsReasoning, refinesPrevious.',
+        `Previous filters: ${prev}`,
+        `User prompt: "${String(prompt || '').trim()}"`,
+    ].join('\n');
+
+    const t0 = performance.now();
+    const { signal: combinedSignal, cleanup } = createAbortSignal(opts.signal, 12000);
+    try {
+        const res = await fetch(`${GENERATE_BASE}/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{ parts: [{ text: routerPrompt }] }],
+                generationConfig: {
+                    responseMimeType: 'application/json',
+                    temperature: 0.0,
+                },
+            }),
+            signal: combinedSignal,
+        });
+        const latencyMs = Math.round(performance.now() - t0);
+        if (res.status === 429) throw new ChubbyApiError('Rate limit (429)', { code: 'RATE_LIMIT', status: 429 });
+        if (!res.ok) throw new ChubbyApiError(`Flash-Lite router failed (${res.status})`, { code: 'HTTP_ERROR', status: res.status });
+        const raw = await res.json();
+        const text = raw?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new ChubbyApiError('Flash-Lite router returned empty JSON', { code: 'EMPTY' });
+        const parsed = JSON.parse(text);
+
+        const intent = CHUBBY_INTENTS.includes(parsed.intent) ? parsed.intent : 'find_questions';
+        const filters = {
+            ...DEFAULT_FILTERS,
+            intent,
+            subject: ['any', 'physics', 'chemistry', 'maths'].includes(parsed.subject) ? parsed.subject : 'any',
+            chapter: parsed.chapter || 'any',
+            metric: parsed.metric || 'total_time',
+            sort: parsed.sort === 'asc' ? 'asc' : 'desc',
+            range: parsed.range || 'all',
+            resultFilter: parsed.resultFilter || 'any',
+            tierFilter: parsed.tierFilter || 'any',
+            mistakeTag: parsed.mistakeTag || 'any',
+        };
+        const lane = (intent === 'unsupported')
+            ? 'exact'
+            : ((Boolean(parsed.needsReasoning) || REASONING_INTENTS.has(intent)) ? 'synthesis' : 'exact');
+        return {
+            lane,
+            filters,
+            confidences: { intent: 0.85, metric: 0.8, chapter: 0.8, needsReasoning: lane === 'synthesis' ? 0.9 : 0.1 },
+            disambiguationChips: [],
+            refinedFromPrev: Boolean(parsed.refinesPrevious),
+            latencyMs,
+        };
+    } finally {
+        cleanup();
+    }
+}
+
+/**
+ * Route a user prompt reliably:
+ * Decision-1 -> Flash-Lite JSON fallback -> deterministic local router.
+ * Never throws for Lane A; reports exact routerEngine used.
+ */
+export async function routePromptWithApi(apiKey, prompt, ctx = {}) {
+    const t0 = performance.now();
+    if (apiKey && isOnline()) {
+        try {
+            const { payload, chapterKeyMap, tagKeyMap } = buildRouterPayload(prompt, ctx);
+            const { data, latencyMs } = await callDecisionApi(apiKey, payload, { signal: ctx.signal });
+            const parsed = parseRouterResponse(data, {
+                chapterKeyMap,
+                tagKeyMap,
+                prevFilters: ctx.prevFilters,
+            });
+            return {
+                ...parsed,
+                routerEngine: 'DECISION-1',
+                latencyMs,
+                fallbackNotice: null,
+            };
+        } catch (err) {
+            if (ctx.signal && ctx.signal.aborted) throw err;
+            // Try Flash-Lite structured fallback before local deterministic router
+            try {
+                const fl = await callFlashLiteRouterFallback(apiKey, prompt, ctx);
+                return {
+                    ...fl,
+                    routerEngine: 'FLASH-LITE',
+                    fallbackNotice: err?.status ? `Decision-1 (${err.status}) → Flash-Lite` : 'Decision-1 unavailable → Flash-Lite',
+                };
+            } catch (_) {
+                // Fall through to local router
+            }
+        }
+    }
+
+    const local = routeLocally(prompt, ctx);
+    return {
+        ...local,
+        routerEngine: 'LOCAL',
+        latencyMs: Math.round(performance.now() - t0),
+        fallbackNotice: !isOnline()
+            ? 'Offline · local exact router'
+            : (!apiKey ? 'No API key · local exact router' : 'Remote router unavailable · local exact router'),
+    };
+}
+
+/**
+ * Score candidate evidence questions using Decision-1 (`score` rubric).
+ * Skips the network call if <= 15 candidates or offline/no-key, returning null
+ * so buildEvidencePack uses deterministic salience ranking cleanly.
+ */
+export async function scoreEvidenceWithApi(apiKey, prompt, candidates, { signal } = {}) {
+    if (!Array.isArray(candidates) || candidates.length <= 15) return null;
+    if (!apiKey || !isOnline()) return null;
+    try {
+        const payload = buildEvidenceScorerPayload(prompt, candidates);
+        const { data } = await callDecisionApi(apiKey, payload, { signal, timeoutMs: 12000 });
+        return data;
+    } catch (_) {
+        return null;
+    }
+}
+
+// ── Gemini 4 Hydrogen Streaming & Fallback Synthesis ─────────────────────────
+
+function extractVisibleTextFromParts(parts) {
+    if (!Array.isArray(parts)) return '';
+    let out = '';
+    for (const p of parts) {
+        if (!p || p.thought === true) continue;
+        if (typeof p.text === 'string') out += p.text;
+    }
+    return out;
+}
+
+function stripThinkingConfigForLegacy(body) {
+    const cloned = JSON.parse(JSON.stringify(body || {}));
+    if (cloned.generationConfig && 'thinkingConfig' in cloned.generationConfig) {
+        delete cloned.generationConfig.thinkingConfig;
+    }
+    return cloned;
+}
+
+async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal, timeoutMs = 45000 } = {}) {
+    const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
+    const t0 = performance.now();
+    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: combinedSignal,
+        });
+
+        if (res.status === 429) {
+            throw new ChubbyApiError(`${modelId} rate limit reached (429). Wait a moment and retry.`, { code: 'RATE_LIMIT', status: 429 });
+        }
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+            throw new ChubbyApiError(`${modelId} unavailable (${res.status})`, { code: 'MODEL_UNAVAILABLE', status: res.status });
+        }
+        if (!res.ok) {
+            const msg = await res.text().catch(() => '');
+            throw new ChubbyApiError(`${modelId} failed (${res.status}): ${msg.slice(0, 140)}`, { code: 'HTTP_ERROR', status: res.status });
+        }
+
+        const ctype = (res.headers && res.headers.get('content-type')) || '';
+        // If server/proxy returned a plain JSON response instead of SSE stream
+        if (!res.body || ctype.includes('application/json')) {
+            const data = await res.json();
+            const full = Array.isArray(data)
+                ? data.map(d => extractVisibleTextFromParts(d?.candidates?.[0]?.content?.parts)).join('')
+                : extractVisibleTextFromParts(data?.candidates?.[0]?.content?.parts);
+            if (!full) throw new ChubbyApiError(`${modelId} returned empty response`, { code: 'EMPTY' });
+            if (typeof onChunk === 'function') onChunk(full, full);
+            return { text: full, latencyMs: Math.round(performance.now() - t0) };
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let accumulated = '';
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith('data:')) continue;
+                const jsonStr = trimmed.slice(5).trim();
+                if (!jsonStr || jsonStr === '[DONE]') continue;
+                try {
+                    const chunkObj = JSON.parse(jsonStr);
+                    const delta = extractVisibleTextFromParts(chunkObj?.candidates?.[0]?.content?.parts);
+                    if (delta) {
+                        accumulated += delta;
+                        if (typeof onChunk === 'function') onChunk(delta, accumulated);
+                    }
+                } catch (_) {
+                    // Ignore partial/keepalive SSE frames
+                }
+            }
+        }
+
+        if (!accumulated) {
+            throw new ChubbyApiError(`${modelId} stream ended with empty output`, { code: 'EMPTY' });
+        }
+        return { text: accumulated, latencyMs: Math.round(performance.now() - t0) };
+    } catch (err) {
+        if (err instanceof ChubbyApiError) throw err;
+        if (err && err.name === 'AbortError') {
+            throw new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' });
+        }
+        throw new ChubbyApiError(err ? err.message : 'Network error during synthesis', { code: 'NETWORK_ERROR' });
+    } finally {
+        cleanup();
+    }
+}
+
+async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeoutMs = 45000 } = {}) {
+    const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
+    const t0 = performance.now();
+    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: combinedSignal,
+        });
+        if (res.status === 429) throw new ChubbyApiError(`${modelId} rate limit (429)`, { code: 'RATE_LIMIT', status: 429 });
+        if (!res.ok) throw new ChubbyApiError(`${modelId} failed (${res.status})`, { code: 'MODEL_UNAVAILABLE', status: res.status });
+        const data = await res.json();
+        const text = extractVisibleTextFromParts(data?.candidates?.[0]?.content?.parts);
+        if (!text) throw new ChubbyApiError(`${modelId} returned empty text`, { code: 'EMPTY' });
+        return { text, latencyMs: Math.round(performance.now() - t0) };
+    } finally {
+        cleanup();
+    }
+}
+
+/**
+ * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with clean
+ * `:generateContent` retry and fallback to `gemini-2.5-pro` -> `gemini-2.5-flash`
+ * if Hydrogen returns 403/404.
+ */
+export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, signal } = {}) {
+    if (!apiKey) {
+        throw new ChubbyApiError('Add your Gemini API key in Config to unlock Gemini 4 Hydrogen answers.', { code: 'NO_KEY' });
+    }
+    if (!isOnline()) {
+        throw new ChubbyApiError('Offline · Gemini 4 Hydrogen synthesis requires an internet connection.', { code: 'OFFLINE' });
+    }
+
+    const models = ['gemini-4-hydrogen', 'gemini-2.5-pro', 'gemini-2.5-flash'];
+    let lastError = null;
+
+    for (let i = 0; i < models.length; i++) {
+        const modelId = models[i];
+        const isFallback = i > 0;
+        try {
+            const res = await runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal });
+            return {
+                text: res.text,
+                model: modelId,
+                modelBadge: modelId === 'gemini-4-hydrogen' ? 'HYDROGEN' : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`,
+                isFallback,
+                latencyMs: res.latencyMs,
+            };
+        } catch (err) {
+            lastError = err;
+            if (err && (err.code === 'RATE_LIMIT' || err.code === 'ABORTED' || err.code === 'OFFLINE' || err.code === 'NO_KEY')) {
+                throw err;
+            }
+            // Retry non-streaming once on the same model if stream had a transport/empty issue (not 403/404)
+            if (err && err.code !== 'MODEL_UNAVAILABLE') {
+                try {
+                    const nonStream = await runSingleNonStream(apiKey, modelId, requestBody, { signal });
+                    if (typeof onChunk === 'function') onChunk(nonStream.text, nonStream.text);
+                    return {
+                        text: nonStream.text,
+                        model: modelId,
+                        modelBadge: modelId === 'gemini-4-hydrogen' ? 'HYDROGEN' : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`,
+                        isFallback,
+                        latencyMs: nonStream.latencyMs,
+                    };
+                } catch (err2) {
+                    lastError = err2;
+                    if (err2 && err2.code === 'RATE_LIMIT') throw err2;
+                }
+            }
+        }
+    }
+
+    throw lastError || new ChubbyApiError('All synthesis models failed.', { code: 'ALL_FAILED' });
+}

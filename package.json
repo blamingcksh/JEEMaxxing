@@ -9,10 +9,12 @@
     "smoke": "node scripts/smoke-answer-resolve.mjs && node scripts/smoke-pomo-config.mjs && node scripts/smoke-practice-nav.mjs && node scripts/smoke-anti-exploit.mjs && node scripts/smoke-flow-slider.mjs && node scripts/smoke-report-engine.mjs && node scripts/smoke-mario-recap.mjs && node scripts/smoke-smb-jingles.mjs",
     "smoke:memory": "node scripts/smoke-memory-model.mjs",
     "smoke:weights": "node scripts/smoke-chapter-weight.mjs",
+    "smoke:chubby": "node scripts/smoke-chubby.mjs",
     "verify:heartbeat": "node scripts/verify-heartbeat.mjs",
     "verify:mesocycle": "node scripts/verify-mesocycle-sleep.mjs",
     "verify:galaxy": "node scripts/verify-chapter-galaxy.mjs",
     "verify:chronicle": "node scripts/verify-progress-chronicle.mjs",
-    "verify:sound": "node scripts/verify-sound-engine.mjs"
+    "verify:sound": "node scripts/verify-sound-engine.mjs",
+    "verify:chubby": "node scripts/verify-chubby.mjs"
   }
 }

@@ -5910,8 +5910,15 @@ function _ensureDomContainers() {
             <button type="button" class="hb-nav-item" data-hb-nav="errors"><span>THE VAULT</span><span class="hb-nav-item-sub">ERRORS</span></button>
             <button type="button" class="hb-nav-item" data-hb-nav="mocks"><span>MOCKS</span><span class="hb-nav-item-sub">EXAMS</span></button>
             <button type="button" class="hb-nav-item" data-hb-nav="settings"><span>CONFIG</span><span class="hb-nav-item-sub">SYSTEM</span></button>
+            <button type="button" class="hb-nav-item" data-hb-chubby="1"><span>CHUBBY</span><span class="hb-nav-item-sub">AI · \` / 2F HOLD</span></button>
         `;
         menu.addEventListener('click', (e) => {
+            const chubbyBtn = e.target.closest('[data-hb-chubby]');
+            if (chubbyBtn) {
+                closeNavMenu();
+                try { if (window.Chubby && typeof window.Chubby.open === 'function') window.Chubby.open({ origin: 'nav' }); } catch (_) {}
+                return;
+            }
             const btn = e.target.closest('[data-hb-nav]');
             if (!btn) return;
             const tab = btn.getAttribute('data-hb-nav');
@@ -7423,6 +7430,8 @@ export async function initHeartbeat() {
         } catch (_) {}
         let _lastDomTouch = 0;
         const _onUserTouch = () => {
+            // Pact isolation: interacting inside Chubby must never extend the 35m Pact freeze.
+            if (typeof document !== 'undefined' && document.body && document.body.classList.contains('chubby-open')) return;
             const t = Date.now();
             if (t - _lastDomTouch > 5000) {
                 _lastDomTouch = t;

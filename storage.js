@@ -642,6 +642,11 @@ export async function wipeAllAppData() {
         if (typeof localStorage !== 'undefined') localStorage.setItem(WIPE_EPOCH_KEY, String(newEpoch));
     } catch (_) {}
     try { await idbSet(WIPE_EPOCH_KEY, newEpoch); } catch (_) {}
+    try {
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('jmax:wipe', { detail: { epoch: newEpoch } }));
+        }
+    } catch (_) {}
 
     return newEpoch;
 }

@@ -1,0 +1,245 @@
+// smoke-chubby.mjs — Pure Node tests for chubby-engine.js (no DOM).
+// Run: node scripts/smoke-chubby.mjs
+
+import {
+    firstAttemptResult,
+    isQuestionSolvedOrLogged,
+    buildRouterPayload,
+    parseRouterResponse,
+    routeLocally,
+    executeQuery,
+    buildEvidenceScorerPayload,
+    buildEvidencePack,
+    buildHydrogenRequest,
+    validateSynthesis,
+    computeSnapshotDiff,
+    generateSuggestedPrompts,
+} from '../chubby-engine.js';
+
+let pass = 0;
+let fail = 0;
+function ok(cond, label) {
+    if (cond) {
+        pass++;
+        console.log('  ✓', label);
+    } else {
+        fail++;
+        console.error('  ✗ FAIL:', label);
+    }
+}
+
+const NOW = Date.parse('2026-12-07T12:00:00Z');
+const D = (daysAgo) => new Date(NOW - daysAgo * 86400000).toISOString();
+
+const fixtureQuestions = [
+    {
+        id: 'jee-phys-rot-q1',
+        subject: 'physics',
+        chapter: 'Rotational Mechanics',
+        status: 'wrong',
+        firstAttemptResult: 'incorrect',
+        errorReason: 'calculation',
+        timeTaken: 420,
+        qElo: 1850,
+        tags: ['Torque', 'Rolling'],
+        extractedText: 'A solid cylinder rolls without slipping down an incline...',
+        lastSolvedAt: D(1),
+        historyLogs: [
+            { timestamp: D(1), result: 'incorrect', frictionTypes: '["CALC"]', timeSpentMins: 7, confidence: 'sure' },
+        ],
+    },
+    {
+        id: 'jee-phys-rot-q2',
+        subject: 'physics',
+        chapter: 'Rotational Mechanics',
+        status: 'solved',
+        firstAttemptResult: 'correct',
+        timeTaken: 180,
+        qElo: 1600,
+        tags: ['Angular Momentum'],
+        extractedText: 'Angular momentum conservation on a rotating disc...',
+        lastSolvedAt: D(2),
+        historyLogs: [
+            { timestamp: D(2), result: 'correct', frictionTypes: '["PERFECT"]', timeSpentMins: 3, confidence: 'sure' },
+        ],
+    },
+    {
+        id: 'jee-phys-rot-q3',
+        subject: 'physics',
+        chapter: 'Rotational Mechanics',
+        status: 'unsolved',
+        timeTaken: 0,
+        qElo: 2050,
+        tags: ['Moment of Inertia'],
+        extractedText: 'SECRET UNSOLVED PROBLEM TEXT THAT MUST NEVER LEAK TO HYDROGEN',
+        options: ['A', 'B', 'C', 'D'],
+        solution: 'Secret solution',
+        createdAt: D(3),
+    },
+    {
+        id: 'jee-phys-elec-q1',
+        subject: 'physics',
+        chapter: 'Electrostatics',
+        status: 'solved',
+        firstAttemptResult: 'correct',
+        timeTaken: 300,
+        qElo: 1400,
+        tags: ['Gauss Law'],
+        extractedText: 'Flux through a cube corner...',
+        lastSolvedAt: D(2),
+    },
+    {
+        id: 'jee-chem-goc-q1',
+        subject: 'chemistry',
+        chapter: 'GOC',
+        status: 'error',
+        errorReason: 'conceptual',
+        timeTaken: 90,
+        qElo: 1200,
+        tags: ['Resonance'],
+        extractedText: 'Compare stability of carbocations...',
+        lastSolvedAt: D(1),
+        nextReviewAt: D(2), // due now
+        historyLogs: [
+            { timestamp: D(3), result: 'incorrect', frictionTypes: '["CONCEPT"]', timeSpentMins: 1.5 },
+        ],
+    },
+];
+
+console.log('── [1] firstAttemptResult & Anti-Cheat Gate ──');
+ok(firstAttemptResult(fixtureQuestions[0]) === 'incorrect', 'firstAttemptResult reads explicit firstAttemptResult');
+ok(firstAttemptResult(fixtureQuestions[2]) === null, 'unsolved question has null firstAttemptResult');
+ok(isQuestionSolvedOrLogged(fixtureQuestions[0]) === true, 'logged wrong question allowed for evidence');
+ok(isQuestionSolvedOrLogged(fixtureQuestions[2]) === false, 'unsolved question blocked by anti-cheat gate');
+
+console.log('── [2] Decision-1 Router Payload & Response Parsing ──');
+const chapters = ['Rotational Mechanics', 'Electrostatics', 'GOC'];
+const { payload, chapterKeyMap, tagKeyMap } = buildRouterPayload(
+    'show me questions of the chapter i spend the most time on',
+    { chapters, tags: ['calculation', 'conceptual'] }
+);
+ok(payload.model === 'gemini-decision-1', 'router payload targets gemini-decision-1');
+ok(Object.keys(payload.questions.chapter.criteria).length >= 2 && Object.keys(payload.questions.chapter.criteria).length <= 255,
+    'chapter criteria satisfies 2..255 Decision-1 bound');
+
+const mockDecisionResp = {
+    answers: {
+        intent: { choice: 'find_questions', confidence: 0.91, probabilities: { find_questions: 0.91 } },
+        subject: { choice: 'any', confidence: 0.95 },
+        chapter: { choice: 'TOP_BY_METRIC', confidence: 0.89 },
+        metric: { choice: 'total_time', confidence: 0.52, probabilities: { total_time: 0.52, avg_time: 0.44 } },
+        sort: { choice: 'desc', confidence: 0.92 },
+        range: { choice: 'all', confidence: 0.96 },
+        result_filter: { choice: 'any', confidence: 0.95 },
+        tier_filter: { choice: 'any', confidence: 0.96 },
+        mistake_tag: { choice: 'any', confidence: 0.95 },
+        needs_reasoning: { noul: 0.05 },
+        refines_previous: { noul: 0.02 },
+    },
+};
+const parsedRoute = parseRouterResponse(mockDecisionResp, { chapterKeyMap, tagKeyMap });
+ok(parsedRoute.lane === 'exact', 'routes lookup prompt to Lane A (exact)');
+ok(parsedRoute.filters.chapter === 'TOP_BY_METRIC', 'preserves TOP_BY_METRIC chapter sentinel');
+ok(parsedRoute.disambiguationChips.length === 2, 'low-margin total_time vs avg_time produces disambiguation chips');
+
+// Follow-up filter merge
+const followResp = {
+    answers: {
+        intent: { choice: 'refine_previous', confidence: 0.88 },
+        subject: { choice: 'any' },
+        chapter: { choice: 'any' },
+        metric: { choice: 'total_time' },
+        sort: { choice: 'desc' },
+        range: { choice: 'all' },
+        result_filter: { choice: 'wrong' },
+        tier_filter: { choice: 'any' },
+        mistake_tag: { choice: 'any' },
+        needs_reasoning: { noul: 0.04 },
+        refines_previous: { noul: 0.91 },
+    },
+};
+const mergedFollow = parseRouterResponse(followResp, { prevFilters: parsedRoute.filters });
+ok(mergedFollow.filters.chapter === 'TOP_BY_METRIC' && mergedFollow.filters.resultFilter === 'wrong',
+    'follow-up merges resultFilter=wrong onto previous chapter filter');
+
+console.log('── [3] Pure JS Query Execution (Zero-Hallucination Math) ──');
+const snapshot = {
+    questions: fixtureQuestions,
+    dailyHistory: [
+        { date: '2026-12-06', physics: 4, chemistry: 3, maths: 2, count: 9 },
+        { date: '2026-12-07', physics: 2, chemistry: 1, maths: 3, count: 6 },
+    ],
+    vitals: {
+        reservoirHours: 14.5,
+        units: { physics: 12, chemistry: 4, maths: 10 },
+        leash: { floors: { physics: 20, chemistry: 20, maths: 20 }, pactTargetMins: 240 },
+        pactMins: 120,
+        weakestSubject: 'Chemistry',
+        lockedPactHours: 0.4,
+        mesocycle: { isDeload: false, dayInCycle: 5 },
+    },
+    nowMs: NOW,
+    todayKey: '2026-12-07',
+};
+
+const resTop = executeQuery(parsedRoute.filters, snapshot);
+ok(resTop.resolvedChapter === 'Rotational Mechanics', `TOP_BY_METRIC(total_time) picks Rotational Mechanics (got ${resTop.resolvedChapter})`);
+ok(resTop.aggregates.totalTimeSecs === 600, `Rotational Mechanics totalTimeSecs = 600 (got ${resTop.aggregates.totalTimeSecs})`);
+ok(resTop.rows[0].id === 'jee-phys-rot-q1' && resTop.rows[0].timeTaken === 420, 'slowest question sorted first');
+ok(resTop.rows[0].timeDeltaSecs === 120, 'delta vs chapter avg (300s) is +120s');
+
+// Switch to BOTTOM_BY_METRIC accuracy
+const resWorstAcc = executeQuery({ intent: 'rank_chapters', metric: 'accuracy', sort: 'asc' }, snapshot);
+ok(resWorstAcc.chapterRows[0].chapter === 'GOC' && resWorstAcc.chapterRows[0].accuracyPct === 0,
+    'rank_chapters(accuracy asc) puts GOC (0%) first');
+
+// Tier T5+ + mistakeTag calculation
+const resT5Calc = executeQuery({ intent: 'find_questions', tierFilter: 'T5_PLUS', mistakeTag: 'calculation' }, snapshot);
+ok(resT5Calc.rows.length === 1 && resT5Calc.rows[0].id === 'jee-phys-rot-q1', 'T5+ + calculation returns jee-phys-rot-q1');
+
+// Revision due
+const resDue = executeQuery({ intent: 'revision_due', subject: 'chemistry', resultFilter: 'due' }, snapshot);
+ok(resDue.aggregates.dueCount === 1 && resDue.rows[0].id === 'jee-chem-goc-q1', 'revision_due finds due Chemistry question');
+
+// Heartbeat status
+const resHb = executeQuery({ intent: 'heartbeat_status' }, snapshot);
+ok(resHb.vitalsView.reservoirHours === 14.5 && resHb.headline.includes('14.50h'), 'heartbeat_status formats reservoir hours');
+
+// Local offline router
+const localTop = routeLocally('show me questions of the chapter I spend the most time on', { chapters });
+ok(localTop.lane === 'exact' && localTop.filters.chapter === 'TOP_BY_METRIC', 'local router matches TOP_BY_METRIC');
+const localWhy = routeLocally('why am I slow in Rotational Mechanics?', { chapters });
+ok(localWhy.lane === 'synthesis' && localWhy.filters.chapter === 'Rotational Mechanics', 'local router sends why-question to synthesis');
+
+console.log('── [4] Evidence Pack Anti-Cheat & Hydrogen Validator ──');
+const scorerPayload = buildEvidenceScorerPayload('why am I slow in Rotation?', fixtureQuestions);
+ok(!scorerPayload.input.includes('SECRET UNSOLVED PROBLEM TEXT'), 'scorer payload redacts unsolved question text');
+const packObj = buildEvidencePack('why am I slow?', parsedRoute.filters, resTop, fixtureQuestions, null, snapshot);
+ok(!packObj.serialized.includes('SECRET UNSOLVED PROBLEM TEXT'), 'evidence pack strictly redacts unsolved question text');
+ok(packObj.estimatedTokens < 3500, `evidence pack token budget <= 3500 (got ~${packObj.estimatedTokens})`);
+
+const hReq = buildHydrogenRequest('why am I slow?', packObj, { thinkingLevel: 'MEDIUM' });
+ok(hReq.generationConfig.thinkingConfig.thinkingLevel === 'MEDIUM', 'Hydrogen uses thinkingLevel (never thinking_budget)');
+
+const val = validateSynthesis(
+    'You lost time on [jee-phys-rot-q1] due to calc friction, unlike [jee-phys-fake-q999] or jee-phys-hallucinated-q7.',
+    packObj
+);
+ok(val.verifiedCitations.includes('jee-phys-rot-q1'), 'validator preserves real citation [jee-phys-rot-q1]');
+ok(val.droppedCitations.includes('jee-phys-fake-q999') && val.droppedCitations.includes('jee-phys-hallucinated-q7'),
+    'validator catches and strips hallucinated question IDs');
+ok(!val.cleanText.includes('jee-phys-fake-q999'), 'hallucinated ID removed from cleanText');
+
+console.log('── [5] Snapshot Diff & Suggested Probes ──');
+const mutatedSnapshot = {
+    ...snapshot,
+    questions: fixtureQuestions.map(q => q.id === 'jee-phys-rot-q1' ? { ...q, timeTaken: 240 } : q),
+};
+const freshTop = executeQuery(parsedRoute.filters, mutatedSnapshot);
+const diff = computeSnapshotDiff({ aggregates: resTop.aggregates }, freshTop);
+ok(diff.avgTimeDeltaSecs === -90, `re-ask diff detects -90s avg improvement (got ${diff.avgTimeDeltaSecs})`);
+const probes = generateSuggestedPrompts(snapshot);
+ok(probes.length === 4, 'generates 4 live-data-aware suggested probes');
+
+console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
+if (fail > 0) process.exit(1);

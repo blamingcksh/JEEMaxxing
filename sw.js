@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v176 — Remake Question Bank & Error Matrix into Void Observatory surfaces
-const VERSION = 'jeemax-v179';
+// v180 — Add CHUBBY read-only dual-model AI mode
+const VERSION = 'jeemax-v180';
 
 const SHELL = [
   './',
@@ -61,6 +61,10 @@ const SHELL = [
   './lifeline.js',
   './nightguard.js',
   './cortex.js',
+  './chubby.css',
+  './chubby.js',
+  './chubby-engine.js',
+  './chubby-api.js',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',
