@@ -1,7 +1,6 @@
 // ==================== POMODORO MODULE ====================
 import { AppState, formatTime, formatStudyDuration, saveAllAsync, studySecs, SessionFocus, MODE_TUNING } from './storage.js';
 import { GalleryBreak } from './gallery-break.js';
-import { NightGuard } from './nightguard.js';
 import {
     HARDCORE_THRESHOLD,
     clampFlowValue,
@@ -737,30 +736,35 @@ export function setPomoPreset(grind, chill) {
 }
 try { window.setPomoPreset = setPomoPreset; } catch (_) {}
 
-// ---- Improved bell (persistent AudioContext) ----
+// ---- Improved bell (shared AudioContext) ----
 export function initAudioContext() {
-    if (!bellAudioCtx) {
-        try {
+    try {
+        const w = typeof window !== 'undefined' ? window : null;
+        if (w && w.__jmaxSharedAudio && w.__jmaxSharedAudio.state !== 'closed') {
+            bellAudioCtx = w.__jmaxSharedAudio;
+        } else if (!bellAudioCtx || bellAudioCtx.state === 'closed') {
             const AudioContext = window.AudioContext || window.webkitAudioContext;
             if (AudioContext) {
                 bellAudioCtx = new AudioContext();
-                // iPadOS flips the context to 'interrupted'/'suspended' after
-                // alarms, Siri or phone calls. focus-sound.js already recovers
-                // this way; the session-end bell must survive interruptions
-                // too, so auto-resume whenever the state leaves 'running'.
-                try {
-                    bellAudioCtx.addEventListener('statechange', () => {
-                        if (bellAudioCtx && bellAudioCtx.state !== 'running') {
-                            bellAudioCtx.resume().catch(() => {});
-                        }
-                    });
-                } catch (_) {}
+                if (w) w.__jmaxSharedAudio = bellAudioCtx;
             }
-        } catch (e) {
-            console.warn("Audio not supported", e);
         }
+        // iPadOS flips the context to 'interrupted'/'suspended' after
+        // alarms, Siri or phone calls. Auto-resume whenever state leaves 'running'.
+        if (bellAudioCtx && !bellAudioCtx.__jmaxResumeHooked) {
+            bellAudioCtx.__jmaxResumeHooked = true;
+            try {
+                bellAudioCtx.addEventListener('statechange', () => {
+                    if (bellAudioCtx && bellAudioCtx.state !== 'running' && bellAudioCtx.state !== 'closed') {
+                        bellAudioCtx.resume().catch(() => {});
+                    }
+                });
+            } catch (_) {}
+        }
+    } catch (e) {
+        console.warn("Audio not supported", e);
     }
-    if (bellAudioCtx && bellAudioCtx.state === 'suspended') {
+    if (bellAudioCtx && bellAudioCtx.state !== 'running' && bellAudioCtx.state !== 'closed') {
         bellAudioCtx.resume().catch(e => console.warn("Audio resume failed", e));
     }
 }
@@ -1226,8 +1230,6 @@ function requestQuitConfirm() {
 /** Actual teardown. countForfeit=true burns the chain and logs the forfeit. */
 function _finalizeQuit(countForfeit) {
     clearInterval(timerInterval);
-    // ── Night Guard: log session end for sleep-debt ledger ──
-    try { NightGuard.logSessionEnd(); } catch (_) {}
     saveAllAsync().catch(console.error);
     GalleryBreak.abort();
     // ── CNS Load: pomodoro quit resets session-length tracking ──
@@ -1349,9 +1351,6 @@ function handleTimerEnd() {
     $('pomo-mini-widget').classList.add('hidden');
 
     if (pomoState === 'STUDY') {
-        // ── Night Guard: a naturally-completed focus block is a session end
-        // for the sleep-debt ledger (quit already logs its own).
-        try { NightGuard.logSessionEnd(); } catch (_) {}
         // ── Ledger: a block that ran to its planned end is a completed block.
         // Credit Pact minutes BEFORE unfreezing decay so a low-reservoir finish never clips 0.0h.
         const deepSecs = Math.max(0, Math.min(_blockCreditedSecs | 0, timerTotalSeconds | 0));
@@ -1468,8 +1467,6 @@ export function startTimer() {
     if (pomoState !== 'IDLE') return;
     // Cancel any pending quitTimer UI reset so a fresh session is not stomped.
     if (_resetPomoTimer) { clearTimeout(_resetPomoTimer); _resetPomoTimer = null; }
-    // ── Night Guard: log session start for sleep-debt ledger ──
-    try { NightGuard.logSessionStart(); } catch (_) {}
     syncFilterLock();
     const chosenSubject = $('pomo-subject').value;
     studySubject = isValidSubjectKey(chosenSubject) ? chosenSubject : 'physics';
@@ -1535,6 +1532,7 @@ export function transitionToStopwatch() {
     isPaused = false;
     timerStartTime = Date.now(); // mark real start
     lastTickAt = Date.now();
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     timerInterval = setInterval(executeTimerTick, 1000);
 }
 
@@ -1577,6 +1575,7 @@ export function transitionToStudy() {
     timerEndTriggered = false; // a fresh study session must be able to end
     _blockCreditedSecs = 0;    // fresh block → fresh deep-time tally
     lastTickAt = Date.now();
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     timerInterval = setInterval(executeTimerTick, 1000);
 }
 
@@ -1617,6 +1616,7 @@ export function transitionToBreak() {
     timerStartTime = Date.now();
     timerEndTriggered = false;
     lastTickAt = Date.now();
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     timerInterval = setInterval(executeTimerTick, 1000);
 
     // Gallery Break: start the burn reveal — whatever is open on screen
@@ -1649,6 +1649,7 @@ export function pauseTimer() {
 }
 
 export function resumeTimer() {
+    if (!isPaused || pomoState === 'IDLE') return;
     isPaused = false;
     timerEndTriggered = false;
     lastTickAt = null;
@@ -1677,6 +1678,7 @@ export function resumeTimer() {
 
     $('btn-pause').textContent = "Pause";
     $('btn-pause').onclick = pauseTimer;
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     timerInterval = setInterval(executeTimerTick, 1000);
 }
 
@@ -2426,7 +2428,6 @@ function _startLockinStudy() {
     _removePaceGlow();
     _clearLockinTick();
     _lockinTimer = setInterval(_lockinTick, 1000);
-    try { NightGuard.logSessionStart(); } catch (_) {}
 }
 
 function _lockinTick() {
@@ -2640,7 +2641,6 @@ function _onLockinStudyExpire() {
     if (_shouldOfferSuddenDeath()) {
         _setDeepWorkActive(false);
         _removePaceGlow();
-        try { NightGuard.logSessionEnd(); } catch (_) {}
         _afterPendingRecap(() => showLockinSuddenDeathPrompt());
         return;
     }
@@ -2650,7 +2650,6 @@ function _onLockinStudyExpire() {
 function _advanceToBreakOrFinish() {
     _setDeepWorkActive(false);
     _removePaceGlow();
-    try { NightGuard.logSessionEnd(); } catch (_) {}
     if (lockinSession.currentSession < lockinSession.totalSessions) {
         _startLockinBreak();
     } else {
@@ -2890,7 +2889,6 @@ export function consumePendingLockinExpiry() {
     try { if (typeof window.closePracticeModal === 'function') window.closePracticeModal({ skipLockinCheck: true }); } catch (_) {}
     if (_shouldOfferSuddenDeath()) {
         _setDeepWorkActive(false);
-        try { NightGuard.logSessionEnd(); } catch (_) {}
         _afterPendingRecap(() => showLockinSuddenDeathPrompt());
         return true;
     }
@@ -3617,36 +3615,6 @@ export function showLockinComplete(data) {
         return;
     }
     playBell(); return; // popup removed
-    _setNotifyVariant('complete');
-    const kicker = $('notify-kicker');
-    if (kicker) kicker.hidden = true;
-    $('notify-icon').textContent = '🎉';
-    $('notify-title').textContent = 'Lock-In Cycle Complete';
-    $('notify-message').textContent = 'Every block sealed. Time banked, chain grown. Take the win — you earned the rest.';
-    const receipt = $('notify-receipt');
-    if (receipt) {
-        const blocks = Math.max(1, d.blocks || lockinSession.totalSessions || 1);
-        const solved = d.solved != null ? d.solved : (lockinSession.solvedInRun | 0);
-        const netElo = d.netElo != null ? d.netElo : 0;
-        const eloVal = d.eloText || `${netElo >= 0 ? '+' : ''}${netElo}`;
-        const isHc = (d.mode || lockinSession.mode) === 'hardcore';
-        const rows = [
-            { k: 'Blocks sealed', v: String(blocks) },
-            { k: 'Questions solved', v: String(solved) },
-            { k: 'Escrow payout', v: isHc ? '2.0× Hardcore Bonus (+1 🛡)' : '1.0× Flow' },
-            { k: 'Deep today', v: formatStudyDuration(focusLedger.deep) },
-            { k: 'Focus chain', v: String(focusLedger.chain) },
-        ];
-        receipt.innerHTML = _receiptRows(rows);
-        receipt.hidden = false;
-    }
-    const secondary = $('notify-secondary');
-    if (secondary) secondary.style.display = 'none';
-    _applyNotifyRematchButton(null);
-    const primary = $('notify-primary');
-    if (primary) primary.textContent = "Let's Go";
-    playBell();
-    $('timer-notify-modal').classList.add('active');
 }
 
 export function rematchLastDuel() {

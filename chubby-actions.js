@@ -483,21 +483,72 @@ export async function executeChubbyAction(action, deps = null) {
     if (kind === 'control_pomodoro') {
         const act = action.action;
         try {
-            if (act === 'pause') { w.pauseTimer?.(); return { ok: true, closeOverlay: false, summary: 'Focus timer paused.' }; }
-            if (act === 'resume') { w.resumeTimer?.(); return { ok: true, closeOverlay: false, summary: 'Focus timer resumed.' }; }
-            if (act === 'skip_break') { w.skipBreak?.(); return { ok: true, closeOverlay: false, summary: 'Skipped break.' }; }
+            const lockin = w.POMO_API?.getLockinSession?.();
+            const hasClassicDom = typeof document !== 'undefined' && Boolean(document.getElementById('pomo-subject'));
+            if (act === 'pause') {
+                if (lockin && lockin.active) {
+                    return { ok: false, summary: 'Lock-In blocks cannot be paused mid-session.' };
+                }
+                if (hasClassicDom) {
+                    w.pauseTimer?.();
+                    return { ok: true, closeOverlay: false, summary: 'Focus timer paused.' };
+                }
+                return { ok: false, summary: 'No active timer to pause.' };
+            }
+            if (act === 'resume') {
+                if (lockin && lockin.active && !lockin.running) {
+                    w.stayLockedIn?.();
+                    return { ok: true, closeOverlay: true, summary: 'Resumed Lock-In block.' };
+                }
+                if (hasClassicDom) {
+                    w.resumeTimer?.();
+                    return { ok: true, closeOverlay: false, summary: 'Focus timer resumed.' };
+                }
+                return { ok: false, summary: 'No paused timer to resume.' };
+            }
+            if (act === 'skip_break') {
+                if (lockin && lockin.active && lockin.phase === 'BREAK') {
+                    w.skipLockinRest?.();
+                    return { ok: true, closeOverlay: true, summary: 'Skipped Lock-In break.' };
+                }
+                if (hasClassicDom) {
+                    w.skipBreak?.();
+                    return { ok: true, closeOverlay: false, summary: 'Skipped break.' };
+                }
+                return { ok: false, summary: 'No active break to skip.' };
+            }
             if (act === 'add_break') {
-                w.addBreakTime?.(Number(action.breakMinutes) || 5);
-                return { ok: true, closeOverlay: false, summary: `Added ${Number(action.breakMinutes) || 5}m to break.` };
+                const mins = Number(action.breakMinutes) || 5;
+                if (lockin && lockin.active && lockin.phase === 'BREAK') {
+                    w.addLockinRest?.(mins);
+                    return { ok: true, closeOverlay: false, summary: `Added ${mins}m to break.` };
+                }
+                if (hasClassicDom) {
+                    w.addBreakTime?.(mins);
+                    return { ok: true, closeOverlay: false, summary: `Added ${mins}m to break.` };
+                }
+                return { ok: false, summary: 'No active break to extend.' };
             }
             if (act === 'start') {
                 const work = Math.max(5, Math.min(180, Number(action.workMinutes) || 25));
                 const brk = Math.max(1, Math.min(60, Number(action.breakMinutes) || 5));
                 const subj = action.subject || 'physics';
-                w.popSetSubject?.(subj);
-                w.setPomoPreset?.(work, brk);
-                w.startTimer?.();
-                return { ok: true, closeOverlay: false, summary: `Started ${work}/${brk} ${subj.toUpperCase()} timer.` };
+                if (hasClassicDom) {
+                    w.popSetSubject?.(subj);
+                    w.setPomoPreset?.(work, brk);
+                    w.startTimer?.();
+                    return { ok: true, closeOverlay: false, summary: `Started ${work}/${brk} ${subj.toUpperCase()} timer.` };
+                }
+                if (typeof w.openLockinSetupModal === 'function') {
+                    const onConfirm = typeof w.__launchLockinScope === 'function'
+                        ? (sess) => w.__launchLockinScope(sess)
+                        : undefined;
+                    const opened = w.openLockinSetupModal('flow', { subject: subj }, onConfirm);
+                    if (opened) {
+                        return { ok: true, closeOverlay: true, summary: `Opened Lock-In setup for ${subj.toUpperCase()}.` };
+                    }
+                }
+                return { ok: false, summary: 'Lock-In timer setup unavailable.' };
             }
         } catch (err) {
             return { ok: false, summary: err?.message || 'Timer command failed.' };

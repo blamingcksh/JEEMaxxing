@@ -1349,28 +1349,8 @@ html[data-theme="observatory"] .mmr-tier-badge {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   §8½ · NIGHT SURFACES + FLOATING WIDGETS (auto-popups that strike at night)
+   §8½ · FLOATING WIDGETS
    ───────────────────────────────────────────────────────────────────────── */
-
-/* Night Guard (post-23:00 takeover) — the inline <style> in index.html paints
-   it violet; these higher-specificity rules pull it into the observatory. */
-html[data-theme="observatory"] .nightguard-card {
-  background: var(--obs-void-2) !important;
-  border: 1px solid var(--obs-edge) !important;
-  border-radius: 6px !important;
-  box-shadow: 0 24px 80px -32px rgba(0, 0, 0, .8) !important;
-}
-html[data-theme="observatory"] .nightguard-card p {
-  color: var(--obs-bone-2) !important;
-}
-html[data-theme="observatory"] .nightguard-icon {
-  color: var(--obs-ink);
-  font-size: 34px;
-  line-height: 1;
-}
-html[data-theme="observatory"] #nightguard-override-btn:active { background: transparent; transform: none; }
-html[data-theme="observatory"] body.nightguard-tint { background-color: var(--obs-void) !important; }
-html[data-theme="observatory"] body.nightguard-tint::after { background: rgba(6, 7, 10, .5); }
 
 /* Metronome FAB + popover — a quiet capsule bottom-right */
 html[data-theme="observatory"] .metro-fab {

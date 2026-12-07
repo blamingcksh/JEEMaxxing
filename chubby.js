@@ -224,7 +224,7 @@ export function getBlockReason() {
             if (b && b.classList.contains('pq-active')) return 'ACTIVE QUESTION TIMER';
             if (b && b.classList.contains('mock-running')) return 'MOCK EXAM RUNNING';
             if (document.getElementById('sr-practice-overlay')) return 'ACTIVE VAULT REVIEW';
-            const enforcers = ['timer-notify-modal', 'nightguard-modal', 'checkpoint-modal', 'crop-modal', 'bounty-modal'];
+            const enforcers = ['timer-notify-modal', 'checkpoint-modal', 'crop-modal', 'bounty-modal'];
             for (const id of enforcers) {
                 const el = document.getElementById(id);
                 if (el && el.classList.contains('active') && el.style.display !== 'none') {

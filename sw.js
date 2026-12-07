@@ -10,7 +10,7 @@
 'use strict';
 
 // v182 â€” CHUBBY Custom Timed Blitz, Practice History Tab & Core Vault SR Parity
-const VERSION = 'jeemax-v183';
+const VERSION = 'jeemax-v184';
 
 const SHELL = [
   './',
@@ -59,7 +59,6 @@ const SHELL = [
   './gallery-break.js',
   './cns-load.js',
   './lifeline.js',
-  './nightguard.js',
   './cortex.js',
   './chubby.css',
   './chubby.js',

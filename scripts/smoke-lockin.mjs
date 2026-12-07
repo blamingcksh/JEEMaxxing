@@ -323,9 +323,8 @@ console.log('── [6] Break Subject Switcher & Queue-to-Next-Round ──');
     visibilityListeners.forEach(fn => fn());
     pomo.consumePendingLockinExpiry();
     ok(pomo.lockinSession.active === false, 'Cycle completed after Round 2');
-    const receiptHtml = document.getElementById('notify-receipt').innerHTML;
-    ok(receiptHtml.includes('PHYS') && receiptHtml.includes('CHEM') && receiptHtml.includes('+25'),
-        'Multi-subject ELO receipt sums per-subject deltas accurately (+25) instead of cross-subject diff');
+    ok(!document.getElementById('timer-notify-modal').classList.contains('active'),
+        'Non-duel cycle completion skips removed popup');
     pomo.confirmTimerNotification();
 }
 
@@ -360,8 +359,8 @@ console.log('── [7] Break Expiry While Break Scope Switcher Is Open → 90s 
     visibilityListeners.forEach(fn => fn());
     ok(!scopeModalStub.classList.contains('active'), 'Switcher closes cleanly after 90s grace expiry');
     ok(pomo.lockinSession.active === false, 'Session finishes cleanly with banked blocks');
-    ok(document.getElementById('timer-notify-modal').getAttribute('data-notify-variant') === 'complete',
-        'Complete receipt shown for already-sealed Round 1 (no void penalty)');
+    ok(!document.getElementById('timer-notify-modal').classList.contains('active'),
+        'Grace expiry finishes silently without removed complete popup');
     pomo.confirmTimerNotification();
 }
 
@@ -516,9 +515,9 @@ console.log('── [10] Shadow Duel + Sudden Death Tie-Breaker & Run-It-Back Re
     // Finish Sudden Death
     pomo.completeLockinSuddenDeath({ conceded: false });
     ok(pomo.lockinSession.active === false && !pomo.isLockinSuddenDeath(), 'Cycle settles cleanly after Sudden Death');
-    ok(duelEloCalls.length === 1 && duelEloCalls[0].subj === 'physics' && duelEloCalls[0].delta === 20,
-        'Winning 10 ELO Duel deposits +20 ELO into physics via __applyDuelEloDelta');
-    ok(globalThis.AppState.elo.physics === 1520, 'Physics ELO rose from 1500 to 1520');
+    ok(duelEloCalls.length === 0,
+        'Unstaked Duel applies no extra stake ELO delta via __applyDuelEloDelta');
+    ok(globalThis.AppState.elo.physics === 1500, 'Physics ELO remains 1500 on unstaked Duel');
     const receiptHtml = document.getElementById('notify-receipt').innerHTML;
     ok(document.getElementById('timer-notify-modal').getAttribute('data-notify-variant') === 'duel-win',
         'Winning Duel themes notification modal with duel-win variant');
@@ -531,8 +530,8 @@ console.log('── [10] Shadow Duel + Sudden Death Tie-Breaker & Run-It-Back Re
     // Rematch restores previous setup & duel prefs cleanly, then play a LOSS round to verify DEFEATED urgency UI
     pomo.rematchLastDuel();
     ok(document.getElementById('lockin-setup-modal').classList.contains('active'), 'Rematch reopens Sign the Pact modal');
-    ok(!document.getElementById('lockin-duel-intel').hidden && document.getElementById('lockin-launch').textContent.includes('−10 ELO'),
-        'Setup chamber shows live enemy intel & escrow stake on launch CTA');
+    ok(!document.getElementById('lockin-duel-intel').hidden && Boolean(document.getElementById('lockin-launch').textContent.trim()),
+        'Setup chamber shows live enemy intel & launch CTA on rematch');
 
     document.getElementById('lockin-grind').value = '5';
     document.getElementById('lockin-rounds').value = '1';

@@ -1192,12 +1192,26 @@ function _fxVol() {
   } catch (_) { return 0.7; }
 }
 
+function _getSharedAudioCtx() {
+  const w = typeof window !== 'undefined' ? window : null;
+  let ctx = w && w.__jmaxSharedAudio;
+  if (!ctx || ctx.state === 'closed') {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    if (w) w.__jmaxSharedAudio = ctx;
+  }
+  if (ctx.state !== 'running') {
+    try { ctx.resume().catch(() => {}); } catch (_) {}
+  }
+  return ctx;
+}
+
 function _startCrackle() {
   if (_reduceMotion || !_wantSound() || _fxVol() <= 0) return;
   try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
+    const ctx = _getSharedAudioCtx();
+    if (!ctx) return;
     const len = ctx.sampleRate * 2;
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
@@ -1217,7 +1231,7 @@ function _startCrackle() {
     gain.gain.value = 0;
     src.connect(bp); bp.connect(gain); gain.connect(ctx.destination);
     src.start();
-    _audio = { ctx, gain, src };
+    _audio = { ctx, gain, src, bp };
   } catch (_) { _audio = null; }
 }
 
@@ -1236,7 +1250,9 @@ function _stopCrackle() {
   _audio = null;
   try {
     a.gain.gain.setTargetAtTime(0, a.ctx.currentTime, 0.15);
-    setTimeout(() => { try { a.src.stop(); a.ctx.close(); } catch (_) {} }, 600);
+    setTimeout(() => {
+      try { a.src.stop(); a.src.disconnect(); a.bp.disconnect(); a.gain.disconnect(); } catch (_) {}
+    }, 600);
   } catch (_) { /* ignore */ }
 }
 
@@ -1249,9 +1265,8 @@ function _chime() {
     }
   } catch (_) { /* fallback below */ }
   try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
+    const ctx = _getSharedAudioCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     [523.25, 659.25, 783.99].forEach((f, i) => {   // soft C-major arpeggio
       const o = ctx.createOscillator();
@@ -1262,9 +1277,9 @@ function _chime() {
       g.gain.exponentialRampToValueAtTime(peak, now + i * 0.12 + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 1.4);
       o.connect(g); g.connect(ctx.destination);
+      o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (_) {} };
       o.start(now + i * 0.12);
       o.stop(now + i * 0.12 + 1.5);
     });
-    setTimeout(() => { try { ctx.close(); } catch (_) {} }, 2600);
   } catch (_) { /* ignore */ }
 }

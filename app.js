@@ -178,7 +178,6 @@ window.activateDailyQueue = activateDailyQueue;       // boot-flow force-arm
 
 import { CNSLoad } from './cns-load.js';
 import { Lifeline } from './lifeline.js';
-import { NightGuard } from './nightguard.js';
 
 // ── CNS Load bridge: exposes studySecs for pomodoro-quit session subtraction ──
 // cns-load.js reads window._studySecsForCns when onPomodoroQuit fires so
@@ -800,11 +799,11 @@ export function openModal(id) {
 
 // ── Unified Escape-to-close [AUDIT P2: modal grammar was split three ways] ──
 // One delegated handler sweeps the TOPMOST active generic overlay. Enforcement
-// surfaces (timer notification, night guard, checkpoint, crop) are excluded —
+// surfaces (timer notification, checkpoint, crop) are excluded —
 // they intentionally have no dismissal shortcut. The practice modal keeps its
 // live-attempt confirmation. Typing targets never trigger a close.
 try {
-    const ESCAPE_EXEMPT = new Set(['timer-notify-modal', 'nightguard-modal', 'crop-modal', 'lockin-scope-modal']);
+    const ESCAPE_EXEMPT = new Set(['timer-notify-modal', 'crop-modal', 'lockin-scope-modal']);
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
         const t = e.target;
@@ -1086,42 +1085,16 @@ export function showPracticeSubview(id) {
 
 function _resetMoodCapacity() {
     AppState.moodMultiplier = 1.0;
-    try {
-        if (typeof NightGuard !== 'undefined') {
-            const penalty = NightGuard.getSleepDebtMoodPenalty();
-            if (penalty < 1.0) AppState.moodMultiplier = Math.min(AppState.moodMultiplier, penalty);
-        }
-    } catch (_) {}
 }
 
-// ── Night-Guard Monitoring Loop ────────────────────────────────────────────
-// The cat-banner telemetry rotation (progress text + vulnerability scanner) was
-// removed — the banner is hidden in the dashboard-clean layout, and the scanner
-// was an O(bank) loop on a 10s timer. The Night Guard hooks it also drove are
-// real features and are preserved here on the same cadence.
-(function _initNightGuardMonitor() {
-    if (window.__ngMonitorInit) return;
-    window.__ngMonitorInit = true;
+// ── Bio-Guard Monitoring Loop ──────────────────────────────────────────────
+// Syncs #bio-guard-beacon on a 10s cadence (pauses while hidden).
+(function _initBioGuardMonitor() {
+    if (window.__bioGuardMonitorInit) return;
+    window.__bioGuardMonitorInit = true;
 
     function _tick() {
-        // ── Night Guard: Tier 3 modal auto-trigger (03:00+ uninterruptible) ──
-        try { if (typeof NightGuard !== 'undefined') NightGuard.checkAndShowTier3Modal(); } catch (_) {}
-        // ── Night Guard: Tier 2 auto-dismiss after 5s (spec: "5s auto-dismiss OK") ──
-        try {
-            if (typeof NightGuard !== 'undefined') {
-                const _ngs = NightGuard.getStatus();
-                if (_ngs.active && _ngs.tier === 'tier2' && !window.__tier2DismissScheduled) {
-                    window.__tier2DismissScheduled = true;
-                    setTimeout(() => {
-                        try { NightGuard.dismissCurrentTier(); } catch (_) {}
-                        window.__tier2DismissScheduled = false;
-                    }, 5000);
-                }
-                if (!_ngs.active || _ngs.tier !== 'tier2') {
-                    window.__tier2DismissScheduled = false;
-                }
-            }
-        } catch (_) {}
+        if (typeof document !== 'undefined' && document.hidden) return;
         try { _updateBioGuardBeacon(); } catch (_) {}
     }
 
@@ -1137,19 +1110,11 @@ function _resetMoodCapacity() {
     }
 })();
 
-/** Sync #bio-guard-beacon in sidebar chrome (hidden when healthy <30% CNS and daytime). */
+/** Sync #bio-guard-beacon in sidebar chrome (hidden when healthy <30% CNS). */
 function _updateBioGuardBeacon() {
     try {
         const b = document.getElementById('bio-guard-beacon');
         if (!b) return;
-        const ng = (typeof NightGuard !== 'undefined' && NightGuard.getStatus) ? NightGuard.getStatus() : { active: false };
-        if (ng && ng.active) {
-            b.hidden = false;
-            b.dataset.tier = 'night';
-            b.textContent = `☾ ${ng.badge || 'Night'} ×${ng.multiplier}`;
-            b.title = ng.label || 'Night Guard active';
-            return;
-        }
         const maxCns = (typeof CNSLoad !== 'undefined' && CNSLoad.getMaxCnsReading) ? CNSLoad.getMaxCnsReading() : 0;
         if (maxCns >= 0.30) {
             const pct = Math.round(maxCns * 100);
@@ -1163,26 +1128,12 @@ function _updateBioGuardBeacon() {
             b.title = `Central nervous fatigue (${pct}%). Pacing solves protects ELO yield.`;
             return;
         }
-        const sd = (typeof NightGuard !== 'undefined' && NightGuard.getSleepDebtMoodPenalty)
-            ? NightGuard.getSleepDebtMoodPenalty() : 1.0;
-        if (sd < 1.0) {
-            b.hidden = false;
-            b.dataset.tier = 'night';
-            b.textContent = `☾ Sleep Debt · ×${sd}`;
-            b.title = 'Sleep-debt mood ceiling active until rest recovers';
-            return;
-        }
         b.hidden = true;
     } catch (_) {}
 }
 
 window.onBioGuardBeaconClick = function () {
     try {
-        const ng = NightGuard.getStatus?.();
-        if (ng && ng.active) {
-            window.__jmaxAppToast?.(ng.label || 'Night Guard active — consider sealing the night.');
-            return;
-        }
         const maxCns = Math.round((CNSLoad.getMaxCnsReading?.() || 0) * 100);
         window.__jmaxAppToast?.(`Bio Guard: CNS ${maxCns}%`);
     } catch (_) {}
@@ -1348,14 +1299,6 @@ export async function updateUI() {
 
     persistDailyCountsFromSolved();
 
-    // ── Sleep-Debt capacity penalty: 3+ consecutive sleep-debt days
-    // force a CEILING of 0.85.
-    try {
-        if (typeof NightGuard !== 'undefined') {
-            const _sdPenalty = NightGuard.getSleepDebtMoodPenalty();
-            if (_sdPenalty < 1.0) AppState.moodMultiplier = Math.min(AppState.moodMultiplier, _sdPenalty);
-        }
-    } catch (_) {}
     try { _updateBioGuardBeacon(); } catch (_) {}
 
     let totalSolved = solved.physics + solved.chemistry + solved.maths;
@@ -11968,10 +11911,7 @@ function calculateEloMigration(subject, actualTime, scoreOutcome, chapterHealth,
         let newE_s = Math.max(0, Math.min(ELO_GEM_STAMP_TUNING.ceiling, E_s + dr.rawSubjectDelta));
 
         // ── CNS Load: stepped yield multiplier on POSITIVE subject ELO gain only (losses stay full!) ──
-        // Skip CNS computation when night guard Tier 3 is active — the night guard
-        // ×0.20 penalty supersedes CNS and avoids multiplicative stacking to ~0.05×.
-        const _nightForceCnsPre = NightGuard.shouldForceCns();
-        if (!_nightForceCnsPre) {
+        {
             const _cns = CNSLoad.computeCnsLoad(safeSubject, studySecs);
             const _cnsMult = _cns.multiplier;
             if (_cnsMult < 1.0 && dr.rawSubjectDelta > 0) {
@@ -11999,25 +11939,6 @@ function calculateEloMigration(subject, actualTime, scoreOutcome, chapterHealth,
             window.__lastQuestionPickedWithLifeline = false;
             // Reset lifeline dismissal after solve completes
             try { Lifeline.resetAfterSolve(); } catch (_) {}
-        }
-
-        // ── Post-23:00 Diminishing Returns Guard: damps late-night ELO GAINS only ──
-        const _nightMult = NightGuard.getMultiplier();
-        if (_nightMult < 1.0) {
-            const _preNightDelta = newE_s - E_s;
-            if (_preNightDelta > 0) {
-                const _nightDelta = Math.round(_preNightDelta * _nightMult);
-                newE_s = Math.max(0, Math.min(ELO_GEM_STAMP_TUNING.ceiling, E_s + _nightDelta));
-            }
-            result.nightGuardActive = true;
-            result.nightGuardMultiplier = _nightMult;
-        }
-        // Force-set CNS metadata when Tier 3 is active (CNS computation already skipped above)
-        if (_nightForceCnsPre) {
-            result.cnsLoad = 1.0;
-            result.cnsMultiplier = 0.20;
-            result.cnsBadge = '🛌';
-            result.cnsLabel = 'CNS force-set: late-night Tier 3';
         }
 
         AppState.elo[safeSubject] = newE_s;
@@ -12207,9 +12128,7 @@ function calculateEloMigration(subject, actualTime, scoreOutcome, chapterHealth,
     let newE_s = Math.max(0, E_s + rawDelta);
 
     // ── CNS Load: stepped yield multiplier on POSITIVE subject ELO gain only (legacy R_perf path) ──
-    // Skip CNS when night guard Tier 3 is active to prevent multiplicative stacking.
-    const _ngLegacyForcePre = NightGuard.shouldForceCns();
-    if (!_ngLegacyForcePre) {
+    {
         const _cnsLegacy = CNSLoad.computeCnsLoad(safeSubject, studySecs);
         const _cnsLgMult = _cnsLegacy.multiplier;
         if (_cnsLgMult < 1.0 && rawDelta > 0) {
@@ -12221,24 +12140,6 @@ function calculateEloMigration(subject, actualTime, scoreOutcome, chapterHealth,
         result.cnsBadge = _cnsLegacy.badge;
         result.cnsLabel = _cnsLegacy.label;
         result.cnsTauCap = _cnsLegacy.tauCap;
-    }
-
-    // ── Post-23:00 Diminishing Returns Guard (legacy path: gains only) ──
-    const _ngLegacyMult = NightGuard.getMultiplier();
-    if (_ngLegacyMult < 1.0) {
-        const _preNgLgDelta = newE_s - E_s;
-        if (_preNgLgDelta > 0) {
-            const _ngLegacyDelta = Math.round(_preNgLgDelta * _ngLegacyMult);
-            newE_s = Math.max(0, E_s + _ngLegacyDelta);
-        }
-        result.nightGuardActive = true;
-        result.nightGuardMultiplier = _ngLegacyMult;
-    }
-    if (_ngLegacyForcePre) {
-        result.cnsLoad = 1.0;
-        result.cnsMultiplier = 0.20;
-        result.cnsBadge = '🛌';
-        result.cnsLabel = 'CNS force-set: late-night Tier 3';
     }
 
     if (newE_s > 2999.99) newE_s = 2999.99;
@@ -15057,8 +14958,6 @@ async function _readLastSettledDay() {
 async function runNewDayCycle(todayStr) {
     // Flush tracking parameters for the new daily matrix cycle
     snapshotCumDayStart();
-    // ── Night Guard: reset dismissal flag at midnight ──
-    try { NightGuard.resetDaily(); } catch (_) {}
     // Fold yesterday's live counters into the permanent ledger BEFORE zeroing
     // them: a solve at 23:59:59 whose save lands after the reset would
     // otherwise be credited to neither day (or pollute the fresh day).
