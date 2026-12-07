@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v173 — Hybrid #3 OST Composer Brain, Far-Hall Chamber Bed Deck & Persistent-Bus 3D Space
-const VERSION = 'jeemax-v173';
+// v175 — Remake Chapter View into 3D Obsidian Horological Observatory
+const VERSION = 'jeemax-v175';
 
 const SHELL = [
   './',

@@ -141,7 +141,7 @@ body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
     pointer-events: auto;
 }
 
-/* Top-right minimal utility cluster: [ VITALS ] [ PACT ] [ ≡ ] */
+/* Top-right minimal utility cluster: [ SLEEP ] [ VITALS ] [ ≡ ] */
 .hb-util {
     position: fixed;
     top: calc(18px + env(safe-area-inset-top, 0px));

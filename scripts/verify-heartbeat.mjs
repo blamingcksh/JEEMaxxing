@@ -117,8 +117,8 @@ try {
     });
     check(JSON.stringify(readyState.btns) === JSON.stringify(['PHYSICS', 'CHEMISTRY', 'MATHS']),
         'Three minimal subject buttons (PHYSICS, CHEMISTRY, MATHS) appear after intro');
-    check(readyState.util.includes('VITALS') && readyState.util.includes('PACT') && readyState.util.includes('≡') && !readyState.util.includes('AUDIO'),
-        'Minimal 3-pill utility cluster (VITALS, PACT, ≡) appears with Audio/Vibe moved into the Heartbeat dial');
+    check(readyState.util.includes('VITALS') && !readyState.util.includes('PACT') && readyState.util.includes('≡') && !readyState.util.includes('AUDIO'),
+        'Minimal utility cluster (VITALS, ≡; no PACT) appears with Audio/Vibe moved into the Heartbeat dial');
 
     // Tap center of Heartbeat dial -> toggles Audio ON -> MUTED -> ON cleanly
     await page.mouse.click(720, 450);
@@ -160,8 +160,9 @@ try {
         'Vitals deficit prescription displays 20.0u P/C/M and 240m Pact targets');
     await page.click('#hb-vitals-close');
 
-    // Open Pact modal from void
-    await page.click('#hb-pact-btn');
+    // Verify PACT button is removed from void and Lock-In modal still has no ELO/Shield stake controls
+    check(await page.locator('#hb-pact-btn').count() === 0, 'PACT pill button removed from home void');
+    await page.evaluate(() => window.openLockinSetupModal('flow', { subject: 'physics' }));
     await page.waitForSelector('#lockin-setup-modal.active');
     check(await page.locator('#lockin-duel-stakes').count() === 0, 'Lock-In modal has no ELO/Shield stake controls');
     await page.click('#lockin-setup-modal .close-btn');

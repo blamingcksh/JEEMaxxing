@@ -1,15 +1,15 @@
 /**
- * chapter-galaxy.js — Astrolabe Galaxy Chapter Navigator for #practice-chapters-view.
+ * chapter-galaxy.js — 3D Obsidian Horological Chapter Observatory for #practice-chapters-view.
  *
- * Hybrid Option C architecture:
- *   - Default lens: Constellations (by Syllabus Unit) for durable spatial memory
- *   - Secondary lens: Urgency Orrery (concentric rings by priority/health)
- *   - Critically damped spring morph between lenses; star positions stay stable
- *     while ambient orbital rings & satellite moons revolve smoothly
- *   - 2.5D High-DPI HTML5 Canvas + zero-thrash DOM label/HUD overlay
+ * Dual-lens Three.js r160 spatial architecture + zero-WebGL 2.5D Canvas fallback:
+ *   - Default lens: Constellations (syllabus unit strata hovering above the Astrolabe Deck)
+ *   - Secondary lens: Urgency Orrery (stepped concentric armillary rings by priority/health)
+ *   - Exponentially damped morph between lenses + spherical 3D orbit camera
+ *   - Procedural faceted crystal spires (InstancedMesh), orbiting error moons, MST light pulses
+ *   - Collision-resolved mono telemetry labels with zero idle DOM churn
  *   - Interruptible radial warp transition into/out of #practice-question-list-view
  *
- * Node-safe: pure exports work in Node smoke/unit tests with zero DOM globals.
+ * Node-safe: pure layout & collision exports work in Node tests with zero DOM globals.
  */
 
 import { resolveChapterWeight } from './chapter-weights.js';
@@ -18,6 +18,9 @@ import { resolveChapterWeight } from './chapter-weights.js';
 const VIEW_STORAGE_KEY = 'jeemax_chapters_view';
 const LENS_STORAGE_KEY = 'jeemax_chapters_lens';
 const WORLD_RADIUS = 400;
+const WORLD_TO_3D = 125;
+const DECK_Y = -0.58;
+const FOV_DEG = 42;
 
 const ABBREV_MAP = {
     'rotational mechanics': 'Rotational M.',
@@ -137,6 +140,14 @@ function _hashStr(s) {
     return h >>> 0;
 }
 
+function _lerp(a, b, t) {
+    return a + (b - a) * t;
+}
+
+function _clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
 /**
  * Deterministic unit classification for a chapter within a subject.
  */
@@ -169,7 +180,6 @@ export function abbreviateChapterName(name, maxLen = 14) {
     const nk = _normText(raw);
     if (ABBREV_MAP[nk]) return ABBREV_MAP[nk];
 
-    // Strip common filler words first before truncating
     const compact = raw
         .replace(/\b(and|of|the|in|for|with|to)\b/gi, '')
         .replace(/\s+/g, ' ')
@@ -227,7 +237,6 @@ function _buildSectorMST(nodes) {
         }
     }
 
-    // Add 1 subtle astronomical closed loop chord for 4+ star constellations
     if (n >= 4) {
         let bestU = -1, bestV = -1, bestD = Infinity;
         for (let i = 0; i < n; i++) {
@@ -251,7 +260,7 @@ function _buildSectorMST(nodes) {
 }
 
 /**
- * Pure deterministic layout for Option C's default Constellations lens.
+ * Pure deterministic layout for the Constellations lens.
  */
 export function computeConstellationLayout(chapters, subject, opts = {}) {
     const aspect = Number.isFinite(opts.aspect) ? Math.max(0.75, Math.min(1.45, opts.aspect)) : 1.18;
@@ -261,7 +270,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
     const edges = [];
     const sectors = [];
 
-    if (!list.length) return { positions, edges, sectors, bounds: { rx: R * aspect, ry: R } };
+    if (!list.length) return { positions, edges, sectors, bounds: { rx: R * aspect, ry: R }, aspect };
 
     const groups = new Map();
     const mocks = [];
@@ -282,7 +291,6 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
     const activeGroups = Array.from(groups.values()).sort((a, b) => a.order - b.order);
     const totalWeightSpan = activeGroups.reduce((acc, g) => acc + Math.max(1.45, Math.sqrt(g.items.length)), 0) || 1;
 
-    // Start at -135 deg so Mechanics/Physical/Calculus sits cleanly upper-left
     let angleCursor = -Math.PI * 0.78;
     const allNodes = [];
     const sectorMeta = new Map();
@@ -295,7 +303,6 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         const aMid = (angleCursor + angleCursor + span) * 0.5;
         angleCursor += span;
 
-        // Deterministic sort inside sector: highest weightage first, then alphabetical
         g.items.sort((a, b) => {
             const dw = (b.ch.weight || 0.5) - (a.ch.weight || 0.5);
             if (Math.abs(dw) > 0.01) return dw;
@@ -307,7 +314,6 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         for (let i = 0; i < n; i++) {
             const item = g.items[i];
             const t = n === 1 ? 0.5 : i / (n - 1);
-            // Golden-ratio spiral sweep inside the wedge so stars form natural asterisms
             const radialNorm = n === 1 ? 0.54 : (0.30 + 0.56 * Math.sqrt((i + 0.45) / (n + 0.2)));
             const angleJitter = n === 1 ? 0 : (((i * 0.61803398875) % 1) - 0.5) * 0.85 + (t - 0.5) * 0.25;
             const ang = aMid + Math.max(-0.46, Math.min(0.46, angleJitter)) * Math.max(0.28, aEnd - aStart);
@@ -325,10 +331,9 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
             placed.push(node);
             allNodes.push(node);
         }
-        sectorMeta.set(g.id, { id: g.id, label: g.label, nodes: placed, aMid, span });
+        sectorMeta.set(g.id, { id: g.id, label: g.label, order: g.order, nodes: placed, aMid, span });
     }
 
-    // Deterministic pairwise repulsion so 25–30 chapters never bunch up
     const minDist = list.length >= 24 ? 94 : 102;
     const minDistSq = minDist * minDist;
     const maxRx = R * 0.93 * aspect;
@@ -361,7 +366,6 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
                 }
             }
         }
-        // Softly contain each node inside the outer ellipse and away from dead center
         for (const node of allNodes) {
             const nx = node.x / maxRx;
             const ny = node.y / maxRy;
@@ -407,10 +411,8 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         for (const nd of nodes) {
             maxRad = Math.max(maxRad, Math.hypot(nd.x - cx, nd.y - cy) + 46);
         }
-        // Position unit header cleanly outside/above the cluster crest so it never sits over stars
         let hx = (minX + maxX) * 0.5;
         let hy = minY - 38;
-        // If too close to any star (including neighboring sectors), nudge cleanly outward into open space
         for (let step = 0; step < 6; step++) {
             let crowded = false;
             for (const other of allNodes) {
@@ -426,6 +428,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         sectors.push({
             id: g.id,
             label: g.label,
+            order: g.order,
             cx,
             cy,
             hx,
@@ -436,7 +439,6 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         });
     }
 
-    // Place mock-test chapters cleanly along an outer comet transit arc (bottom-right)
     if (mocks.length) {
         mocks.sort((a, b) => String(a.ch.name).localeCompare(String(b.ch.name)));
         const mCount = mocks.length;
@@ -470,6 +472,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         sectors.push({
             id: 'mocks',
             label: 'Transits',
+            order: 99,
             cx: mxSum / mCount,
             cy: mySum / mCount,
             hx: mxSum / mCount,
@@ -480,7 +483,7 @@ export function computeConstellationLayout(chapters, subject, opts = {}) {
         });
     }
 
-    return { positions, edges, sectors, bounds: { rx: R * 1.06 * aspect, ry: R * 1.06 } };
+    return { positions, edges, sectors, bounds: { rx: R * 1.06 * aspect, ry: R * 1.06 }, aspect };
 }
 
 /**
@@ -533,7 +536,6 @@ export function computeOrreryLayout(chapters, subject, opts = {}) {
         }
     }
 
-    // Rebalance if Ring 3 absorbed too many while Ring 2 is sparse
     while (ring3.length > 12 && ring2.length < 11) {
         ring2.push(ring3.shift());
     }
@@ -569,7 +571,115 @@ export function computeOrreryLayout(chapters, subject, opts = {}) {
     }
 
     const maxR = mocks.length ? 448 : 395;
-    return { positions, edges: [], sectors: [], rings, bounds: { rx: maxR * aspect, ry: maxR } };
+    return { positions, edges: [], sectors: [], rings, bounds: { rx: maxR * aspect, ry: maxR }, aspect };
+}
+
+/**
+ * Pure deterministic 3D Observatory coordinates for Constellations & Stepped Orrery Armillary.
+ * Maps 2D layout world coords into 3D space (125 world units = 1.0 Three.js unit).
+ */
+export function computeChapter3DLayouts(nodes, subject, constLayout, orreryLayout) {
+    const list = Array.isArray(nodes) ? nodes : [];
+    const ringYMap = {
+        priority: 0.34,
+        active: 0.02,
+        stable: -0.26,
+        transits: -0.44,
+    };
+
+    const sectorOrderList = (constLayout && Array.isArray(constLayout.sectors))
+        ? constLayout.sectors.filter(s => s.id !== 'mocks').map(s => s.id)
+        : [];
+    const sectorCount = Math.max(1, sectorOrderList.length);
+    const sectorYById = new Map();
+    for (let i = 0; i < sectorOrderList.length; i++) {
+        const frac = sectorCount === 1 ? 0.5 : i / (sectorCount - 1);
+        sectorYById.set(sectorOrderList[i], _lerp(-0.14, 0.20, frac));
+    }
+
+    const nodes3D = [];
+    const byKey = new Map();
+    let maxRx3 = (constLayout && constLayout.bounds ? constLayout.bounds.rx : WORLD_RADIUS) / WORLD_TO_3D;
+    let maxRz3 = (constLayout && constLayout.bounds ? constLayout.bounds.ry : WORLD_RADIUS) / WORLD_TO_3D;
+
+    for (let i = 0; i < list.length; i++) {
+        const raw = list[i];
+        const key = String(raw.key || raw.name || '').trim().toLowerCase();
+        if (!key) continue;
+
+        const cp = (constLayout && constLayout.positions && constLayout.positions.get(key))
+            || (raw.cx !== undefined ? { x: raw.cx, y: raw.cy } : { x: 0, y: 0 });
+        const op = (orreryLayout && orreryLayout.positions && orreryLayout.positions.get(key))
+            || (raw.ox !== undefined ? { x: raw.ox, y: raw.oy, ringId: raw.ringId } : { x: cp.x, y: cp.y, ringId: 'active' });
+
+        const unit = raw.unit || classifyChapterUnit(subject, raw.name, !!raw.isMock, raw.weightMaps);
+        const health = Number.isFinite(raw.health) ? raw.health : 50;
+        const qCount = Number.isFinite(raw.qCount) ? raw.qCount : 0;
+        const weight = Number.isFinite(raw.weight) ? raw.weight : 0.5;
+        const phase = Number.isFinite(raw.phase) ? raw.phase : ((_hashStr(`${subject}::${key}`) % 6283) / 1000);
+
+        const constBaseY = unit.id === 'mocks'
+            ? DECK_Y + 0.18
+            : (sectorYById.get(unit.id) ?? 0.0) + _clamp((health - 50) / 100, -0.35, 0.35) * 0.36 + Math.sin(phase) * 0.06;
+        const cy3 = unit.id === 'mocks' ? constBaseY : _clamp(constBaseY, -0.36, 0.44);
+        const cx3 = (cp.x || 0) / WORLD_TO_3D;
+        const cz3 = (cp.y || 0) / WORLD_TO_3D;
+
+        const ringId = op.ringId || (unit.id === 'mocks' ? 'transits' : 'active');
+        const oy3 = ringYMap[ringId] ?? 0.0;
+        const ox3 = (op.x || 0) / WORLD_TO_3D;
+        const oz3 = (op.y || 0) / WORLD_TO_3D;
+
+        const spireH = _clamp(
+            0.22 + (Math.log1p(Math.max(0, qCount)) / Math.log1p(28)) * 0.52 + _clamp(weight, 0.2, 1.2) * 0.20,
+            0.24,
+            1.02
+        );
+
+        maxRx3 = Math.max(maxRx3, Math.abs(cx3) + 0.35, Math.abs(ox3) + 0.35);
+        maxRz3 = Math.max(maxRz3, Math.abs(cz3) + 0.35, Math.abs(oz3) + 0.35);
+
+        const entry = {
+            index: nodes3D.length,
+            key,
+            unitId: unit.id,
+            ringId,
+            constPos: [cx3, cy3, cz3],
+            orreryPos: [ox3, oy3, oz3],
+            spireH,
+        };
+        nodes3D.push(entry);
+        byKey.set(key, entry);
+    }
+
+    const orreryRings3D = ((orreryLayout && orreryLayout.rings) || []).map((r) => ({
+        id: r.id,
+        label: r.label,
+        radius3: r.radius / WORLD_TO_3D,
+        y3: ringYMap[r.id] ?? 0.0,
+        dashed: Boolean(r.dashed),
+        aspect: r.aspect || 1.12,
+    }));
+
+    const constAspect = (constLayout && constLayout.aspect) || 1.15;
+    const constRadius3 = (WORLD_RADIUS * 1.03) / WORLD_TO_3D;
+    maxRx3 = Math.max(maxRx3, constRadius3 * constAspect + 0.2);
+    maxRz3 = Math.max(maxRz3, constRadius3 + 0.2);
+
+    return {
+        nodes3D,
+        byKey,
+        constDeckY: DECK_Y,
+        constRadius3,
+        constAspect,
+        orreryRings3D,
+        bounds3D: {
+            rx: maxRx3,
+            rz: maxRz3,
+            minY: DECK_Y,
+            maxY: 1.46,
+        },
+    };
 }
 
 /**
@@ -685,7 +795,6 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}, obs
         }
 
         if (!chosen && it.forceVisible) {
-            // Forced visible (hovered/locked/searched): pick least-overlapping clamped slot
             const w = shortW;
             const slots = candidatesFor(it, w, h);
             let bestSlot = null;
@@ -723,7 +832,7 @@ export function resolveLabelCollisions(items, viewportRect, safeInsets = {}, obs
     return results;
 }
 
-// ── Runtime Controller (Browser Only) ───────────────────────────────────────
+// ── Runtime Helpers (Browser Only) ──────────────────────────────────────────
 
 const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
@@ -743,58 +852,1285 @@ function _writePref(key, val) {
     } catch (_) {}
 }
 
-function _hexToRgb(color, fallback = [229, 192, 123]) {
-    if (!color || typeof color !== 'string') return fallback;
-    const c = color.trim();
-    if (c.startsWith('#')) {
-        let hex = c.slice(1);
-        if (hex.length === 3) hex = hex.split('').map(ch => ch + ch).join('');
-        if (hex.length === 6) {
-            const n = parseInt(hex, 16);
-            if (!isNaN(n)) return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-        }
-    }
-    const m = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
-    return fallback;
-}
-
 function _rgba(rgb, a) {
     return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 }
 
-function _lerp(a, b, t) {
-    return a + (b - a) * t;
+function _rgbInt(rgb) {
+    return ((rgb[0] & 255) << 16) | ((rgb[1] & 255) << 8) | (rgb[2] & 255);
 }
 
-function _clamp(v, lo, hi) {
-    return v < lo ? lo : v > hi ? hi : v;
-}
-
-function _springStep(val, vel, target, stiffness, damping, dt) {
-    const force = -stiffness * (val - target) - damping * vel;
-    const nextVel = vel + force * dt;
-    const nextVal = val + nextVel * dt;
-    return [nextVal, nextVel];
-}
-
-// Sparse, whisper-faint static background star pinpoints (pre-baked onto pure #010103 sky)
-const BG_STARS = (() => {
+// Sparse deterministic background starfield coordinates
+const BG_STAR_SEEDS = (() => {
     const out = [];
-    let s = 20261127;
+    let s = 20261207;
     const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    for (let i = 0; i < 96; i++) {
-        const tintRoll = rnd();
+    for (let i = 0; i < 160; i++) {
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(2 * rnd() - 1);
+        const rad = 13 + rnd() * 14;
         out.push({
+            x: rad * Math.sin(phi) * Math.cos(theta),
+            y: rad * Math.cos(phi) * 0.72,
+            z: rad * Math.sin(phi) * Math.sin(theta),
             nx: rnd(),
             ny: rnd(),
-            r: rnd() < 0.14 ? 1.0 : (rnd() < 0.48 ? 0.75 : 0.5),
-            alpha: 0.06 + rnd() * 0.14,
-            tint: tintRoll < 0.10 ? 'ice' : (tintRoll < 0.16 ? 'gold' : 'white'),
+            r: rnd() < 0.16 ? 1.1 : 0.7,
+            alpha: 0.14 + rnd() * 0.24,
         });
     }
     return out;
 })();
+
+function _createCrystalBladeGeometry(THREE) {
+    const geo = new THREE.CylinderGeometry(0.024, 0.042, 1.0, 6, 1, false);
+    geo.translate(0, 0.5, 0);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function _createRadialGlowTexture(THREE) {
+    const size = 96;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const half = size * 0.5;
+    const g = ctx.createRadialGradient(half, half, 0, half, half, half);
+    g.addColorStop(0.00, 'rgba(255, 255, 255, 1.0)');
+    g.addColorStop(0.14, 'rgba(230, 245, 255, 0.85)');
+    g.addColorStop(0.38, 'rgba(130, 200, 255, 0.28)');
+    g.addColorStop(0.72, 'rgba(90, 140, 255, 0.06)');
+    g.addColorStop(1.00, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+}
+
+let _threePromise = null;
+function _loadThree() {
+    if (!_threePromise) {
+        _threePromise = import('./vendor/three/three.module.min.js').catch(() => null);
+    }
+    return _threePromise;
+}
+
+const SUBJ_SPECS = {
+    physics:   { color: 0x42deff, emissive: 0x0ea5e9, ei: 1.25 },
+    chemistry: { color: 0xbc82ff, emissive: 0x7c3aed, ei: 1.20 },
+    maths:     { color: 0xffc456, emissive: 0xd97706, ei: 1.22 },
+};
+
+// ── Three.js r160 Procedural 3D Observatory Renderer ────────────────────────
+
+class ChapterThreeRenderer {
+    constructor(canvas, THREE) {
+        this.canvas = canvas;
+        this.THREE = THREE;
+        this.renderer = new THREE.WebGLRenderer({
+            canvas,
+            alpha: true,
+            antialias: true,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: false,
+        });
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.18;
+
+        this.scene = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.1, 80);
+
+        // Observatory 3-point specular lighting
+        const hemi = new THREE.HemisphereLight(0xc8e4ff, 0x16122a, 0.72);
+        const keyLight = new THREE.DirectionalLight(0xeef6ff, 1.55);
+        keyLight.position.set(4.5, 7.5, 5.5);
+        const rimViolet = new THREE.DirectionalLight(0xa76eff, 0.95);
+        rimViolet.position.set(-6.0, 2.5, -4.5);
+        const fillAmber = new THREE.PointLight(0xffb85c, 1.2, 24, 1.4);
+        fillAmber.position.set(2.0, -4.5, 3.2);
+        this.subjLight = new THREE.PointLight(0x42deff, 0.65, 14, 1.4);
+        this.subjLight.position.set(0, 0.6, 0);
+        this.scene.add(hemi, keyLight, rimViolet, fillAmber, this.subjLight);
+
+        this.root = new THREE.Group();
+        this.scene.add(this.root);
+
+        this.glowTex = _createRadialGlowTexture(THREE);
+        this.raycaster = new THREE.Raycaster();
+        this.ndc = new THREE.Vector2();
+        this.dummy = new THREE.Object3D();
+        this.tmpProj = new THREE.Vector3();
+        this.tmpVecA = new THREE.Vector3();
+        this.tmpVecB = new THREE.Vector3();
+        this.tmpQuat = new THREE.Quaternion();
+
+        this._w = 1;
+        this._h = 1;
+        this.disposables = [];
+
+        this.crystalBuckets = null;
+        this.coreMesh = null;
+        this.ghostRingMesh = null;
+        this.masterRingMesh = null;
+        this.critRingMesh = null;
+        this.critMoonMesh = null;
+        this.flowRingMesh = null;
+        this.mockDiamondMesh = null;
+        this.hitMesh = null;
+
+        this.constDeckGroup = null;
+        this.constDeckMats = [];
+        this.edgeLines = null;
+        this.edgeMat = null;
+        this.plumbLines = null;
+        this.plumbMat = null;
+        this.edgePulses = [];
+        this.edgeSegments3D = [];
+
+        this.orreryGroup = null;
+        this.orreryRingEntries = [];
+        this.armillaryCore = null;
+        this.armillaryGimbalA = null;
+        this.armillaryGimbalB = null;
+        this.armillaryHalo = null;
+
+        this.reticleGroup = null;
+        this.pulseWave = null;
+        this.searchBeam = null;
+        this.searchBeamGeo = null;
+        this.searchBeamPos = null;
+        this.flowRibbon = null;
+        this.flowRibbonMat = null;
+        this.flowOrbSprites = [];
+        this.flowCurve = null;
+        this._builtFlowKey = '';
+
+        this._buildStaticBackdrop();
+        this._buildDynamicOverlays();
+    }
+
+    _buildStaticBackdrop() {
+        const THREE = this.THREE;
+        const pts = new Float32Array(BG_STAR_SEEDS.length * 3);
+        for (let i = 0; i < BG_STAR_SEEDS.length; i++) {
+            pts[i * 3] = BG_STAR_SEEDS[i].x;
+            pts[i * 3 + 1] = BG_STAR_SEEDS[i].y;
+            pts[i * 3 + 2] = BG_STAR_SEEDS[i].z;
+        }
+        this.starFieldGeo = new THREE.BufferGeometry();
+        this.starFieldGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+        this.starFieldMat = new THREE.PointsMaterial({
+            color: 0xd8ecff,
+            size: 0.075,
+            sizeAttenuation: true,
+            transparent: true,
+            opacity: 0.24,
+            depthWrite: false,
+        });
+        this.starField = new THREE.Points(this.starFieldGeo, this.starFieldMat);
+        this.scene.add(this.starField);
+    }
+
+    _buildDynamicOverlays() {
+        const THREE = this.THREE;
+        // 3D Dual-Torus Targeting Reticle
+        const rg = new THREE.Group();
+        this.reticleOuterGeo = new THREE.TorusGeometry(0.24, 0.006, 10, 44);
+        this.reticleInnerGeo = new THREE.TorusGeometry(0.16, 0.005, 8, 34);
+        this.reticleOuterMat = new THREE.MeshBasicMaterial({
+            color: 0xe6f4ff,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.reticleInnerMat = new THREE.MeshBasicMaterial({
+            color: 0x72e0ff,
+            transparent: true,
+            opacity: 0.74,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.reticleOuter = new THREE.Mesh(this.reticleOuterGeo, this.reticleOuterMat);
+        this.reticleInner = new THREE.Mesh(this.reticleInnerGeo, this.reticleInnerMat);
+        this.reticleInner.rotation.x = Math.PI * 0.35;
+        this.reticleHaloMat = new THREE.SpriteMaterial({
+            map: this.glowTex,
+            color: 0x9fe4ff,
+            transparent: true,
+            opacity: 0.60,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.reticleHalo = new THREE.Sprite(this.reticleHaloMat);
+        this.reticleHalo.scale.set(0.9, 0.9, 1);
+        rg.add(this.reticleOuter, this.reticleInner, this.reticleHalo);
+        rg.visible = false;
+        this.root.add(rg);
+        this.reticleGroup = rg;
+
+        // Arrival / birth radial shockwave ring
+        this.pulseWaveGeo = new THREE.TorusGeometry(0.22, 0.007, 8, 36);
+        this.pulseWaveMat = new THREE.MeshBasicMaterial({
+            color: 0xbce4ff,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.pulseWave = new THREE.Mesh(this.pulseWaveGeo, this.pulseWaveMat);
+        this.pulseWave.rotation.x = Math.PI * 0.5;
+        this.pulseWave.visible = false;
+        this.root.add(this.pulseWave);
+
+        // Vertical Search Sighting Beam
+        this.searchBeamPos = new Float32Array(6);
+        this.searchBeamGeo = new THREE.BufferGeometry();
+        this.searchBeamGeo.setAttribute('position', new THREE.BufferAttribute(this.searchBeamPos, 3));
+        this.searchBeamMat = new THREE.LineBasicMaterial({
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.56,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        });
+        this.searchBeam = new THREE.Line(this.searchBeamGeo, this.searchBeamMat);
+        this.searchBeam.visible = false;
+        this.searchBeam.frustumCulled = false;
+        this.root.add(this.searchBeam);
+    }
+
+    _clearDynamicScene() {
+        const keep = new Set([this.reticleGroup, this.pulseWave, this.searchBeam]);
+        for (let i = this.root.children.length - 1; i >= 0; i--) {
+            const ch = this.root.children[i];
+            if (!keep.has(ch)) {
+                this.root.remove(ch);
+            }
+        }
+        for (const d of this.disposables) {
+            try { d.dispose(); } catch (_) {}
+        }
+        this.disposables = [];
+        this.crystalBuckets = null;
+        this.coreMesh = null;
+        this.ghostRingMesh = null;
+        this.masterRingMesh = null;
+        this.critRingMesh = null;
+        this.critMoonMesh = null;
+        this.flowRingMesh = null;
+        this.mockDiamondMesh = null;
+        this.hitMesh = null;
+        this.constDeckGroup = null;
+        this.constDeckMats = [];
+        this.edgeLines = null;
+        this.edgeMat = null;
+        this.plumbLines = null;
+        this.plumbMat = null;
+        this.edgePulses = [];
+        this.edgeSegments3D = [];
+        this.orreryGroup = null;
+        this.orreryRingEntries = [];
+        this.armillaryCore = null;
+        this.armillaryGimbalA = null;
+        this.armillaryGimbalB = null;
+        this.armillaryHalo = null;
+        this.flowRibbon = null;
+        this.flowRibbonMat = null;
+        this.flowOrbSprites = [];
+        this.flowCurve = null;
+        this._builtFlowKey = '';
+    }
+
+    rebuild(payload) {
+        const THREE = this.THREE;
+        this._clearDynamicScene();
+        if (!payload || !payload.nodes || !payload.nodes.length) return;
+
+        const { nodes, layout3D, constLayout, subject, palette } = payload;
+        const n = nodes.length;
+        const track = (x) => { this.disposables.push(x); return x; };
+        const subjSpec = SUBJ_SPECS[_normSubj(subject)] || SUBJ_SPECS.physics;
+        const vibeRgb = (palette && palette.ink) || [125, 220, 255];
+        const vibeHex = _rgbInt(vibeRgb);
+
+        this.subjLight.color.setHex(subjSpec.color);
+        this.reticleInnerMat.color.setHex(vibeHex);
+        this.pulseWaveMat.color.setHex(vibeHex);
+        this.searchBeamMat.color.setHex(vibeHex);
+
+        // 1. Constellations Astrolabe Deck (floating concentric bezel + vernier graduations + sighting arcs)
+        const deckGroup = new THREE.Group();
+        deckGroup.position.y = layout3D.constDeckY;
+        deckGroup.scale.set(layout3D.constAspect, 1, 1);
+        const deckR = layout3D.constRadius3;
+
+        const outerMat = track(new THREE.MeshBasicMaterial({
+            color: 0xcbe2ff,
+            transparent: true,
+            opacity: 0.13,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        const outerRingGeo = track(new THREE.TorusGeometry(deckR, 0.0045, 6, 96));
+        const outerRing = new THREE.Mesh(outerRingGeo, outerMat);
+        outerRing.rotation.x = Math.PI * 0.5;
+        deckGroup.add(outerRing);
+
+        const innerMat = track(new THREE.MeshBasicMaterial({
+            color: 0x9fc4ff,
+            transparent: true,
+            opacity: 0.065,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        const innerRingGeo = track(new THREE.TorusGeometry(deckR * 0.72, 0.003, 6, 80));
+        const innerRing = new THREE.Mesh(innerRingGeo, innerMat);
+        innerRing.rotation.x = Math.PI * 0.5;
+        deckGroup.add(innerRing);
+
+        // 72 radial vernier ticks + 4 N/E/S/W axis hairlines
+        const tickPts = [];
+        for (let deg = 0; deg < 72; deg++) {
+            const ang = (deg / 72) * Math.PI * 2;
+            const isMaj = deg % 6 === 0;
+            const rIn = deckR - (isMaj ? 0.09 : 0.045);
+            const rOut = deckR + (isMaj ? 0.035 : 0.0);
+            tickPts.push(
+                new THREE.Vector3(Math.cos(ang) * rIn, 0, Math.sin(ang) * rIn),
+                new THREE.Vector3(Math.cos(ang) * rOut, 0, Math.sin(ang) * rOut)
+            );
+        }
+        const axIn = deckR + 0.11;
+        const axOut = deckR + 0.28;
+        tickPts.push(
+            new THREE.Vector3(0, 0, -axIn), new THREE.Vector3(0, 0, -axOut),
+            new THREE.Vector3(0, 0, axIn),  new THREE.Vector3(0, 0, axOut),
+            new THREE.Vector3(-axIn, 0, 0), new THREE.Vector3(-axOut, 0, 0),
+            new THREE.Vector3(axIn, 0, 0),  new THREE.Vector3(axOut, 0, 0)
+        );
+        const tickGeo = track(new THREE.BufferGeometry().setFromPoints(tickPts));
+        const tickMat = track(new THREE.LineBasicMaterial({
+            color: 0xd0e6ff,
+            transparent: true,
+            opacity: 0.16,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        deckGroup.add(new THREE.LineSegments(tickGeo, tickMat));
+
+        // 4 Vibe-tinted intercardinal sighting arcs
+        const sightMat = track(new THREE.MeshBasicMaterial({
+            color: vibeHex,
+            transparent: true,
+            opacity: 0.36,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        const sightGeo = track(new THREE.TorusGeometry(deckR + 0.14, 0.0055, 6, 12, 0.12));
+        for (let k = 0; k < 4; k++) {
+            const arcMesh = new THREE.Mesh(sightGeo, sightMat);
+            arcMesh.rotation.x = Math.PI * 0.5;
+            arcMesh.rotation.z = (Math.PI * 0.25) + k * (Math.PI * 0.5) - 0.06;
+            deckGroup.add(arcMesh);
+        }
+
+        this.root.add(deckGroup);
+        this.constDeckGroup = deckGroup;
+        this.constDeckMats = [
+            { mat: outerMat, base: 0.13 },
+            { mat: innerMat, base: 0.065 },
+            { mat: tickMat, base: 0.16 },
+            { mat: sightMat, base: 0.36 },
+        ];
+
+        // Drop-plumb hairlines anchoring suspended Constellations crystals to deck
+        const plumbPts = [];
+        const nodeByKey = new Map();
+        for (const nd of nodes) {
+            nodeByKey.set(nd.key, nd);
+            plumbPts.push(
+                new THREE.Vector3(nd.c3[0], nd.c3[1], nd.c3[2]),
+                new THREE.Vector3(nd.c3[0], layout3D.constDeckY, nd.c3[2])
+            );
+        }
+        if (plumbPts.length) {
+            const pGeo = track(new THREE.BufferGeometry().setFromPoints(plumbPts));
+            this.plumbMat = track(new THREE.LineBasicMaterial({
+                color: subjSpec.color,
+                transparent: true,
+                opacity: 0.14,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            }));
+            this.plumbLines = new THREE.LineSegments(pGeo, this.plumbMat);
+            this.root.add(this.plumbLines);
+        }
+
+        // MST Constellation Filaments + Synaptic Pulse Sprites
+        const edgePts = [];
+        const edgeSegs = [];
+        const rawEdges = (constLayout && Array.isArray(constLayout.edges)) ? constLayout.edges : [];
+        for (const ed of rawEdges) {
+            const a = nodeByKey.get(ed.from);
+            const b = nodeByKey.get(ed.to);
+            if (!a || !b) continue;
+            edgePts.push(
+                new THREE.Vector3(a.c3[0], a.c3[1], a.c3[2]),
+                new THREE.Vector3(b.c3[0], b.c3[1], b.c3[2])
+            );
+            if (!ed.chord && !ed.transit) {
+                edgeSegs.push({ a: a.c3, b: b.c3 });
+            }
+        }
+        if (edgePts.length) {
+            const eGeo = track(new THREE.BufferGeometry().setFromPoints(edgePts));
+            this.edgeMat = track(new THREE.LineBasicMaterial({
+                color: subjSpec.color,
+                transparent: true,
+                opacity: 0.28,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            }));
+            this.edgeLines = new THREE.LineSegments(eGeo, this.edgeMat);
+            this.root.add(this.edgeLines);
+        }
+        this.edgeSegments3D = edgeSegs;
+        if (edgeSegs.length) {
+            const pulseCount = Math.min(10, Math.max(4, Math.floor(edgeSegs.length / 2)));
+            for (let p = 0; p < pulseCount; p++) {
+                const sm = track(new THREE.SpriteMaterial({
+                    map: this.glowTex,
+                    color: p % 3 === 0 ? 0xe8f6ff : subjSpec.color,
+                    transparent: true,
+                    opacity: 0.65,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                }));
+                const sp = new THREE.Sprite(sm);
+                sp.scale.set(0.18, 0.18, 1);
+                this.root.add(sp);
+                this.edgePulses.push({
+                    sprite: sp,
+                    mat: sm,
+                    segIdx: p % edgeSegs.length,
+                    offset: p / pulseCount,
+                    speed: 0.24 + (p % 3) * 0.07,
+                });
+            }
+        }
+
+        // 2. Orrery Armillary Rig (stepped concentric rings + nested gimbal center core)
+        const orrGroup = new THREE.Group();
+        for (const r of layout3D.orreryRings3D) {
+            const isPrio = r.id === 'priority';
+            const rMat = track(new THREE.MeshBasicMaterial({
+                color: isPrio ? 0xfb7185 : 0x8ec5ff,
+                transparent: true,
+                opacity: isPrio ? 0.34 : 0.19,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            }));
+            const rGeo = track(new THREE.TorusGeometry(r.radius3, isPrio ? 0.0055 : 0.0038, 6, 84));
+            const rMesh = new THREE.Mesh(rGeo, rMat);
+            rMesh.rotation.x = Math.PI * 0.5;
+            rMesh.position.y = r.y3;
+            rMesh.scale.set(r.aspect, 1, 1);
+            orrGroup.add(rMesh);
+            this.orreryRingEntries.push({ mesh: rMesh, mat: rMat, baseOp: isPrio ? 0.34 : 0.19 });
+        }
+
+        // Central Subject Armillary Core
+        const coreCenterY = 0.06;
+        const armGeo = track(new THREE.OctahedronGeometry(0.13, 0));
+        const armMat = track(new THREE.MeshStandardMaterial({
+            color: subjSpec.color,
+            emissive: subjSpec.emissive,
+            emissiveIntensity: 1.35,
+            metalness: 0.35,
+            roughness: 0.14,
+            transparent: true,
+            opacity: 0.92,
+        }));
+        this.armillaryCore = new THREE.Mesh(armGeo, armMat);
+        this.armillaryCore.position.y = coreCenterY;
+        orrGroup.add(this.armillaryCore);
+
+        const gAGeo = track(new THREE.TorusGeometry(0.24, 0.005, 8, 44));
+        const gBGeo = track(new THREE.TorusGeometry(0.32, 0.004, 8, 48));
+        const gMat = track(new THREE.MeshBasicMaterial({
+            color: subjSpec.color,
+            transparent: true,
+            opacity: 0.48,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.armillaryGimbalA = new THREE.Mesh(gAGeo, gMat);
+        this.armillaryGimbalB = new THREE.Mesh(gBGeo, gMat);
+        this.armillaryGimbalA.position.y = coreCenterY;
+        this.armillaryGimbalB.position.y = coreCenterY;
+        this.armillaryGimbalA.rotation.x = Math.PI * 0.34;
+        this.armillaryGimbalB.rotation.y = Math.PI * 0.25;
+        orrGroup.add(this.armillaryGimbalA, this.armillaryGimbalB);
+
+        const armHaloMat = track(new THREE.SpriteMaterial({
+            map: this.glowTex,
+            color: subjSpec.color,
+            transparent: true,
+            opacity: 0.52,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.armillaryHalo = new THREE.Sprite(armHaloMat);
+        this.armillaryHalo.position.y = coreCenterY;
+        this.armillaryHalo.scale.set(0.85, 0.85, 1);
+        orrGroup.add(this.armillaryHalo);
+        this.armillaryMats = [
+            { mat: armMat, base: 0.92 },
+            { mat: gMat, base: 0.48 },
+            { mat: armHaloMat, base: 0.52 },
+        ];
+
+        this.root.add(orrGroup);
+        this.orreryGroup = orrGroup;
+
+        // 3. 5 State-Grouped Crystal Spire InstancedMeshes (zero per-frame allocations)
+        const bladeGeo = track(_createCrystalBladeGeometry(THREE));
+        const bucketSpecs = {
+            subject:  { color: subjSpec.color, emissive: subjSpec.emissive, ei: subjSpec.ei, opacity: 0.84 },
+            mastered: { color: 0x6ee7b7, emissive: 0x10b981, ei: 1.22, opacity: 0.86 },
+            critical: { color: 0xfb7185, emissive: 0xe11d48, ei: 1.32, opacity: 0.88 },
+            flow:     { color: 0x7dd3fc, emissive: 0x0284c7, ei: 1.38, opacity: 0.92 },
+            dim:      { color: 0x607494, emissive: 0x1e293b, ei: 0.12, opacity: 0.14 },
+        };
+        this.crystalBuckets = {};
+        for (const key of Object.keys(bucketSpecs)) {
+            const sp = bucketSpecs[key];
+            const mat = track(new THREE.MeshStandardMaterial({
+                color: sp.color,
+                emissive: sp.emissive,
+                emissiveIntensity: sp.ei,
+                metalness: 0.36,
+                roughness: 0.14,
+                transparent: true,
+                opacity: sp.opacity,
+            }));
+            const mesh = new THREE.InstancedMesh(bladeGeo, mat, n);
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            mesh.frustumCulled = false;
+            this.root.add(mesh);
+            this.crystalBuckets[key] = { mesh, mat, baseOpacity: sp.opacity };
+        }
+
+        // 4. Secondary Instanced Micro-Primitives
+        const coreGeo = track(new THREE.OctahedronGeometry(0.062, 0));
+        const coreMat = track(new THREE.MeshStandardMaterial({
+            color: 0xe6f4ff,
+            emissive: subjSpec.emissive,
+            emissiveIntensity: 1.15,
+            metalness: 0.24,
+            roughness: 0.16,
+            transparent: true,
+            opacity: 0.95,
+        }));
+        this.coreMesh = new THREE.InstancedMesh(coreGeo, coreMat, n);
+        this.coreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.coreMesh.frustumCulled = false;
+        this.root.add(this.coreMesh);
+
+        const ghostGeo = track(new THREE.TorusGeometry(0.088, 0.006, 8, 24));
+        const ghostMat = track(new THREE.MeshBasicMaterial({
+            color: 0x7a92ba,
+            transparent: true,
+            opacity: 0.34,
+            depthWrite: false,
+        }));
+        this.ghostRingMesh = new THREE.InstancedMesh(ghostGeo, ghostMat, n);
+        this.ghostRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.ghostRingMesh.frustumCulled = false;
+        this.root.add(this.ghostRingMesh);
+
+        const masterGeo = track(new THREE.TorusGeometry(0.145, 0.0055, 8, 28));
+        const masterMat = track(new THREE.MeshBasicMaterial({
+            color: 0x6ee7b7,
+            transparent: true,
+            opacity: 0.56,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.masterRingMesh = new THREE.InstancedMesh(masterGeo, masterMat, n);
+        this.masterRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.masterRingMesh.frustumCulled = false;
+        this.root.add(this.masterRingMesh);
+
+        const critGeo = track(new THREE.TorusGeometry(0.155, 0.0065, 8, 28));
+        const critMat = track(new THREE.MeshBasicMaterial({
+            color: 0xfb7185,
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.critRingMesh = new THREE.InstancedMesh(critGeo, critMat, n);
+        this.critRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.critRingMesh.frustumCulled = false;
+        this.root.add(this.critRingMesh);
+
+        const moonGeo = track(new THREE.OctahedronGeometry(0.026, 0));
+        const moonMat = track(new THREE.MeshBasicMaterial({
+            color: 0xfb7185,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.critMoonMesh = new THREE.InstancedMesh(moonGeo, moonMat, Math.max(1, n * 4));
+        this.critMoonMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.critMoonMesh.frustumCulled = false;
+        this.root.add(this.critMoonMesh);
+
+        const flowGeo = track(new THREE.TorusGeometry(0.17, 0.007, 8, 32));
+        const flowMat = track(new THREE.MeshBasicMaterial({
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.flowRingMesh = new THREE.InstancedMesh(flowGeo, flowMat, n);
+        this.flowRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.flowRingMesh.frustumCulled = false;
+        this.root.add(this.flowRingMesh);
+
+        const mockGeo = track(new THREE.OctahedronGeometry(0.135, 0));
+        const mockMat = track(new THREE.MeshBasicMaterial({
+            color: 0xffe08a,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.86,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }));
+        this.mockDiamondMesh = new THREE.InstancedMesh(mockGeo, mockMat, n);
+        this.mockDiamondMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.mockDiamondMesh.frustumCulled = false;
+        this.root.add(this.mockDiamondMesh);
+
+        // Forgiving invisible picking spheres for instant raycast selection
+        const hitGeo = track(new THREE.SphereGeometry(0.28, 8, 8));
+        const hitMat = track(new THREE.MeshBasicMaterial({ visible: false }));
+        this.hitMesh = new THREE.InstancedMesh(hitGeo, hitMat, n);
+        this.hitMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.hitMesh.frustumCulled = false;
+        this.root.add(this.hitMesh);
+    }
+
+    _syncFlowRibbon(nodes, flowPath, lensMix) {
+        const THREE = this.THREE;
+        const pathKey = `${(flowPath || []).join('|')}::${lensMix.toFixed(2)}`;
+        if (pathKey === this._builtFlowKey) return;
+        this._builtFlowKey = pathKey;
+
+        if (this.flowRibbon) {
+            this.root.remove(this.flowRibbon);
+            if (this.flowRibbon.geometry) this.flowRibbon.geometry.dispose();
+            this.flowRibbon = null;
+        }
+        for (const sp of this.flowOrbSprites) {
+            this.root.remove(sp.sprite);
+        }
+        this.flowOrbSprites = [];
+        this.flowCurve = null;
+
+        if (!flowPath || flowPath.length < 2) return;
+        const byKey = new Map(nodes.map(nd => [nd.key, nd]));
+        const pts = [];
+        for (const k of flowPath) {
+            const nd = byKey.get(k);
+            if (!nd) continue;
+            pts.push(new THREE.Vector3(
+                _lerp(nd.c3[0], nd.o3[0], lensMix),
+                _lerp(nd.c3[1], nd.o3[1], lensMix) + nd.spireH * 0.5,
+                _lerp(nd.c3[2], nd.o3[2], lensMix)
+            ));
+        }
+        if (pts.length < 2) return;
+
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(Math.max(24, pts.length * 16)));
+        if (!this.flowRibbonMat) {
+            this.flowRibbonMat = new THREE.LineBasicMaterial({
+                color: 0x7dd3fc,
+                transparent: true,
+                opacity: 0.78,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            this.disposables.push(this.flowRibbonMat);
+        }
+        this.flowRibbon = new THREE.Line(geo, this.flowRibbonMat);
+        this.root.add(this.flowRibbon);
+        this.flowCurve = curve;
+
+        for (let i = 0; i < 4; i++) {
+            const sm = new THREE.SpriteMaterial({
+                map: this.glowTex,
+                color: 0x9be7ff,
+                transparent: true,
+                opacity: 0.85,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            this.disposables.push(sm);
+            const sp = new THREE.Sprite(sm);
+            sp.scale.set(0.22, 0.22, 1);
+            this.root.add(sp);
+            this.flowOrbSprites.push({ sprite: sp, offset: i / 4 });
+        }
+    }
+
+    resize(w, h, dpr) {
+        const cleanW = Math.max(2, w || 800);
+        const cleanH = Math.max(2, h || 600);
+        const cleanDpr = Math.min(dpr || 1, 2);
+        this._w = cleanW;
+        this._h = cleanH;
+        this.renderer.setPixelRatio(cleanDpr);
+        this.renderer.setSize(cleanW, cleanH, false);
+        this.camera.aspect = cleanW / cleanH;
+        this.camera.updateProjectionMatrix();
+    }
+
+    updateCamera(cam) {
+        const cp = Math.cos(cam.pitch);
+        this.camera.position.set(
+            cam.panX + cam.dist * cp * Math.sin(cam.yaw),
+            cam.panY + cam.dist * Math.sin(cam.pitch),
+            cam.panZ + cam.dist * cp * Math.cos(cam.yaw)
+        );
+        this.camera.lookAt(cam.panX, cam.panY, cam.panZ);
+        this.camera.updateMatrixWorld();
+    }
+
+    projectToScreen(x, y, z) {
+        this.tmpProj.set(x, y, z).project(this.camera);
+        if (this.tmpProj.z > 1.0) return null;
+        return {
+            x: (this.tmpProj.x * 0.5 + 0.5) * this._w,
+            y: (-this.tmpProj.y * 0.5 + 0.5) * this._h,
+        };
+    }
+
+    pickAt(clientX, clientY) {
+        if (!this.hitMesh) return -1;
+        const rect = this.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return -1;
+        this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.ndc.y = -(((clientY - rect.top) / rect.height) * 2 - 1);
+        this.hitMesh.boundingSphere = null;
+        this.root.updateMatrixWorld(true);
+        this.raycaster.setFromCamera(this.ndc, this.camera);
+        const hits = this.raycaster.intersectObject(this.hitMesh, false);
+        if (hits && hits.length > 0 && typeof hits[0].instanceId === 'number') {
+            return hits[0].instanceId;
+        }
+        return -1;
+    }
+
+    render(state) {
+        const {
+            nodes, cam, openMix, lensMix, hoveredKey, lockedKey,
+            flowMode, flowPath, searchActive, searchMatches, topSearchKey,
+            arrivalKey, arrivalProg, birthKey, birthProg, timeSec, reducedMotion,
+        } = state;
+
+        this.updateCamera(cam);
+
+        if (!nodes || !nodes.length || !this.crystalBuckets) {
+            this.renderer.render(this.scene, this.camera);
+            return;
+        }
+
+        const easeOpen = 1 - Math.pow(1 - _clamp(openMix, 0, 1), 3);
+        this.root.scale.setScalar(_lerp(0.62, 1.0, easeOpen));
+
+        const constVis = _clamp(1 - lensMix * 1.25, 0, 1) * easeOpen;
+        const orreryVis = _clamp((lensMix - 0.15) * 1.25, 0, 1) * easeOpen;
+
+        if (this.constDeckGroup) {
+            this.constDeckGroup.visible = constVis > 0.01;
+            for (const entry of this.constDeckMats) {
+                entry.mat.opacity = entry.base * constVis;
+            }
+        }
+        if (this.plumbLines && this.plumbMat) {
+            this.plumbLines.visible = constVis > 0.01;
+            this.plumbMat.opacity = 0.14 * constVis;
+        }
+        if (this.edgeLines && this.edgeMat) {
+            this.edgeLines.visible = constVis > 0.01;
+            this.edgeMat.opacity = 0.28 * constVis;
+        }
+        if (this.edgePulses.length) {
+            for (let p = 0; p < this.edgePulses.length; p++) {
+                const ep = this.edgePulses[p];
+                if (reducedMotion || constVis < 0.04 || !this.edgeSegments3D[ep.segIdx]) {
+                    ep.sprite.visible = false;
+                    continue;
+                }
+                const seg = this.edgeSegments3D[ep.segIdx];
+                const u = (timeSec * ep.speed + ep.offset) % 1.0;
+                ep.sprite.visible = true;
+                ep.sprite.position.set(
+                    _lerp(seg.a[0], seg.b[0], u),
+                    _lerp(seg.a[1], seg.b[1], u),
+                    _lerp(seg.a[2], seg.b[2], u)
+                );
+                ep.mat.opacity = 0.65 * Math.sin(u * Math.PI) * constVis;
+            }
+        }
+
+        if (this.orreryGroup) {
+            this.orreryGroup.visible = orreryVis > 0.01;
+            for (const re of this.orreryRingEntries) {
+                re.mat.opacity = re.baseOp * orreryVis;
+            }
+            if (this.armillaryMats) {
+                for (const am of this.armillaryMats) {
+                    am.mat.opacity = am.base * orreryVis;
+                }
+            }
+            if (!reducedMotion && orreryVis > 0.01) {
+                if (this.armillaryCore) {
+                    this.armillaryCore.rotation.y = timeSec * 0.55;
+                    this.armillaryCore.rotation.x = timeSec * 0.32;
+                }
+                if (this.armillaryGimbalA) {
+                    this.armillaryGimbalA.rotation.z = timeSec * 0.42;
+                }
+                if (this.armillaryGimbalB) {
+                    this.armillaryGimbalB.rotation.x = -timeSec * 0.36;
+                }
+            }
+        }
+
+        const dummy = this.dummy;
+        const n = nodes.length;
+        let moonIdx = 0;
+        const maxMoons = n * 4;
+        let focusPos = null;
+        let searchBeamTarget = null;
+        let pulseTarget = null;
+        let pulseFrac = 0;
+
+        for (let i = 0; i < n; i++) {
+            const nd = nodes[i];
+            const dayFrac = n > 1 ? i / (n - 1) : 0;
+            const stagger = _clamp((openMix - dayFrac * 0.34) / 0.66, 0, 1);
+            const reveal = 1 - Math.pow(1 - stagger, 3);
+
+            const ax = _lerp(nd.c3[0], nd.o3[0], lensMix);
+            const ay = _lerp(nd.c3[1], nd.o3[1], lensMix);
+            const az = _lerp(nd.c3[2], nd.o3[2], lensMix);
+            nd.x3 = ax;
+            nd.y3 = ay;
+            nd.z3 = az;
+
+            const isMatched = !searchActive || searchMatches.has(nd.key);
+            const isHovered = nd.key === hoveredKey;
+            const isLocked = nd.key === lockedKey;
+            const isFlowSelected = flowMode && flowPath.indexOf(nd.key) >= 0;
+            const untouched = nd.qCount === 0 || (nd.attempted === 0 && nd.solved === 0);
+            const critical = !untouched && (nd.dueErrors > 0 || (nd.health < 45 && nd.hitPct < 60));
+            const mastered = !untouched && !critical && nd.health >= 75 && (nd.doneFrac >= 0.7 || nd.hitPct >= 80);
+
+            const hVis = nd.spireH * reveal * (1 + nd.hoverSpring * 0.22);
+            const girth = 0.85 + nd.hoverSpring * 0.28 + (isLocked ? 0.16 : 0);
+
+            if (isHovered || isLocked || (searchActive && nd.key === topSearchKey)) {
+                focusPos = [ax, ay + (untouched ? 0.08 : hVis * 0.55), az];
+            }
+            if (searchActive && nd.key === topSearchKey) {
+                searchBeamTarget = [ax, ay + (untouched ? 0.06 : hVis), az];
+            }
+            if (nd.key === arrivalKey) {
+                pulseTarget = [ax, ay, az];
+                pulseFrac = arrivalProg;
+            } else if (nd.key === birthKey) {
+                pulseTarget = [ax, ay, az];
+                pulseFrac = birthProg;
+            }
+
+            // Pick sphere
+            dummy.position.set(ax, ay + (untouched ? 0.08 : nd.spireH * 0.4), az);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(reveal > 0.04 ? 1.0 : 0.0001);
+            dummy.updateMatrix();
+            this.hitMesh.setMatrixAt(i, dummy.matrix);
+
+            // State-grouped Crystal Spires
+            let activeBucket = 'subject';
+            if (untouched) activeBucket = null;
+            else if (!isMatched) activeBucket = 'dim';
+            else if (isFlowSelected) activeBucket = 'flow';
+            else if (critical) activeBucket = 'critical';
+            else if (mastered) activeBucket = 'mastered';
+
+            for (const bKey of Object.keys(this.crystalBuckets)) {
+                const bm = this.crystalBuckets[bKey].mesh;
+                if (bKey === activeBucket && reveal > 0.02) {
+                    dummy.position.set(ax, ay, az);
+                    dummy.rotation.set(0, nd.phase, 0);
+                    dummy.scale.set(girth, hVis, girth);
+                } else {
+                    dummy.position.set(ax, ay, az);
+                    dummy.scale.setScalar(0.0001);
+                }
+                dummy.updateMatrix();
+                bm.setMatrixAt(i, dummy.matrix);
+            }
+
+            // Active Apex Core Jewel
+            if (!untouched && reveal > 0.04) {
+                const cScale = (0.78 + nd.hoverSpring * 0.42 + (isLocked ? 0.25 : 0)) * reveal * (isMatched ? 1.0 : 0.45);
+                dummy.position.set(ax, ay + hVis + 0.09, az);
+                dummy.rotation.set(
+                    reducedMotion ? 0.4 : timeSec * 0.55 + nd.phase,
+                    reducedMotion ? 0.6 : timeSec * 0.8 + nd.phase,
+                    0
+                );
+                dummy.scale.setScalar(cScale);
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+            }
+            dummy.updateMatrix();
+            this.coreMesh.setMatrixAt(i, dummy.matrix);
+
+            // Untouched Ghost Ring
+            if (untouched && reveal > 0.04) {
+                dummy.position.set(ax, ay + 0.02, az);
+                dummy.rotation.set(Math.PI * 0.5, 0, 0);
+                dummy.scale.setScalar((1.0 + nd.hoverSpring * 0.25) * reveal * (isMatched ? 1.0 : 0.45));
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+            }
+            dummy.updateMatrix();
+            this.ghostRingMesh.setMatrixAt(i, dummy.matrix);
+
+            // Mastered Equilibrium Halo
+            if (mastered && !nd.isMock && isMatched && reveal > 0.04) {
+                dummy.position.set(ax, ay + 0.03, az);
+                dummy.rotation.set(Math.PI * 0.5, 0, reducedMotion ? 0 : timeSec * 0.35 + nd.phase);
+                dummy.scale.setScalar((1.0 + nd.hoverSpring * 0.2) * reveal);
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+            }
+            dummy.updateMatrix();
+            this.masterRingMesh.setMatrixAt(i, dummy.matrix);
+
+            // Critical Pulsing Reticle + Due-Error Moons
+            if (critical && !nd.isMock && isMatched && reveal > 0.04) {
+                const cPulse = reducedMotion ? 1.0 : (1.0 + 0.08 * Math.sin(timeSec * 2.6 + nd.phase));
+                dummy.position.set(ax, ay + hVis * 0.32, az);
+                dummy.rotation.set(Math.PI * 0.42, nd.ringTilt, reducedMotion ? 0 : timeSec * 0.7);
+                dummy.scale.setScalar(cPulse * reveal);
+                dummy.updateMatrix();
+                this.critRingMesh.setMatrixAt(i, dummy.matrix);
+
+                const dueMoons = Math.min(4, nd.dueErrors || 0);
+                for (let m = 0; m < dueMoons && moonIdx < maxMoons; m++) {
+                    const mAng = nd.phase + m * ((Math.PI * 2) / Math.max(1, dueMoons)) + (reducedMotion ? 0 : timeSec * 1.15);
+                    const mr = 0.19;
+                    dummy.position.set(
+                        ax + Math.cos(mAng) * mr,
+                        ay + hVis * 0.46 + Math.sin(mAng * 1.5) * 0.04,
+                        az + Math.sin(mAng) * mr
+                    );
+                    dummy.rotation.set(mAng, mAng * 0.5, 0);
+                    dummy.scale.setScalar(reveal);
+                    dummy.updateMatrix();
+                    this.critMoonMesh.setMatrixAt(moonIdx++, dummy.matrix);
+                }
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+                dummy.updateMatrix();
+                this.critRingMesh.setMatrixAt(i, dummy.matrix);
+            }
+
+            // Flow Waypoint Ring
+            if (isFlowSelected && reveal > 0.04) {
+                dummy.position.set(ax, ay + 0.04, az);
+                dummy.rotation.set(Math.PI * 0.5, 0, reducedMotion ? 0 : -timeSec * 0.9);
+                dummy.scale.setScalar(reveal);
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+            }
+            dummy.updateMatrix();
+            this.flowRingMesh.setMatrixAt(i, dummy.matrix);
+
+            // Mock Transit Wireframe Diamond
+            if (nd.isMock && reveal > 0.04) {
+                dummy.position.set(ax, ay + (untouched ? 0.16 : hVis + 0.24), az);
+                dummy.rotation.set(
+                    reducedMotion ? 0.4 : timeSec * 0.65,
+                    reducedMotion ? 0.4 : timeSec * 1.05 + nd.phase,
+                    0
+                );
+                dummy.scale.setScalar((isLocked ? 1.25 : 1.0) * reveal * (isMatched ? 1.0 : 0.4));
+            } else {
+                dummy.position.set(ax, ay, az);
+                dummy.scale.setScalar(0.0001);
+            }
+            dummy.updateMatrix();
+            this.mockDiamondMesh.setMatrixAt(i, dummy.matrix);
+        }
+
+        while (moonIdx < maxMoons) {
+            dummy.position.set(0, 0, 0);
+            dummy.scale.setScalar(0.0001);
+            dummy.updateMatrix();
+            this.critMoonMesh.setMatrixAt(moonIdx++, dummy.matrix);
+        }
+
+        this.hitMesh.instanceMatrix.needsUpdate = true;
+        for (const bKey of Object.keys(this.crystalBuckets)) {
+            this.crystalBuckets[bKey].mesh.instanceMatrix.needsUpdate = true;
+        }
+        this.coreMesh.instanceMatrix.needsUpdate = true;
+        this.ghostRingMesh.instanceMatrix.needsUpdate = true;
+        this.masterRingMesh.instanceMatrix.needsUpdate = true;
+        this.critRingMesh.instanceMatrix.needsUpdate = true;
+        this.critMoonMesh.instanceMatrix.needsUpdate = true;
+        this.flowRingMesh.instanceMatrix.needsUpdate = true;
+        this.mockDiamondMesh.instanceMatrix.needsUpdate = true;
+
+        // Targeting Reticle
+        if (focusPos && this.reticleGroup) {
+            this.reticleGroup.visible = true;
+            this.reticleGroup.position.set(focusPos[0], focusPos[1], focusPos[2]);
+            if (!reducedMotion) {
+                this.reticleOuter.rotation.z = timeSec * 0.72;
+                this.reticleOuter.rotation.x = Math.PI * 0.5 + Math.sin(timeSec * 0.85) * 0.16;
+                this.reticleInner.rotation.y = -timeSec * 1.12;
+            }
+            this.reticleHaloMat.opacity = 0.52 * easeOpen;
+        } else if (this.reticleGroup) {
+            this.reticleGroup.visible = false;
+        }
+
+        // Arrival / Birth Pulse Shockwave
+        if (pulseTarget && !reducedMotion && this.pulseWave) {
+            this.pulseWave.visible = true;
+            this.pulseWave.position.set(pulseTarget[0], pulseTarget[1] + 0.04, pulseTarget[2]);
+            const sc = 0.6 + pulseFrac * 3.0;
+            this.pulseWave.scale.setScalar(sc);
+            this.pulseWaveMat.opacity = (1 - pulseFrac) * 0.78;
+        } else if (this.pulseWave) {
+            this.pulseWave.visible = false;
+        }
+
+        // Search Sighting Beam
+        if (searchBeamTarget && this.searchBeam) {
+            this.searchBeam.visible = true;
+            this.searchBeamPos[0] = searchBeamTarget[0];
+            this.searchBeamPos[1] = 4.2;
+            this.searchBeamPos[2] = searchBeamTarget[2];
+            this.searchBeamPos[3] = searchBeamTarget[0];
+            this.searchBeamPos[4] = searchBeamTarget[1];
+            this.searchBeamPos[5] = searchBeamTarget[2];
+            this.searchBeamGeo.attributes.position.needsUpdate = true;
+        } else if (this.searchBeam) {
+            this.searchBeam.visible = false;
+        }
+
+        // Flow Trajectory 3D Curve + Travelling Orbs
+        this._syncFlowRibbon(nodes, flowMode ? flowPath : null, lensMix);
+        if (this.flowCurve && this.flowOrbSprites.length) {
+            for (const fo of this.flowOrbSprites) {
+                if (reducedMotion) {
+                    fo.sprite.visible = false;
+                    continue;
+                }
+                fo.sprite.visible = true;
+                const u = (timeSec * 0.28 + fo.offset) % 1.0;
+                this.flowCurve.getPointAt(u, fo.sprite.position);
+            }
+        }
+
+        this.renderer.render(this.scene, this.camera);
+    }
+
+    dispose() {
+        this._clearDynamicScene();
+        if (this.starFieldGeo) this.starFieldGeo.dispose();
+        if (this.starFieldMat) this.starFieldMat.dispose();
+        if (this.reticleOuterGeo) this.reticleOuterGeo.dispose();
+        if (this.reticleInnerGeo) this.reticleInnerGeo.dispose();
+        if (this.reticleOuterMat) this.reticleOuterMat.dispose();
+        if (this.reticleInnerMat) this.reticleInnerMat.dispose();
+        if (this.reticleHaloMat) this.reticleHaloMat.dispose();
+        if (this.pulseWaveGeo) this.pulseWaveGeo.dispose();
+        if (this.pulseWaveMat) this.pulseWaveMat.dispose();
+        if (this.searchBeamGeo) this.searchBeamGeo.dispose();
+        if (this.searchBeamMat) this.searchBeamMat.dispose();
+        if (this.glowTex) this.glowTex.dispose();
+        try { this.renderer.dispose(); } catch (_) {}
+    }
+}
+
+// ── Zero-WebGL 2.5D Fallback Renderer (same contract) ───────────────────────
+
+class Chapter2DFallback {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d', { alpha: true, willReadFrequently: false });
+        this._w = 800;
+        this._h = 600;
+        this._dpr = 1;
+        this._cam = { yaw: 0.08, pitch: 0.96, dist: 10, panX: 0, panY: 0, panZ: 0 };
+        this._payload = null;
+        this._nodes = [];
+    }
+
+    rebuild(payload) {
+        this._payload = payload;
+    }
+
+    resize(w, h, dpr) {
+        this._w = Math.max(2, w || 800);
+        this._h = Math.max(2, h || 600);
+        this._dpr = Math.min(dpr || 1, 2);
+        this.canvas.width = Math.round(this._w * this._dpr);
+        this.canvas.height = Math.round(this._h * this._dpr);
+    }
+
+    updateCamera(cam) {
+        this._cam = { ...cam };
+    }
+
+    projectToScreen(wx, wy, wz) {
+        const cam = this._cam;
+        const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        const eyeX = cam.panX + cam.dist * cp * sy;
+        const eyeY = cam.panY + cam.dist * sp;
+        const eyeZ = cam.panZ + cam.dist * cp * cy;
+
+        // Forward = normalize(target - eye)
+        let fx = cam.panX - eyeX, fy = cam.panY - eyeY, fz = cam.panZ - eyeZ;
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        fx /= fl; fy /= fl; fz /= fl;
+        // Right = normalize(cross(forward, worldUp(0,1,0)))
+        let rx = -fz, ry = 0, rz = fx;
+        const rl = Math.hypot(rx, rz) || 1;
+        rx /= rl; rz /= rl;
+        // Camera up = cross(right, forward)
+        const ux = ry * fz - rz * fy;
+        const uy = rz * fx - rx * fz;
+        const uz = rx * fy - ry * fx;
+
+        const dx = wx - eyeX, dy = wy - eyeY, dz = wz - eyeZ;
+        const cx = dx * rx + dy * ry + dz * rz;
+        const cyCam = dx * ux + dy * uy + dz * uz;
+        const cz = dx * fx + dy * fy + dz * fz;
+        if (cz <= 0.15) return null;
+
+        const focal = (this._h * 0.5) / Math.tan((FOV_DEG * Math.PI) / 360);
+        return {
+            x: this._w * 0.5 + (cx / cz) * focal,
+            y: this._h * 0.5 - (cyCam / cz) * focal,
+            z: cz,
+        };
+    }
+
+    pickAt(clientX, clientY) {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        let bestIdx = -1;
+        let bestD = 26;
+        for (let i = 0; i < this._nodes.length; i++) {
+            const nd = this._nodes[i];
+            const p = this.projectToScreen(nd.x3, nd.y3 + nd.spireH * 0.4, nd.z3);
+            if (!p) continue;
+            const d = Math.hypot(sx - p.x, sy - p.y);
+            if (d < bestD) { bestD = d; bestIdx = i; }
+        }
+        return bestIdx;
+    }
+
+    render(state) {
+        const ctx = this.ctx;
+        if (!ctx) return;
+        const w = this._w, h = this._h;
+        this.updateCamera(state.cam);
+        this._nodes = state.nodes || [];
+
+        ctx.save();
+        ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+        ctx.fillStyle = '#010103';
+        ctx.fillRect(0, 0, w, h);
+
+        for (const st of BG_STAR_SEEDS) {
+            ctx.fillStyle = `rgba(220,236,255,${(st.alpha * 0.45).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(st.nx * w, st.ny * h, st.r * 0.8, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        const pal = (this._payload && this._payload.palette) || { ink: [125, 220, 255], ok: [110, 231, 183], crit: [251, 113, 133] };
+        const layout3D = this._payload && this._payload.layout3D;
+        const lensMix = state.lensMix;
+
+        if (layout3D && lensMix < 0.8) {
+            ctx.strokeStyle = `rgba(206, 228, 255, ${(0.18 * (1 - lensMix)).toFixed(3)})`;
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            for (let s = 0; s <= 64; s++) {
+                const a = (s / 64) * Math.PI * 2;
+                const p = this.projectToScreen(Math.cos(a) * layout3D.constRadius3 * layout3D.constAspect, layout3D.constDeckY, Math.sin(a) * layout3D.constRadius3);
+                if (!p) continue;
+                if (s === 0) ctx.moveTo(p.x, p.y);
+                else ctx.lineTo(p.x, p.y);
+            }
+            ctx.stroke();
+        }
+
+        for (const nd of this._nodes) {
+            const ax = _lerp(nd.c3[0], nd.o3[0], lensMix);
+            const ay = _lerp(nd.c3[1], nd.o3[1], lensMix);
+            const az = _lerp(nd.c3[2], nd.o3[2], lensMix);
+            nd.x3 = ax; nd.y3 = ay; nd.z3 = az;
+
+            const p0 = this.projectToScreen(ax, ay, az);
+            const p1 = this.projectToScreen(ax, ay + nd.spireH, az);
+            if (!p0 || !p1) continue;
+            const untouched = nd.qCount === 0 || (nd.attempted === 0 && nd.solved === 0);
+            const critical = !untouched && (nd.dueErrors > 0 || (nd.health < 45 && nd.hitPct < 60));
+            const mastered = !untouched && !critical && nd.health >= 75 && (nd.doneFrac >= 0.7 || nd.hitPct >= 80);
+            const col = critical ? pal.crit : (mastered ? pal.ok : pal.ink);
+            ctx.strokeStyle = _rgba(col, untouched ? 0.36 : 0.86);
+            ctx.lineWidth = untouched ? 1.0 : 3.2;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    dispose() {}
+}
+
+// ── Main Observatory Controller ─────────────────────────────────────────────
 
 class AstrolabeGalaxyController {
     constructor() {
@@ -820,6 +2156,7 @@ class AstrolabeGalaxyController {
         this._nodeByKey = new Map();
         this._constLayout = null;
         this._orreryLayout = null;
+        this._layout3D = null;
         this._activeSectorId = 'all';
         this._searchQuery = '';
         this._searchMatches = new Set();
@@ -830,30 +2167,29 @@ class AstrolabeGalaxyController {
         this._lastPointerType = 'mouse';
 
         this._flowMode = false;
-        this._flowPath = []; // ordered chapter keys
+        this._flowPath = [];
 
-        // Morph between constellations (0) and orrery (1)
         this._morphPos = this._lens === 'orrery' ? 1 : 0;
-        this._morphVel = 0;
         this._morphTarget = this._morphPos;
+        this._openMix = 1.0;
+        this._targetOpenMix = 1.0;
 
-        // Camera state (world center (x, y), scale s)
-        this._cam = { x: 0, y: 0, zoom: 1, vx: 0, vy: 0, vZoom: 0 };
-        this._camTarget = { x: 0, y: 0, zoom: 1 };
+        this._baseDist = 11.2;
+        this._cam = {
+            x: 0, y: 0, zoom: 1,
+            yaw: 0.08, pitch: this._lens === 'orrery' ? 0.90 : 0.96, dist: 11.2, panX: 0, panY: 0, panZ: 0,
+            targetYaw: 0.08, targetPitch: this._lens === 'orrery' ? 0.90 : 0.96, targetDist: 11.2, targetPanX: 0, targetPanY: 0, targetPanZ: 0,
+            velYaw: 0, velPitch: 0,
+        };
         this._camSpringing = false;
-        this._fitScale = 1;
         this._stageW = 0;
         this._stageH = 0;
         this._dpr = 1;
-        this._pointerPar = { x: 0, y: 0, tx: 0, ty: 0 };
 
-        // Drag / pinch gesture tracking
         this._pointers = new Map();
         this._drag = null;
         this._pinch = null;
-        this._inertia = { vx: 0, vy: 0, active: false };
 
-        // Warp state
         this._warpSeq = 0;
         this._warpPhase = 'idle';
         this._warpTimers = [];
@@ -862,13 +2198,14 @@ class AstrolabeGalaxyController {
         this._birthKey = null;
         this._birthEndMs = 0;
 
-        // DOM refs
         this._root = null;
         this._stage = null;
         this._canvas = null;
-        this._ctx = null;
+        this._headersLayer = null;
+        this._headerEls = new Map();
         this._labelsLayer = null;
         this._labelEls = new Map();
+        this._obsTitleEl = null;
         this._searchInput = null;
         this._searchClearBtn = null;
         this._searchCountEl = null;
@@ -880,22 +2217,18 @@ class AstrolabeGalaxyController {
         this._zoomControlsEl = null;
         this._warpVeil = null;
 
+        this._renderer = null;
+        this._rendererMode = 'none';
+        this._rendererPromise = null;
+
         this._palette = this._readPalette();
-        this._colors = null;
-        this._bgCanvas = null;
-        this._dialCanvas = null;
-        this._dialHalf = 0;
-        this._starSprites = null;
         this._unitHeaderRects = [];
-        this._fallingStar = null;
-        this._nextFallingStarMs = 0;
         this._labelsDirty = true;
         this._lastInteractMs = 0;
         this._lastDrawAtMs = 0;
         this._lastDrawMs = 0;
         this._avgDrawMs = 0;
         this._observersWired = false;
-        this._buildColorTable();
     }
 
     isGalaxyMode() {
@@ -933,24 +2266,23 @@ class AstrolabeGalaxyController {
 
     _readPalette() {
         const vibeMap = {
-            aperture: [125, 220, 255], // #7ddcff
-            aether:   [206, 186, 255], // #cebaff
-            kinetic:  [120, 245, 198], // #78f5c6
-            solstice: [255, 216, 94],  // #ffd85e
+            aperture: [125, 220, 255],
+            aether:   [206, 186, 255],
+            kinetic:  [120, 245, 198],
+            solstice: [255, 216, 94],
         };
         const vibe = this._readActiveVibe();
-        const vibeRgb = vibeMap[vibe] || vibeMap.aperture;
         return {
             vibe,
-            ink:  vibeRgb,
-            bone: [244, 249, 255], // crisp radiant xenon white
-            ok:   [120, 245, 198], // #78f5c6 luminous mastered emerald
-            warn: [255, 216, 94],  // #ffd85e
-            crit: [255, 118, 142], // #ff768e crisp pulsar rose-crimson
-            flow: [125, 220, 255], // #7ddcff
-            phys: [96, 232, 255],  // #60e8ff bright xenon cyan
-            chem: [208, 152, 255], // #d098ff bright astral violet
-            math: [255, 214, 102], // #ffd666 radiant solstice gold
+            ink:  vibeMap[vibe] || vibeMap.aperture,
+            bone: [244, 249, 255],
+            ok:   [110, 231, 183],
+            warn: [255, 216, 94],
+            crit: [251, 113, 133],
+            flow: [125, 211, 252],
+            phys: [66, 222, 255],
+            chem: [188, 130, 255],
+            math: [255, 196, 86],
         };
     }
 
@@ -959,283 +2291,6 @@ class AstrolabeGalaxyController {
         if (s === 'chemistry') return this._palette.chem;
         if (s === 'maths') return this._palette.math;
         return this._palette.phys;
-    }
-
-    _buildColorTable() {
-        const pal = this._palette;
-        const subj = this._subjectRgb();
-        this._colors = {
-            subj,
-            dialOuter: 'rgba(208, 228, 255, 0.105)',
-            dialInner: 'rgba(204, 224, 255, 0.045)',
-            dialSight: _rgba(pal.ink, 0.30),
-            dialAxis:  'rgba(214, 232, 255, 0.14)',
-            tickMajor: 'rgba(216, 234, 255, 0.14)',
-            tickMinor: 'rgba(204, 224, 255, 0.055)',
-            edgeIdle:  _rgba(subj, 0.19),
-            edgeChord: _rgba(subj, 0.085),
-            edgeHl:    _rgba(pal.ink, 0.50),
-            edgeDim:   _rgba(subj, 0.035),
-            beadIdle:  _rgba(pal.bone, 0.36),
-            beadHl:    _rgba(pal.bone, 0.82),
-            secIdle:   'rgba(210, 228, 255, 0.48)',
-            secHl:     _rgba(pal.ink, 0.92),
-            secRule:   _rgba(pal.ink, 0.32),
-            ringPrio:  _rgba(pal.crit, 0.30),
-            ringOther: 'rgba(208, 228, 255, 0.13)',
-            ringLbl:   'rgba(210, 228, 255, 0.48)',
-            coreLbl:   'rgba(234, 244, 255, 0.82)',
-            coreRing:  _rgba(pal.ink, 0.56),
-            coreCross: 'rgba(216, 234, 255, 0.32)',
-            flowSpline: _rgba(pal.flow, 0.80),
-            flowRing:   _rgba(pal.flow, 0.94),
-            flowMoon:   _rgba(pal.flow, 0.84),
-            critMoon:   _rgba(pal.crit, 0.95),
-            critMoonHalo: _rgba(pal.crit, 0.20),
-            critRing:   _rgba(pal.crit, 0.62),
-            beam:       _rgba(pal.ink, 0.42),
-            planetRingIdle:      _rgba(subj, 0.22),
-            planetRingSub:       'rgba(220, 236, 255, 0.10)',
-            planetRingUntouched: 'rgba(204, 224, 255, 0.11)',
-            planetRingFlow:      _rgba(pal.flow, 0.38),
-            masterOuterRing:     _rgba(pal.ok, 0.28),
-            covArc:     _rgba(pal.ink, 0.86),
-            covArcFlow: _rgba(pal.flow, 0.88),
-            covArcOk:   _rgba(pal.ok, 0.84),
-            covTip:     'rgba(255, 255, 255, 0.92)',
-            untouchedStroke: 'rgba(212, 230, 255, 0.44)',
-            untouchedInner:  'rgba(204, 224, 255, 0.18)',
-            untouchedDot:    _rgba(subj, 0.80),
-            glint:      'rgba(255, 255, 255, 0.84)',
-            mockFill:       _rgba(subj, 0.92),
-            mockCritFill:   _rgba(pal.crit, 0.92),
-            mockMasterFill: _rgba(pal.bone, 0.96),
-            mockFlowFill:   _rgba(pal.flow, 0.94),
-            mockStroke:     'rgba(240, 248, 255, 0.78)',
-            mockOuterFrame: _rgba(subj, 0.30),
-            reticleLock:  _rgba(pal.ink, 0.95),
-            reticleHover: _rgba(pal.ink, 0.80),
-            reticleFlow:  _rgba(pal.flow, 0.95),
-        };
-    }
-
-    _rebuildSprites() {
-        if (!isBrowser || typeof document.createElement !== 'function') return;
-        const size = 160;
-        const mid = 80;
-        const sr = 22; // nominal crisp astronomical star radius inside 160x160 sprite
-        const pal = this._palette;
-        const subj = this._subjectRgb();
-
-        const drawTaperedSpike = (g, len, halfW, angleRad, coreRgb, alpha) => {
-            g.save();
-            g.translate(mid, mid);
-            g.rotate(angleRad);
-            const grad = g.createLinearGradient(-len, 0, len, 0);
-            grad.addColorStop(0, _rgba(coreRgb, 0));
-            grad.addColorStop(0.28, _rgba(coreRgb, alpha * 0.48));
-            grad.addColorStop(0.47, `rgba(255,255,255,${Math.min(1, alpha).toFixed(3)})`);
-            grad.addColorStop(0.5, `rgba(255,255,255,${Math.min(1, alpha * 1.08).toFixed(3)})`);
-            grad.addColorStop(0.53, `rgba(255,255,255,${Math.min(1, alpha).toFixed(3)})`);
-            grad.addColorStop(0.72, _rgba(coreRgb, alpha * 0.48));
-            grad.addColorStop(1, _rgba(coreRgb, 0));
-            g.fillStyle = grad;
-            g.beginPath();
-            g.moveTo(-len, 0);
-            g.quadraticCurveTo(-len * 0.16, -halfW * 0.35, 0, -halfW);
-            g.quadraticCurveTo(len * 0.16, -halfW * 0.35, len, 0);
-            g.quadraticCurveTo(len * 0.16, halfW * 0.35, 0, halfW);
-            g.quadraticCurveTo(-len * 0.16, halfW * 0.35, -len, 0);
-            g.closePath();
-            g.fill();
-            g.restore();
-        };
-
-        const make = (coreRgb, auraScale, auraAlpha, opts = {}) => {
-            const c = document.createElement('canvas');
-            c.width = size;
-            c.height = size;
-            const g = c.getContext('2d');
-            if (!g) return c;
-
-            // 1. Restrained crisp optical corona (clean falloff, zero glare)
-            const auraR = sr * auraScale;
-            const aura = g.createRadialGradient(mid, mid, sr * 0.14, mid, mid, auraR);
-            aura.addColorStop(0, _rgba(coreRgb, auraAlpha));
-            aura.addColorStop(0.32, _rgba(coreRgb, auraAlpha * 0.38));
-            aura.addColorStop(0.64, _rgba(coreRgb, auraAlpha * 0.08));
-            aura.addColorStop(1, _rgba(coreRgb, 0));
-            g.fillStyle = aura;
-            g.beginPath();
-            g.arc(mid, mid, auraR, 0, Math.PI * 2);
-            g.fill();
-
-            // 2. Delicate optical starburst diffraction needles (subtle 4-point; fine 8-point on mastered/core)
-            const primaryLen = sr * (opts.isMastered ? 2.15 : (opts.isCoreOnly ? 1.85 : 1.72));
-            const primaryW = opts.isMastered ? 1.45 : 1.15;
-            const spikeAlpha = opts.isMastered ? 0.72 : (opts.isCrit ? 0.62 : 0.56);
-            drawTaperedSpike(g, primaryLen, primaryW, 0, coreRgb, spikeAlpha);
-            drawTaperedSpike(g, primaryLen, primaryW, Math.PI * 0.5, coreRgb, spikeAlpha);
-
-            if (opts.isMastered || opts.isCoreOnly) {
-                const diagLen = sr * (opts.isMastered ? 1.32 : 1.12);
-                const diagAlpha = opts.isMastered ? 0.36 : 0.30;
-                drawTaperedSpike(g, diagLen, 0.9, Math.PI * 0.25, coreRgb, diagAlpha);
-                drawTaperedSpike(g, diagLen, 0.9, -Math.PI * 0.25, coreRgb, diagAlpha);
-            }
-
-            if (opts.isCoreOnly) {
-                const pin = g.createRadialGradient(mid, mid, 0.5, mid, mid, sr * 0.58);
-                pin.addColorStop(0, 'rgba(255,255,255,0.98)');
-                pin.addColorStop(0.45, _rgba(coreRgb, 0.72));
-                pin.addColorStop(1, _rgba(coreRgb, 0));
-                g.fillStyle = pin;
-                g.beginPath();
-                g.arc(mid, mid, sr * 0.58, 0, Math.PI * 2);
-                g.fill();
-                return c;
-            }
-
-            // 3. Incandescent white-hot star heart -> clean tinted rim
-            const bodyR = sr * (opts.isCrit ? 0.66 : (opts.isMastered ? 0.72 : 0.68));
-            const body = g.createRadialGradient(mid, mid, 0.5, mid, mid, bodyR);
-            body.addColorStop(0, 'rgba(255,255,255,1)');
-            body.addColorStop(0.44, 'rgba(248,252,255,0.95)');
-            body.addColorStop(0.76, _rgba(coreRgb, 0.92));
-            body.addColorStop(1, _rgba(coreRgb, 0.08));
-            g.fillStyle = body;
-            g.beginPath();
-            g.arc(mid, mid, bodyR, 0, Math.PI * 2);
-            g.fill();
-
-            // 4. Crisp hairline specular rim
-            g.strokeStyle = opts.isCrit
-                ? _rgba(coreRgb, 0.80)
-                : (opts.isMastered ? _rgba(pal.ok, 0.64) : 'rgba(248,252,255,0.52)');
-            g.lineWidth = 0.95;
-            g.beginPath();
-            g.arc(mid, mid, bodyR * 0.96, 0, Math.PI * 2);
-            g.stroke();
-
-            return c;
-        };
-
-        this._starSprites = {
-            subj:     make(subj, 1.85, 0.34),
-            crit:     make(pal.crit, 1.92, 0.40, { isCrit: true }),
-            mastered: make(pal.ok, 1.98, 0.34, { isMastered: true }),
-            flow:     make(pal.flow, 1.90, 0.38),
-            core:     make(subj, 1.85, 0.34, { isCoreOnly: true }),
-        };
-    }
-
-    _rebuildStaticCanvases() {
-        if (!isBrowser || !this._stageW || !this._stageH || typeof document.createElement !== 'function') return;
-        const w = this._stageW;
-        const h = this._stageH;
-        const dpr = this._dpr;
-        const cols = this._colors || (this._buildColorTable(), this._colors);
-
-        // 1. Pure pitch-black #010103 sky + sparse, whisper-faint static background star pinpoints
-        const bg = this._bgCanvas || document.createElement('canvas');
-        bg.width = Math.round(w * dpr);
-        bg.height = Math.round(h * dpr);
-        const bctx = bg.getContext('2d');
-        if (bctx) {
-            bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            bctx.fillStyle = '#010103';
-            bctx.fillRect(0, 0, w, h);
-
-            for (let i = 0; i < BG_STARS.length; i++) {
-                const st = BG_STARS[i];
-                const px = st.nx * w;
-                const py = st.ny * h;
-                const rgb = st.tint === 'ice'
-                    ? '182,226,255'
-                    : (st.tint === 'gold' ? '255,228,168' : '236,244,255');
-                bctx.fillStyle = `rgba(${rgb},${st.alpha.toFixed(3)})`;
-                bctx.beginPath();
-                bctx.arc(px, py, st.r, 0, Math.PI * 2);
-                bctx.fill();
-            }
-        }
-        this._bgCanvas = bg;
-
-        // 2. Expanded Compass-Eye Optical Reticle (echoes Home #hb-dial's central small circle)
-        const astR = Math.min(w, h) * 0.43;
-        const half = Math.ceil(astR + 28);
-        const dialSize = half * 2;
-        const dc = this._dialCanvas || document.createElement('canvas');
-        dc.width = Math.round(dialSize * dpr);
-        dc.height = Math.round(dialSize * dpr);
-        const dctx = dc.getContext('2d');
-        if (dctx) {
-            dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            dctx.clearRect(0, 0, dialSize, dialSize);
-            dctx.translate(half, half);
-
-            // Outer expanded eye hairline ring
-            dctx.lineWidth = 0.85;
-            dctx.strokeStyle = cols.dialOuter;
-            dctx.beginPath();
-            dctx.arc(0, 0, astR, 0, Math.PI * 2);
-            dctx.stroke();
-
-            // Inner reference track hairline
-            dctx.lineWidth = 0.65;
-            dctx.strokeStyle = cols.dialInner;
-            dctx.beginPath();
-            dctx.arc(0, 0, astR * 0.72, 0, Math.PI * 2);
-            dctx.stroke();
-
-            // 72 ultra-fine vernier graduations
-            dctx.beginPath();
-            for (let deg = 0; deg < 72; deg++) {
-                if (deg % 6 === 0) continue;
-                const ang = (deg / 72) * Math.PI * 2;
-                dctx.moveTo(Math.cos(ang) * (astR - 3), Math.sin(ang) * (astR - 3));
-                dctx.lineTo(Math.cos(ang) * astR, Math.sin(ang) * astR);
-            }
-            dctx.lineWidth = 0.6;
-            dctx.strokeStyle = cols.tickMinor;
-            dctx.stroke();
-
-            dctx.beginPath();
-            for (let deg = 0; deg < 72; deg += 6) {
-                const ang = (deg / 72) * Math.PI * 2;
-                dctx.moveTo(Math.cos(ang) * (astR - 6.5), Math.sin(ang) * (astR - 6.5));
-                dctx.lineTo(Math.cos(ang) * (astR + 2.5), Math.sin(ang) * (astR + 2.5));
-            }
-            dctx.lineWidth = 0.85;
-            dctx.strokeStyle = cols.tickMajor;
-            dctx.stroke();
-
-            // 4 subtle N/E/S/W axis crosshairs mirroring .hb-dial-eye-cross
-            dctx.beginPath();
-            const axIn = astR + 8;
-            const axOut = astR + 20;
-            dctx.moveTo(0, -axIn); dctx.lineTo(0, -axOut);
-            dctx.moveTo(0, axIn);  dctx.lineTo(0, axOut);
-            dctx.moveTo(-axIn, 0); dctx.lineTo(-axOut, 0);
-            dctx.moveTo(axIn, 0);  dctx.lineTo(axOut, 0);
-            dctx.lineWidth = 0.8;
-            dctx.strokeStyle = cols.dialAxis;
-            dctx.stroke();
-
-            // 4 intercardinal Vibe-tinted sighting arcs mirroring .hb-dial-sight
-            dctx.lineWidth = 1.15;
-            dctx.lineCap = 'round';
-            dctx.strokeStyle = cols.dialSight;
-            const sightR = astR + 11;
-            for (let k = 0; k < 4; k++) {
-                const centerAng = (Math.PI * 0.25) + k * (Math.PI * 0.5);
-                dctx.beginPath();
-                dctx.arc(0, 0, sightR, centerAng - 0.045, centerAng + 0.045);
-                dctx.stroke();
-            }
-        }
-        this._dialCanvas = dc;
-        this._dialHalf = half;
     }
 
     _ensureDom() {
@@ -1247,11 +2302,13 @@ class AstrolabeGalaxyController {
 
         this._stage.innerHTML = `
             <canvas class="cg-canvas" aria-hidden="true"></canvas>
+            <div class="cg-headers-layer" aria-hidden="true"></div>
             <div class="cg-labels-layer" aria-label="Chapter constellations"></div>
+            <div class="cg-obs-title" aria-hidden="true"></div>
             <div class="cg-hud-top">
                 <div class="cg-search-wrap">
                     <span class="cg-search-icon" aria-hidden="true">⌕</span>
-                    <input type="search" class="cg-search-input" placeholder="Locate chapter…  (/)" autocomplete="off" spellcheck="false" aria-label="Filter chapters in galaxy">
+                    <input type="search" class="cg-search-input" placeholder="LOCATE STAR… (/)" autocomplete="off" spellcheck="false" aria-label="Filter chapters in galaxy">
                     <span class="cg-search-count" hidden></span>
                     <button type="button" class="cg-search-clear" aria-label="Clear search" hidden>&times;</button>
                 </div>
@@ -1266,9 +2323,9 @@ class AstrolabeGalaxyController {
             </div>
             <div class="cg-empty" hidden>
                 <span class="cg-empty-kicker">UNCHARTED DOMAIN</span>
-                <h3 class="cg-empty-title">No stars charted yet</h3>
-                <p class="cg-empty-sub">Create a chapter to ignite its constellation and map your syllabus weightage.</p>
-                <button type="button" class="btn btn-primary cg-empty-add">+ New Chapter</button>
+                <h3 class="cg-empty-title">NO STARS CHARTED</h3>
+                <p class="cg-empty-sub">Create a chapter to ignite its crystal spire and map your syllabus weightage.</p>
+                <button type="button" class="btn btn-primary cg-empty-add">+ NEW CHAPTER</button>
             </div>
             <div class="cg-hud-bottom">
                 <div class="cg-sector-bar" role="tablist" aria-label="Syllabus unit sectors"></div>
@@ -1278,10 +2335,9 @@ class AstrolabeGalaxyController {
         `;
 
         this._canvas = this._stage.querySelector('.cg-canvas');
-        this._ctx = this._canvas && typeof this._canvas.getContext === 'function'
-            ? this._canvas.getContext('2d', { alpha: true, willReadFrequently: false })
-            : null;
+        this._headersLayer = this._stage.querySelector('.cg-headers-layer');
         this._labelsLayer = this._stage.querySelector('.cg-labels-layer');
+        this._obsTitleEl = this._stage.querySelector('.cg-obs-title');
         this._searchInput = this._stage.querySelector('.cg-search-input');
         this._searchClearBtn = this._stage.querySelector('.cg-search-clear');
         this._searchCountEl = this._stage.querySelector('.cg-search-count');
@@ -1292,18 +2348,97 @@ class AstrolabeGalaxyController {
         this._emptyEl = this._stage.querySelector('.cg-empty');
         this._zoomControlsEl = this._stage.querySelector('.cg-zoom-controls');
 
-        if (!this._canvas || !this._ctx || !this._zoomControlsEl) return false;
+        if (!this._canvas || !this._zoomControlsEl) return false;
 
         this._stage.setAttribute('data-math-rendered', '1');
-        this._rebuildSprites();
         this._bindEvents();
         this._applyModeClasses();
         this._mounted = true;
         return true;
     }
 
+    async _ensureRenderer() {
+        if (!isBrowser || !this._canvas) return null;
+        if (this._renderer) return this._renderer;
+        if (this._rendererPromise) return this._rendererPromise;
+
+        this._rendererPromise = (async () => {
+            const THREE = await _loadThree();
+            if (THREE && this._canvas) {
+                try {
+                    const r = new ChapterThreeRenderer(this._canvas, THREE);
+                    this._renderer = r;
+                    this._rendererMode = 'three';
+                    return r;
+                } catch (_) {
+                    // Replace canvas cleanly before creating 2D context fallback
+                    const fresh = document.createElement('canvas');
+                    fresh.className = 'cg-canvas';
+                    fresh.setAttribute('aria-hidden', 'true');
+                    if (this._canvas.parentNode) {
+                        this._canvas.parentNode.replaceChild(fresh, this._canvas);
+                        this._canvas = fresh;
+                        this._bindCanvasPointerEvents(fresh);
+                    }
+                }
+            }
+            this._renderer = new Chapter2DFallback(this._canvas);
+            this._rendererMode = '2d';
+            return this._renderer;
+        })();
+
+        const r = await this._rendererPromise;
+        this._rendererPromise = null;
+        if (r && this._stageW && this._stageH) {
+            r.resize(this._stageW, this._stageH, this._dpr);
+            r.rebuild(this._rendererPayload());
+            this._labelsDirty = true;
+            this._requestStaticRedraw();
+        }
+        return r;
+    }
+
+    _rendererPayload() {
+        return {
+            nodes: this._nodes,
+            layout3D: this._layout3D,
+            constLayout: this._constLayout,
+            orreryLayout: this._orreryLayout,
+            subject: this._payload.subject,
+            palette: this._palette,
+        };
+    }
+
+    _bindCanvasPointerEvents(canvas) {
+        if (!canvas || canvas.dataset.cgPtrBound) return;
+        canvas.dataset.cgPtrBound = '1';
+        canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
+        canvas.addEventListener('pointermove', (e) => this._onPointerMove(e));
+        canvas.addEventListener('pointerup', (e) => this._onPointerUp(e));
+        canvas.addEventListener('pointercancel', (e) => this._onPointerUp(e));
+        canvas.addEventListener('pointerleave', (e) => {
+            if (e.pointerType !== 'touch' && this._hoveredKey) {
+                this._hoveredKey = null;
+                this._labelsDirty = true;
+                this._renderInspector();
+                this._requestStaticRedraw();
+            }
+        });
+        canvas.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+        canvas.addEventListener('contextmenu', (e) => {
+            if (!this._active || !this.isGalaxyMode() || this._flowMode) return;
+            const rect = this._stage.getBoundingClientRect();
+            const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top, false);
+            if (!hit) return;
+            e.preventDefault();
+            this._lockedKey = hit.key;
+            this._labelsDirty = true;
+            this._renderInspector();
+            this._requestStaticRedraw();
+        });
+    }
+
     _bindEvents() {
-        // Header toggles
         const viewToggle = document.getElementById('cg-view-toggle');
         if (viewToggle && !viewToggle.dataset.cgBound) {
             viewToggle.dataset.cgBound = '1';
@@ -1321,7 +2456,6 @@ class AstrolabeGalaxyController {
             });
         }
 
-        // Zoom controls
         this._zoomControlsEl.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-cg-zoom]');
             if (!btn) return;
@@ -1331,7 +2465,6 @@ class AstrolabeGalaxyController {
             else if (act === 'reset') this._focusSector('all');
         });
 
-        // Empty state button
         const emptyAdd = this._emptyEl.querySelector('.cg-empty-add');
         if (emptyAdd) {
             emptyAdd.addEventListener('click', () => {
@@ -1339,12 +2472,10 @@ class AstrolabeGalaxyController {
             });
         }
 
-        // Ghost purge pill
         this._ghostPillEl.addEventListener('click', () => {
             if (typeof window.purgeGhostChapterQuestions === 'function') window.purgeGhostChapterQuestions();
         });
 
-        // Search input
         this._searchInput.addEventListener('input', () => {
             this._setSearchQuery(this._searchInput.value);
         });
@@ -1366,49 +2497,16 @@ class AstrolabeGalaxyController {
             this._searchInput.focus();
         });
 
-        // Sector pills
         this._sectorBar.addEventListener('click', (e) => {
             const pill = e.target.closest('[data-cg-sector]');
             if (!pill) return;
             const sid = pill.dataset.cgSector;
-            if (sid === this._activeSectorId && sid !== 'all') {
-                this._focusSector('all');
-            } else {
-                this._focusSector(sid);
-            }
+            if (sid === this._activeSectorId && sid !== 'all') this._focusSector('all');
+            else this._focusSector(sid);
         });
 
-        // Canvas pointer interactions (1:1 pan, pinch zoom, hover, tap lock/open)
-        const canvas = this._canvas;
-        canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
-        canvas.addEventListener('pointermove', (e) => this._onPointerMove(e));
-        canvas.addEventListener('pointerup', (e) => this._onPointerUp(e));
-        canvas.addEventListener('pointercancel', (e) => this._onPointerUp(e));
-        canvas.addEventListener('pointerleave', (e) => {
-            if (e.pointerType !== 'touch') {
-                this._pointerPar.tx = 0;
-                this._pointerPar.ty = 0;
-                if (this._hoveredKey) {
-                    this._hoveredKey = null;
-                    this._renderInspector();
-                    this._requestStaticRedraw();
-                }
-            }
-        });
-        canvas.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
-        canvas.addEventListener('contextmenu', (e) => {
-            if (!this._active || !this.isGalaxyMode() || this._flowMode) return;
-            const rect = this._stage.getBoundingClientRect();
-            const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top, false);
-            if (!hit) return;
-            e.preventDefault();
-            this._lockedKey = hit.key;
-            this._labelsDirty = true;
-            this._renderInspector();
-            this._requestStaticRedraw();
-        });
+        this._bindCanvasPointerEvents(this._canvas);
 
-        // Label clicks & hover
         this._labelsLayer.addEventListener('click', (e) => {
             const btn = e.target.closest('.cg-label');
             if (!btn) return;
@@ -1438,7 +2536,6 @@ class AstrolabeGalaxyController {
             if (this._hoveredKey === btn.dataset.cgKey) this._setHoveredKey(null);
         }, true);
 
-        // Inspector actions
         this._inspectorEl.addEventListener('click', (e) => {
             const actBtn = e.target.closest('[data-cg-act]');
             if (!actBtn) return;
@@ -1461,12 +2558,12 @@ class AstrolabeGalaxyController {
                 }
             } else if (act === 'close') {
                 this._lockedKey = null;
+                this._labelsDirty = true;
                 this._renderInspector();
                 this._requestStaticRedraw();
             }
         });
 
-        // Flow dock actions
         this._flowDockEl.addEventListener('click', (e) => {
             const rm = e.target.closest('[data-cg-flow-remove]');
             if (rm) {
@@ -1485,10 +2582,12 @@ class AstrolabeGalaxyController {
                 }
             } else if (cmd === 'all') {
                 this._flowPath = this._nodes.filter(n => n.flowCount > 0).map(n => n.key);
+                this._labelsDirty = true;
                 this._renderFlowDock();
                 this._requestStaticRedraw();
             } else if (cmd === 'clear') {
                 this._flowPath = [];
+                this._labelsDirty = true;
                 this._renderFlowDock();
                 this._requestStaticRedraw();
             } else if (cmd === 'list') {
@@ -1500,16 +2599,13 @@ class AstrolabeGalaxyController {
             }
         });
 
-        // Global keyboard shortcuts scoped to active Galaxy view
         if (!this._observersWired) {
             this._observersWired = true;
             window.addEventListener('keydown', (e) => this._onKeyDown(e));
             document.addEventListener('jeemax:vibechange', () => {
                 this._palette = this._readPalette();
                 this._syncVibeCss();
-                this._buildColorTable();
-                this._rebuildSprites();
-                this._rebuildStaticCanvases();
+                if (this._renderer) this._renderer.rebuild(this._rendererPayload());
                 if (this._active && this.isGalaxyMode()) this._requestStaticRedraw();
             });
             document.addEventListener('visibilitychange', () => {
@@ -1530,9 +2626,6 @@ class AstrolabeGalaxyController {
             if (typeof MutationObserver !== 'undefined') {
                 this._htmlObs = new MutationObserver(() => {
                     this._palette = this._readPalette();
-                    this._buildColorTable();
-                    this._rebuildSprites();
-                    this._rebuildStaticCanvases();
                     if (this._active && this.isGalaxyMode()) {
                         if (this.isReducedMotion()) this._stopLoop();
                         else this._startLoop();
@@ -1594,6 +2687,7 @@ class AstrolabeGalaxyController {
             }
             if (this._lockedKey) {
                 this._lockedKey = null;
+                this._labelsDirty = true;
                 this._renderInspector();
                 this._requestStaticRedraw();
                 return;
@@ -1626,6 +2720,7 @@ class AstrolabeGalaxyController {
         if (mode === 'galaxy' && this._active) {
             this._resizeCanvas();
             this._recomputeLayouts();
+            void this._ensureRenderer();
             this._startLoop();
             this._requestStaticRedraw();
         } else {
@@ -1641,13 +2736,13 @@ class AstrolabeGalaxyController {
         this._morphTarget = lens === 'orrery' ? 1 : 0;
         if (this.isReducedMotion()) {
             this._morphPos = this._morphTarget;
-            this._morphVel = 0;
         }
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
         this._activeSectorId = 'all';
         this._focusSector('all');
         this._applyModeClasses();
+        this._renderObsTitle();
         this._renderSectorBar();
         this._requestStaticRedraw();
     }
@@ -1710,7 +2805,6 @@ class AstrolabeGalaxyController {
             this._birthEndMs = performance.now() + 650;
         }
 
-        // Preserve selection & flow path only across same-subject updates
         const prevSubj = this._lastSubject;
         const subjChanged = prevSubj !== payload.subject;
         if (prevSubj && subjChanged) {
@@ -1719,8 +2813,7 @@ class AstrolabeGalaxyController {
             this._activeSectorId = 'all';
             this._flowPath = [];
             this._setSearchQuery('');
-            this._cam = { x: 0, y: 0, zoom: 1, vx: 0, vy: 0, vZoom: 0 };
-            this._camTarget = { x: 0, y: 0, zoom: 1 };
+            this._resetCameraTargets(true);
         } else if (payload.renamedChapter && payload.renamedChapter.from && payload.renamedChapter.to) {
             const oldKey = String(payload.renamedChapter.from).trim().toLowerCase();
             const newKey = String(payload.renamedChapter.to).trim().toLowerCase();
@@ -1736,22 +2829,24 @@ class AstrolabeGalaxyController {
             }
         }
         this._lastSubject = payload.subject;
-        if (subjChanged || !this._starSprites) {
-            this._buildColorTable();
-            this._rebuildSprites();
-            this._rebuildStaticCanvases();
-        }
 
         this._buildNodes();
         this._recomputeLayouts();
         this._syncLabelPool();
         this._labelsDirty = true;
+        this._renderObsTitle();
         this._renderSectorBar();
         this._renderGhostPill();
         this._renderEmptyState();
         this._renderInspector();
         this._renderFlowDock();
         this._applyModeClasses();
+
+        if (this._renderer) {
+            this._renderer.rebuild(this._rendererPayload());
+        } else {
+            void this._ensureRenderer();
+        }
 
         if (this._active && this.isGalaxyMode()) {
             this._resizeCanvas();
@@ -1800,6 +2895,10 @@ class AstrolabeGalaxyController {
                 cx: 0, cy: 0,
                 ox: 0, oy: 0,
                 x: 0, y: 0,
+                c3: [0, 0, 0],
+                o3: [0, 0, 0],
+                x3: 0, y3: 0, z3: 0,
+                spireH: 0.35,
                 sx: 0, sy: 0,
                 hoverSpring: 0,
             };
@@ -1809,7 +2908,6 @@ class AstrolabeGalaxyController {
 
         this._nodes = nodes;
         this._nodeByKey = byKey;
-        // Prune flowPath if a chapter was deleted
         this._flowPath = this._flowPath.filter(k => byKey.has(k));
         if (this._lockedKey && !byKey.has(this._lockedKey)) this._lockedKey = null;
         if (this._hoveredKey && !byKey.has(this._hoveredKey)) this._hoveredKey = null;
@@ -1823,32 +2921,82 @@ class AstrolabeGalaxyController {
 
         this._constLayout = computeConstellationLayout(this._nodes, this._payload.subject, { aspect, radius: WORLD_RADIUS });
         this._orreryLayout = computeOrreryLayout(this._nodes, this._payload.subject, { aspect });
+        this._layout3D = computeChapter3DLayouts(this._nodes, this._payload.subject, this._constLayout, this._orreryLayout);
 
         for (const nd of this._nodes) {
             const cp = this._constLayout.positions.get(nd.key);
             const op = this._orreryLayout.positions.get(nd.key);
+            const d3 = this._layout3D.byKey.get(nd.key);
             nd.cx = cp ? cp.x : 0;
             nd.cy = cp ? cp.y : 0;
             nd.ox = op ? op.x : nd.cx;
             nd.oy = op ? op.y : nd.cy;
             nd.x = _lerp(nd.cx, nd.ox, this._morphPos);
             nd.y = _lerp(nd.cy, nd.oy, this._morphPos);
+            if (d3) {
+                nd.c3 = d3.constPos;
+                nd.o3 = d3.orreryPos;
+                nd.spireH = d3.spireH;
+                nd.x3 = _lerp(nd.c3[0], nd.o3[0], this._morphPos);
+                nd.y3 = _lerp(nd.c3[1], nd.o3[1], this._morphPos);
+                nd.z3 = _lerp(nd.c3[2], nd.o3[2], this._morphPos);
+            }
         }
-        this._updateFitScale();
+        this._updateBaseDist();
     }
 
-    _updateFitScale() {
-        if (!this._stageW || !this._stageH) return;
-        const layout = this._morphTarget >= 0.5 ? this._orreryLayout : this._constLayout;
-        const rx = (layout && layout.bounds ? layout.bounds.rx : WORLD_RADIUS * 1.15);
-        const ry = (layout && layout.bounds ? layout.bounds.ry : WORLD_RADIUS);
-        const usableW = Math.max(220, this._stageW - 104);
-        const usableH = Math.max(220, this._stageH - 160);
-        this._fitScale = _clamp(Math.min(usableW / (rx * 2), usableH / (ry * 2)), 0.42, 1.45);
+    _updateBaseDist() {
+        if (!this._stageW || !this._stageH || !this._layout3D) return;
+        const b = this._layout3D.bounds3D;
+        const aspect = Math.max(0.4, this._stageW / this._stageH);
+        const tanHalfY = Math.tan((FOV_DEG * Math.PI) / 360);
+        const tanHalfX = tanHalfY * aspect;
+        const pitch = this._lens === 'orrery' ? 0.90 : 0.96;
+        const distW = b.rx / (tanHalfX * 0.72);
+        const distH = (b.rz * Math.sin(pitch) + 0.65) / (tanHalfY * 0.76);
+        const prevBase = this._baseDist || 11.2;
+        const nextBase = _clamp(Math.max(distW, distH), 6.2, 17.5);
+        this._baseDist = nextBase;
+        if (this._activeSectorId === 'all' && Math.abs(this._cam.targetDist - prevBase) < 0.15) {
+            this._cam.targetDist = nextBase;
+            this._cam.dist = nextBase;
+        }
+        this._syncCamDebugFields();
+    }
+
+    _resetCameraTargets(immediate = false) {
+        const pitch = this._lens === 'orrery' ? 0.90 : 0.96;
+        const dist = this._baseDist || 11.2;
+        this._cam.targetYaw = 0.08;
+        this._cam.targetPitch = pitch;
+        this._cam.targetDist = dist;
+        this._cam.targetPanX = 0;
+        this._cam.targetPanY = 0;
+        this._cam.targetPanZ = 0;
+        this._cam.velYaw = 0;
+        this._cam.velPitch = 0;
+        if (immediate || this.isReducedMotion()) {
+            this._cam.yaw = 0.08;
+            this._cam.pitch = pitch;
+            this._cam.dist = dist;
+            this._cam.panX = 0;
+            this._cam.panY = 0;
+            this._cam.panZ = 0;
+            this._camSpringing = false;
+        } else {
+            this._camSpringing = true;
+        }
+        this._syncCamDebugFields();
+    }
+
+    _syncCamDebugFields() {
+        this._cam.zoom = Number((this._baseDist / Math.max(0.5, this._cam.dist)).toFixed(3));
+        this._cam.x = this._cam.panX * WORLD_TO_3D;
+        this._cam.y = this._cam.panZ * WORLD_TO_3D;
     }
 
     _resizeCanvas() {
-        if (!this._stage || !this._canvas || !this._ctx) return;
+        if (!this._stage || !this._canvas) return;
         const rect = this._stage.getBoundingClientRect();
         const w = Math.max(1, Math.round(rect.width));
         const h = Math.max(1, Math.round(rect.height));
@@ -1858,12 +3006,34 @@ class AstrolabeGalaxyController {
         this._stageH = h;
         this._dpr = dpr;
         if (changed) {
-            this._canvas.width = Math.round(w * dpr);
-            this._canvas.height = Math.round(h * dpr);
             this._recomputeLayouts();
-            this._rebuildStaticCanvases();
+            if (this._renderer) {
+                this._renderer.resize(w, h, dpr);
+                this._renderer.rebuild(this._rendererPayload());
+            }
             this._labelsDirty = true;
         }
+    }
+
+    _renderObsTitle() {
+        if (!this._obsTitleEl) return;
+        const subj = String(this._payload.subject || 'physics').toUpperCase();
+        const lensName = this._lens === 'orrery' ? 'URGENCY ORRERY' : 'CONSTELLATION ATLAS';
+        const chCount = this._nodes.length;
+        let totalQ = 0, attempted = 0, correct = 0;
+        for (const nd of this._nodes) {
+            totalQ += nd.qCount;
+            attempted += nd.attempted;
+            correct += nd.correct;
+        }
+        const hitPct = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
+        this._obsTitleEl.innerHTML = `
+            <span class="cg-obs-rule" aria-hidden="true"></span>
+            <span class="cg-obs-kicker">${_escHtml(subj)} // ${lensName}</span>
+            <span class="cg-obs-sep" aria-hidden="true">·</span>
+            <span class="cg-obs-stat">${chCount} CH · ${totalQ} Q · ${hitPct}% HIT</span>
+            <span class="cg-obs-rule" aria-hidden="true"></span>
+        `;
     }
 
     _syncLabelPool() {
@@ -1905,14 +3075,14 @@ class AstrolabeGalaxyController {
             const metaEl = el._metaEl;
             if (nameEl && nameEl.textContent !== nd.name) nameEl.textContent = nd.name;
             if (metaEl) {
-                const nextMeta = nd.dueErrors > 0 ? `${nd.dueErrors} due` : (nd.qCount > 0 ? `${nd.hitPct}%` : '');
+                const nextMeta = nd.dueErrors > 0 ? `${nd.dueErrors} DUE` : (nd.qCount > 0 ? `${nd.hitPct}%` : '');
                 if (metaEl.textContent !== nextMeta) metaEl.textContent = nextMeta;
             }
             el.setAttribute('aria-label', `${nd.name}, ${nd.qCount} questions, ${nd.hitPct}% hit rate, health ${Math.round(nd.health)}%`);
             el.classList.toggle('is-mock', nd.isMock);
             el.classList.toggle('is-crit', nd.qCount > 0 && (nd.dueErrors > 0 || (nd.health < 45 && nd.hitPct < 60)));
             el.classList.toggle('is-untouched', nd.qCount === 0);
-            // Measure exact rendered pixel dimensions once per sync (zero per-frame thrash)
+
             if (nameEl) nameEl.textContent = nd.shortName;
             const shortMeasured = el.offsetWidth;
             if (nameEl) nameEl.textContent = nd.name;
@@ -1965,7 +3135,7 @@ class AstrolabeGalaxyController {
         const g = this._payload.ghostCount || 0;
         this._ghostPillEl.hidden = g <= 0;
         if (g > 0) {
-            this._ghostPillEl.textContent = `👻 ${g} ghost · Purge`;
+            this._ghostPillEl.textContent = `👻 ${g} GHOST · PURGE`;
         }
     }
 
@@ -1990,9 +3160,15 @@ class AstrolabeGalaxyController {
         this._inspectorEl.hidden = false;
         this._inspectorEl.classList.toggle('is-locked', isLocked);
         const healthRounded = Math.round(nd.health);
-        const healthTier = nd.qCount === 0 ? 'Uncharted' : (healthRounded < 45 ? 'Critical' : (healthRounded >= 78 ? 'Exam-Ready' : 'Active'));
-        const dueHtml = nd.dueErrors > 0 ? `<span class="cg-ins-stat is-crit"><b>${nd.dueErrors}</b> due</span>` : '';
-        const wtHtml = `<span class="cg-ins-wt">WT ${nd.weight.toFixed(1)}</span>`;
+        const untouched = nd.qCount === 0 || (nd.attempted === 0 && nd.solved === 0);
+        const critical = !untouched && (nd.dueErrors > 0 || (nd.health < 45 && nd.hitPct < 60));
+        const mastered = !untouched && !critical && nd.health >= 75 && (nd.doneFrac >= 0.7 || nd.hitPct >= 80);
+        const statusLabel = untouched ? 'UNCHARTED' : (critical ? 'CRITICAL' : (mastered ? 'READY' : 'ACTIVE'));
+        const statusCls = untouched ? 'is-rest' : (critical ? 'is-crit' : (mastered ? 'is-ok' : 'is-active'));
+        const compPct = Math.round(_clamp(nd.doneFrac, 0, 1) * 100);
+        const dueCol = nd.dueErrors > 0
+            ? `<div class="cg-ins-metric is-crit"><span class="cg-ins-m-lbl">DUE</span><span class="cg-ins-m-val">${nd.dueErrors}</span></div>`
+            : '';
         const renameActionHtml = nd.isMock
             ? ''
             : `<button type="button" class="cg-ins-btn" data-cg-act="rename" aria-label="Rename ${_escHtml(nd.name)}">Rename</button>`;
@@ -2007,17 +3183,19 @@ class AstrolabeGalaxyController {
 
         this._inspectorEl.innerHTML = `
             <div class="cg-ins-top">
+                <span class="cg-ins-wt">WT ${nd.weight.toFixed(1)}</span>
                 <span class="cg-ins-unit">${_escHtml(nd.unit.label.toUpperCase())}</span>
-                ${wtHtml}
+                <span class="cg-ins-tag ${statusCls}">${statusLabel}</span>
             </div>
             <div class="cg-ins-name">${_escHtml(nd.name)}</div>
-            <div class="cg-ins-stats">
-                <span class="cg-ins-stat"><b>${nd.qCount}</b> Q</span>
-                <span class="cg-ins-stat"><b>${nd.hitPct}%</b> hit</span>
-                <span class="cg-ins-stat"><b>${nd.solved}/${nd.qCount}</b> resolved</span>
-                <span class="cg-ins-stat"><b>${healthRounded}%</b> ${healthTier}</span>
-                ${dueHtml}
+            <div class="cg-ins-metrics${nd.dueErrors > 0 ? ' has-due' : ''}">
+                <div class="cg-ins-metric"><span class="cg-ins-m-lbl">QUESTIONS</span><span class="cg-ins-m-val">${nd.qCount}</span></div>
+                <div class="cg-ins-metric"><span class="cg-ins-m-lbl">HIT RATE</span><span class="cg-ins-m-val">${nd.hitPct}%</span></div>
+                <div class="cg-ins-metric"><span class="cg-ins-m-lbl">RESOLVED</span><span class="cg-ins-m-val">${nd.solved}/${nd.qCount}</span></div>
+                <div class="cg-ins-metric ${statusCls}"><span class="cg-ins-m-lbl">HEALTH</span><span class="cg-ins-m-val">${healthRounded}%</span></div>
+                ${dueCol}
             </div>
+            <div class="cg-ins-bar"><div class="cg-ins-bar-fill ${statusCls}" style="width:${compPct}%"></div></div>
             ${actionsHtml}
         `;
     }
@@ -2044,7 +3222,7 @@ class AstrolabeGalaxyController {
             </button>`;
         }).join('');
 
-        const emptyMsg = `<span class="cg-flow-hint">Tap stars on the map to plot your Flow trajectory</span>`;
+        const emptyMsg = `<span class="cg-flow-hint">Tap crystal spires to plot your Flow trajectory</span>`;
         this._flowDockEl.innerHTML = `
             <div class="cg-flow-head">
                 <span class="cg-flow-kicker">FLOW TRAJECTORY · ${this._flowPath.length} SELECTED · ${totalQ} ELIGIBLE Q</span>
@@ -2107,68 +3285,112 @@ class AstrolabeGalaxyController {
         this._activeSectorId = sectorId || 'all';
         this._renderSectorBar();
         if (!sectorId || sectorId === 'all' || this._lens !== 'constellations') {
-            this._camTarget = { x: 0, y: 0, zoom: 1 };
+            this._resetCameraTargets(false);
         } else {
             const sec = (this._constLayout?.sectors || []).find(s => s.id === sectorId);
             if (sec) {
-                const targetZoom = _clamp(Math.min(this._stageW, this._stageH) / (Math.max(140, sec.radius * 2.25) * this._fitScale), 1.05, 2.35);
-                this._camTarget = { x: sec.cx, y: sec.cy, zoom: targetZoom };
+                const secNodes = this._nodes.filter(nd => nd.unit.id === sectorId);
+                let sx = 0, sy = 0, sz = 0;
+                for (const nd of secNodes) { sx += nd.c3[0]; sy += nd.c3[1]; sz += nd.c3[2]; }
+                const cnt = Math.max(1, secNodes.length);
+                this._cam.targetPanX = secNodes.length ? sx / cnt : (sec.cx / WORLD_TO_3D);
+                this._cam.targetPanY = secNodes.length ? sy / cnt : 0;
+                this._cam.targetPanZ = secNodes.length ? sz / cnt : (sec.cy / WORLD_TO_3D);
+                this._cam.targetDist = _clamp(this._baseDist * 0.56, 3.8, this._baseDist * 0.78);
+                this._cam.targetPitch = 0.78;
+                this._cam.targetYaw = Math.atan2(this._cam.targetPanX, this._cam.targetPanZ) * 0.35;
+                if (this.isReducedMotion()) {
+                    this._cam.panX = this._cam.targetPanX;
+                    this._cam.panY = this._cam.targetPanY;
+                    this._cam.panZ = this._cam.targetPanZ;
+                    this._cam.dist = this._cam.targetDist;
+                    this._cam.pitch = this._cam.targetPitch;
+                    this._cam.yaw = this._cam.targetYaw;
+                    this._camSpringing = false;
+                } else {
+                    this._camSpringing = true;
+                }
             }
         }
-        if (this.isReducedMotion()) {
-            this._cam.x = this._camTarget.x;
-            this._cam.y = this._camTarget.y;
-            this._cam.zoom = this._camTarget.zoom;
-            this._cam.vx = this._cam.vy = this._cam.vZoom = 0;
-            this._camSpringing = false;
-        } else {
-            this._camSpringing = true;
-        }
-        this._inertia.active = false;
+        this._syncCamDebugFields();
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
         this._requestStaticRedraw();
     }
 
     _zoomAroundCenter(factor) {
-        const nextZoom = _clamp(this._camTarget.zoom * factor, 0.72, 2.8);
-        this._camTarget = { x: this._camTarget.x, y: this._camTarget.y, zoom: nextZoom };
+        const nextDist = _clamp(this._cam.targetDist / Math.max(0.25, factor), this._baseDist * 0.36, this._baseDist * 1.65);
+        this._cam.targetDist = nextDist;
         if (this.isReducedMotion()) {
-            this._cam.zoom = nextZoom;
+            this._cam.dist = nextDist;
         } else {
             this._camSpringing = true;
         }
+        this._syncCamDebugFields();
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
         this._requestStaticRedraw();
     }
 
-    _screenToWorld(sx, sy) {
-        const s = this._fitScale * this._cam.zoom;
+    _projectFallback(wx, wy, wz) {
+        const cam = this._cam;
+        const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        const eyeX = cam.panX + cam.dist * cp * sy;
+        const eyeY = cam.panY + cam.dist * sp;
+        const eyeZ = cam.panZ + cam.dist * cp * cy;
+        let fx = cam.panX - eyeX, fy = cam.panY - eyeY, fz = cam.panZ - eyeZ;
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        fx /= fl; fy /= fl; fz /= fl;
+        let rx = -fz, ry = 0, rz = fx;
+        const rl = Math.hypot(rx, rz) || 1;
+        rx /= rl; rz /= rl;
+        const ux = ry * fz - rz * fy;
+        const uy = rz * fx - rx * fz;
+        const uz = rx * fy - ry * fx;
+        const dx = wx - eyeX, dy = wy - eyeY, dz = wz - eyeZ;
+        const cx = dx * rx + dy * ry + dz * rz;
+        const cyCam = dx * ux + dy * uy + dz * uz;
+        const cz = dx * fx + dy * fy + dz * fz;
+        if (cz <= 0.15) return { x: this._stageW * 0.5, y: this._stageH * 0.5 };
+        const focal = (Math.max(1, this._stageH) * 0.5) / Math.tan((FOV_DEG * Math.PI) / 360);
         return {
-            x: (sx - this._stageW * 0.5) / s + this._cam.x,
-            y: (sy - this._stageH * 0.5) / s + this._cam.y,
+            x: (this._stageW || 800) * 0.5 + (cx / cz) * focal,
+            y: (this._stageH || 600) * 0.5 - (cyCam / cz) * focal,
         };
     }
 
-    _worldToScreen(wx, wy) {
-        const s = this._fitScale * this._cam.zoom;
-        return {
-            x: (wx - this._cam.x) * s + this._stageW * 0.5,
-            y: (wy - this._cam.y) * s + this._stageH * 0.5,
-        };
+    _project3D(x3, y3, z3) {
+        if (this._renderer && typeof this._renderer.projectToScreen === 'function') {
+            this._renderer.updateCamera(this._cam);
+            return this._renderer.projectToScreen(x3, y3, z3) || { x: -9999, y: -9999 };
+        }
+        return this._projectFallback(x3, y3, z3);
+    }
+
+    _worldToScreen(wx, wy, y3Opt = 0) {
+        for (let i = 0; i < this._nodes.length; i++) {
+            const nd = this._nodes[i];
+            if (Math.abs(wx - nd.x) < 0.05 && Math.abs(wy - nd.y) < 0.05) {
+                return this._project3D(nd.x3, nd.y3 + nd.spireH * 0.4, nd.z3);
+            }
+        }
+        return this._project3D(wx / WORLD_TO_3D, y3Opt, wy / WORLD_TO_3D);
     }
 
     _hitTest(sx, sy, isTouch) {
-        const s = this._fitScale * this._cam.zoom;
-        const hitPad = isTouch ? 18 : 12;
+        if (this._renderer && this._canvas && typeof this._renderer.pickAt === 'function') {
+            const rect = this._canvas.getBoundingClientRect();
+            const idx = this._renderer.pickAt(rect.left + sx, rect.top + sy);
+            if (idx >= 0 && this._nodes[idx]) return this._nodes[idx];
+        }
+        const hitPad = isTouch ? 24 : 18;
         let best = null;
         let bestD = Infinity;
         for (const nd of this._nodes) {
-            const p = this._worldToScreen(nd.x, nd.y);
-            const r = nd.starR * Math.min(1.25, Math.max(0.85, s)) + hitPad;
+            const p = this._project3D(nd.x3, nd.y3 + nd.spireH * 0.4, nd.z3);
             const d = Math.hypot(sx - p.x, sy - p.y);
-            if (d <= r && d < bestD) {
+            if (d <= hitPad && d < bestD) {
                 bestD = d;
                 best = nd;
             }
@@ -2190,11 +3412,8 @@ class AstrolabeGalaxyController {
 
     _toggleFlowChapter(key) {
         const idx = this._flowPath.indexOf(key);
-        if (idx >= 0) {
-            this._flowPath.splice(idx, 1);
-        } else {
-            this._flowPath.push(key);
-        }
+        if (idx >= 0) this._flowPath.splice(idx, 1);
+        else this._flowPath.push(key);
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
         if (window.FX?.wantHaptic?.()) {
@@ -2238,7 +3457,7 @@ class AstrolabeGalaxyController {
         this.warpToChapter(nd.name, () => onOpen(nd.name));
     }
 
-    // ── Pointer & Wheel Handlers ────────────────────────────────────────────
+    // ── Pointer & Wheel Handlers (3D Orbit, Pinch Zoom, Tap Picking) ────────
     _onPointerDown(e) {
         this._lastPointerType = e.pointerType || 'mouse';
         if (e.button && e.button !== 0) return;
@@ -2248,7 +3467,8 @@ class AstrolabeGalaxyController {
         const sy = e.clientY - rect.top;
         this._pointers.set(e.pointerId, { sx, sy, t: performance.now() });
         this._lastInteractMs = performance.now();
-        this._inertia.active = false;
+        this._cam.velYaw = 0;
+        this._cam.velPitch = 0;
         this._camSpringing = false;
 
         if (this._pointers.size === 1) {
@@ -2256,8 +3476,8 @@ class AstrolabeGalaxyController {
                 id: e.pointerId,
                 startSx: sx,
                 startSy: sy,
-                startCamX: this._cam.x,
-                startCamY: this._cam.y,
+                lastSx: sx,
+                lastSy: sy,
                 moved: false,
                 samples: [{ sx, sy, t: performance.now() }],
             };
@@ -2265,12 +3485,9 @@ class AstrolabeGalaxyController {
         } else if (this._pointers.size === 2) {
             const pts = Array.from(this._pointers.values());
             const dist = Math.max(10, Math.hypot(pts[1].sx - pts[0].sx, pts[1].sy - pts[0].sy));
-            const midSx = (pts[0].sx + pts[1].sx) * 0.5;
-            const midSy = (pts[0].sy + pts[1].sy) * 0.5;
             this._pinch = {
                 startDist: dist,
-                startZoom: this._cam.zoom,
-                anchorWorld: this._screenToWorld(midSx, midSy),
+                startCamDist: this._cam.dist,
             };
             this._drag = null;
         }
@@ -2283,8 +3500,6 @@ class AstrolabeGalaxyController {
         const sy = e.clientY - rect.top;
 
         if (e.pointerType !== 'touch' && this._pointers.size === 0) {
-            this._pointerPar.tx = ((sx / Math.max(1, this._stageW)) - 0.5) * 18;
-            this._pointerPar.ty = ((sy / Math.max(1, this._stageH)) - 0.5) * 14;
             const hit = this._hitTest(sx, sy, false);
             this._canvas.style.cursor = hit ? 'pointer' : 'grab';
             this._setHoveredKey(hit ? hit.key : null);
@@ -2297,16 +3512,14 @@ class AstrolabeGalaxyController {
         if (this._pinch && this._pointers.size >= 2) {
             const pts = Array.from(this._pointers.values());
             const dist = Math.max(10, Math.hypot(pts[1].sx - pts[0].sx, pts[1].sy - pts[0].sy));
-            const midSx = (pts[0].sx + pts[1].sx) * 0.5;
-            const midSy = (pts[0].sy + pts[1].sy) * 0.5;
-            const nextZoom = _clamp(this._pinch.startZoom * (dist / this._pinch.startDist), 0.72, 2.8);
-            this._cam.zoom = nextZoom;
-            this._camTarget.zoom = nextZoom;
-            const s = this._fitScale * nextZoom;
-            this._cam.x = this._pinch.anchorWorld.x - (midSx - this._stageW * 0.5) / s;
-            this._cam.y = this._pinch.anchorWorld.y - (midSy - this._stageH * 0.5) / s;
-            this._camTarget.x = this._cam.x;
-            this._camTarget.y = this._cam.y;
+            const nextDist = _clamp(
+                this._pinch.startCamDist * (this._pinch.startDist / dist),
+                this._baseDist * 0.36,
+                this._baseDist * 1.65
+            );
+            this._cam.dist = nextDist;
+            this._cam.targetDist = nextDist;
+            this._syncCamDebugFields();
             this._lastInteractMs = performance.now();
             this._labelsDirty = true;
             this._requestStaticRedraw();
@@ -2314,29 +3527,21 @@ class AstrolabeGalaxyController {
         }
 
         if (this._drag && this._drag.id === e.pointerId) {
-            const dx = sx - this._drag.startSx;
-            const dy = sy - this._drag.startSy;
-            if (!this._drag.moved && Math.hypot(dx, dy) > 8) {
+            const totalDx = sx - this._drag.startSx;
+            const totalDy = sy - this._drag.startSy;
+            if (!this._drag.moved && Math.hypot(totalDx, totalDy) > 8) {
                 this._drag.moved = true;
                 this._canvas.style.cursor = 'grabbing';
             }
             if (this._drag.moved) {
-                const s = this._fitScale * this._cam.zoom;
-                let nx = this._drag.startCamX - dx / s;
-                let ny = this._drag.startCamY - dy / s;
-                const maxPan = 420;
-                if (Math.abs(nx) > maxPan) {
-                    const over = nx > 0 ? nx - maxPan : nx + maxPan;
-                    nx = (nx > 0 ? maxPan : -maxPan) + rubberband(over, 240);
-                }
-                if (Math.abs(ny) > maxPan) {
-                    const over = ny > 0 ? ny - maxPan : ny + maxPan;
-                    ny = (ny > 0 ? maxPan : -maxPan) + rubberband(over, 240);
-                }
-                this._cam.x = nx;
-                this._cam.y = ny;
-                this._camTarget.x = nx;
-                this._camTarget.y = ny;
+                const dx = sx - this._drag.lastSx;
+                const dy = sy - this._drag.lastSy;
+                this._drag.lastSx = sx;
+                this._drag.lastSy = sy;
+                this._cam.targetYaw -= dx * 0.0065;
+                this._cam.targetPitch = _clamp(this._cam.targetPitch + dy * 0.0052, 0.24, 1.38);
+                this._cam.yaw = this._cam.targetYaw;
+                this._cam.pitch = this._cam.targetPitch;
                 const now = performance.now();
                 this._lastInteractMs = now;
                 this._labelsDirty = true;
@@ -2377,25 +3582,14 @@ class AstrolabeGalaxyController {
                     this._requestStaticRedraw();
                 }
             } else {
-                // Velocity handoff & soft bounds spring-back
                 const samples = drag.samples;
                 if (samples.length >= 2 && !this.isReducedMotion()) {
                     const first = samples[0];
                     const last = samples[samples.length - 1];
                     const dt = Math.max(0.016, (last.t - first.t) / 1000);
-                    const s = this._fitScale * this._cam.zoom;
-                    const vx = -((last.sx - first.sx) / dt) / s;
-                    const vy = -((last.sy - first.sy) / dt) / s;
-                    this._camTarget.x = _clamp(this._cam.x + projectMomentum(vx, 0.990), -340, 340);
-                    this._camTarget.y = _clamp(this._cam.y + projectMomentum(vy, 0.990), -340, 340);
-                    this._cam.vx = vx;
-                    this._cam.vy = vy;
+                    this._cam.velYaw = _clamp(-((last.sx - first.sx) / dt) * 0.0065, -2.6, 2.6);
+                    this._cam.velPitch = _clamp(((last.sy - first.sy) / dt) * 0.0052, -1.8, 1.8);
                     this._camSpringing = true;
-                } else {
-                    this._camTarget.x = _clamp(this._cam.x, -340, 340);
-                    this._camTarget.y = _clamp(this._cam.y, -340, 340);
-                    this._cam.x = this._camTarget.x;
-                    this._cam.y = this._camTarget.y;
                 }
                 this._labelsDirty = true;
                 this._requestStaticRedraw();
@@ -2406,20 +3600,19 @@ class AstrolabeGalaxyController {
     _onWheel(e) {
         if (!this._active || !this.isGalaxyMode()) return;
         e.preventDefault();
-        const rect = this._stage.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        const before = this._screenToWorld(sx, sy);
-        const factor = Math.exp(-e.deltaY * 0.0014);
-        const nextZoom = _clamp(this._cam.zoom * factor, 0.72, 2.8);
-        this._cam.zoom = nextZoom;
-        this._camTarget.zoom = nextZoom;
-        const s = this._fitScale * nextZoom;
-        this._cam.x = _clamp(before.x - (sx - this._stageW * 0.5) / s, -360, 360);
-        this._cam.y = _clamp(before.y - (sy - this._stageH * 0.5) / s, -360, 360);
-        this._camTarget.x = this._cam.x;
-        this._camTarget.y = this._cam.y;
-        this._camSpringing = false;
+        const factor = Math.exp(e.deltaY * 0.0012);
+        const nextDist = _clamp(
+            this._cam.targetDist * factor,
+            this._baseDist * 0.36,
+            this._baseDist * 1.65
+        );
+        this._cam.targetDist = nextDist;
+        if (this.isReducedMotion()) {
+            this._cam.dist = nextDist;
+        } else {
+            this._camSpringing = true;
+        }
+        this._syncCamDebugFields();
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
         this._requestStaticRedraw();
@@ -2432,8 +3625,6 @@ class AstrolabeGalaxyController {
         this.cancelWarp();
         this._palette = this._readPalette();
         this._syncVibeCss();
-        this._buildColorTable();
-        this._rebuildSprites();
         this._applyModeClasses();
 
         if (!this.isGalaxyMode()) {
@@ -2443,30 +3634,37 @@ class AstrolabeGalaxyController {
 
         this._resizeCanvas();
         this._remeasureLabels();
-        this._rebuildStaticCanvases();
         this._lastInteractMs = performance.now();
         this._labelsDirty = true;
+
         const retName = opts && opts.returnFromChapter;
         const retKey = retName ? String(retName).trim().toLowerCase() : null;
         const retNode = retKey ? this._nodeByKey.get(retKey) : null;
+        const fromVoid = Boolean(opts && opts.fromVoid);
+
+        if (fromVoid && !this.isReducedMotion()) {
+            this._openMix = 0.08;
+            this._targetOpenMix = 1.0;
+        } else {
+            this._openMix = 1.0;
+            this._targetOpenMix = 1.0;
+        }
 
         if (retNode && !this.isReducedMotion()) {
             this._arrivalKey = retKey;
-            this._arrivalEndMs = performance.now() + 580;
-            this._cam.x = retNode.x * 0.45;
-            this._cam.y = retNode.y * 0.45;
-            this._cam.zoom = 1.24;
-            this._camTarget = { x: 0, y: 0, zoom: 1 };
+            this._arrivalEndMs = performance.now() + 620;
             this._activeSectorId = 'all';
+            this._resetCameraTargets(false);
+            this._cam.panX = retNode.c3[0] * 0.38;
+            this._cam.panZ = retNode.c3[2] * 0.38;
+            this._cam.dist = this._baseDist * 0.78;
             this._camSpringing = true;
         } else {
-            this._cam.x = 0;
-            this._cam.y = 0;
-            this._cam.zoom = 1;
-            this._camTarget = { x: 0, y: 0, zoom: 1 };
-            this._camSpringing = false;
+            this._resetCameraTargets(true);
         }
 
+        void this._ensureRenderer();
+        this._renderObsTitle();
         this._renderSectorBar();
         this._startLoop();
         this._requestStaticRedraw();
@@ -2504,7 +3702,7 @@ class AstrolabeGalaxyController {
             return;
         }
 
-        const scr = this._worldToScreen(nd.x, nd.y);
+        const scr = this._project3D(nd.x3, nd.y3 + nd.spireH * 0.4, nd.z3);
         const rect = this._stage ? this._stage.getBoundingClientRect() : { left: 0, top: 0 };
         const vx = ((rect.left + scr.x) / Math.max(1, window.innerWidth)) * 100;
         const vy = ((rect.top + scr.y) / Math.max(1, window.innerHeight)) * 100;
@@ -2516,12 +3714,12 @@ class AstrolabeGalaxyController {
         this._warpVeil.style.setProperty('--warp-color', `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.28)`);
         this._warpVeil.hidden = false;
         this._warpVeil.classList.remove('is-exiting');
-        // Force style flush so transition triggers reliably
         void this._warpVeil.offsetWidth;
         this._warpVeil.classList.add('is-diving');
 
-        // Gentle camera pull toward target star during dive
-        this._camTarget = { x: nd.x * 0.55, y: nd.y * 0.55, zoom: Math.max(1.26, this._cam.zoom * 1.18) };
+        this._cam.targetPanX = nd.x3 * 0.55;
+        this._cam.targetPanZ = nd.z3 * 0.55;
+        this._cam.targetDist = Math.max(this._baseDist * 0.45, this._cam.dist * 0.78);
         this._camSpringing = true;
 
         const t1 = setTimeout(() => {
@@ -2549,7 +3747,8 @@ class AstrolabeGalaxyController {
     // ── Animation Loop & Rendering ──────────────────────────────────────────
     _isInteractive(now) {
         return this._camSpringing ||
-            Math.abs(this._morphPos - this._morphTarget) > 0.0005 ||
+            Math.abs(this._morphPos - this._morphTarget) > 0.001 ||
+            Math.abs(this._openMix - this._targetOpenMix) > 0.002 ||
             this._pointers.size > 0 ||
             this._warpPhase !== 'idle' ||
             this._arrivalKey !== null ||
@@ -2598,655 +3797,239 @@ class AstrolabeGalaxyController {
     }
 
     _step(dt, now) {
-        // 1. Critically damped spring morph between Constellations (0) and Orrery (1)
-        if (Math.abs(this._morphPos - this._morphTarget) > 0.0005 || Math.abs(this._morphVel) > 0.0005) {
-            const [np, nv] = _springStep(this._morphPos, this._morphVel, this._morphTarget, 170, 26, dt);
-            this._morphPos = _clamp(np, -0.05, 1.05);
-            this._morphVel = nv;
-            for (const nd of this._nodes) {
-                nd.x = _lerp(nd.cx, nd.ox, this._morphPos);
-                nd.y = _lerp(nd.cy, nd.oy, this._morphPos);
-            }
-            this._labelsDirty = true;
-        } else {
+        const reduced = this.isReducedMotion();
+
+        // 1. Exponential lens morph between Constellations (0) and Orrery (1)
+        if (reduced) {
             this._morphPos = this._morphTarget;
-            this._morphVel = 0;
-        }
-
-        // 2. Camera spring (sector focus / warp / momentum settle)
-        if (this._camSpringing) {
-            const [nx, vx] = _springStep(this._cam.x, this._cam.vx, this._camTarget.x, 190, 27.6, dt);
-            const [ny, vy] = _springStep(this._cam.y, this._cam.vy, this._camTarget.y, 190, 27.6, dt);
-            const [nz, vz] = _springStep(this._cam.zoom, this._cam.vZoom, this._camTarget.zoom, 190, 27.6, dt);
-            this._cam.x = nx; this._cam.vx = vx;
-            this._cam.y = ny; this._cam.vy = vy;
-            this._cam.zoom = nz; this._cam.vZoom = vz;
-            this._labelsDirty = true;
-            if (
-                Math.abs(nx - this._camTarget.x) < 0.25 && Math.abs(vx) < 0.5 &&
-                Math.abs(ny - this._camTarget.y) < 0.25 && Math.abs(vy) < 0.5 &&
-                Math.abs(nz - this._camTarget.zoom) < 0.001 && Math.abs(vz) < 0.01
-            ) {
-                this._cam.x = this._camTarget.x;
-                this._cam.y = this._camTarget.y;
-                this._cam.zoom = this._camTarget.zoom;
-                this._cam.vx = this._cam.vy = this._cam.vZoom = 0;
-                this._camSpringing = false;
+            this._openMix = this._targetOpenMix;
+        } else {
+            if (Math.abs(this._morphPos - this._morphTarget) > 0.0005) {
+                this._morphPos = _lerp(this._morphPos, this._morphTarget, 1 - Math.exp(-dt * 7.4));
+                if (Math.abs(this._morphPos - this._morphTarget) < 0.001) this._morphPos = this._morphTarget;
+                this._labelsDirty = true;
+            }
+            if (Math.abs(this._openMix - this._targetOpenMix) > 0.001) {
+                this._openMix = _lerp(this._openMix, this._targetOpenMix, 1 - Math.exp(-dt * 8.5));
+                if (Math.abs(this._openMix - this._targetOpenMix) < 0.002) this._openMix = this._targetOpenMix;
+                this._labelsDirty = true;
             }
         }
-
-        // 3. Subtle pointer parallax + hover scale easing
-        this._pointerPar.x = _lerp(this._pointerPar.x, this._pointerPar.tx, Math.min(1, dt * 8));
-        this._pointerPar.y = _lerp(this._pointerPar.y, this._pointerPar.ty, Math.min(1, dt * 8));
 
         for (const nd of this._nodes) {
+            nd.x = _lerp(nd.cx, nd.ox, this._morphPos);
+            nd.y = _lerp(nd.cy, nd.oy, this._morphPos);
+            nd.x3 = _lerp(nd.c3[0], nd.o3[0], this._morphPos);
+            nd.y3 = _lerp(nd.c3[1], nd.o3[1], this._morphPos);
+            nd.z3 = _lerp(nd.c3[2], nd.o3[2], this._morphPos);
             const focused = nd.key === this._hoveredKey || nd.key === this._lockedKey;
-            nd.hoverSpring = _lerp(nd.hoverSpring, focused ? 1 : 0, Math.min(1, dt * 14));
+            nd.hoverSpring = reduced
+                ? (focused ? 1 : 0)
+                : _lerp(nd.hoverSpring, focused ? 1 : 0, 1 - Math.exp(-dt * 14.0));
         }
 
-        // Clear transient halo timers
+        // 2. Framerate-independent 3D camera orbit & inertial coasting
+        if (!this._drag && (this._camSpringing || Math.abs(this._cam.velYaw) > 0.001 || Math.abs(this._cam.velPitch) > 0.001)) {
+            if (Math.abs(this._cam.velYaw) > 0.001 || Math.abs(this._cam.velPitch) > 0.001) {
+                this._cam.targetYaw += this._cam.velYaw * dt;
+                this._cam.targetPitch = _clamp(this._cam.targetPitch + this._cam.velPitch * dt, 0.24, 1.38);
+                const damp = Math.exp(-dt * 3.4);
+                this._cam.velYaw *= damp;
+                this._cam.velPitch *= damp;
+                if (Math.abs(this._cam.velYaw) < 0.002) this._cam.velYaw = 0;
+                if (Math.abs(this._cam.velPitch) < 0.002) this._cam.velPitch = 0;
+            }
+            const k = 1 - Math.exp(-dt * 7.2);
+            this._cam.yaw = _lerp(this._cam.yaw, this._cam.targetYaw, k);
+            this._cam.pitch = _lerp(this._cam.pitch, this._cam.targetPitch, k);
+            this._cam.dist = _lerp(this._cam.dist, this._cam.targetDist, k);
+            this._cam.panX = _lerp(this._cam.panX, this._cam.targetPanX, k);
+            this._cam.panY = _lerp(this._cam.panY, this._cam.targetPanY, k);
+            this._cam.panZ = _lerp(this._cam.panZ, this._cam.targetPanZ, k);
+            this._labelsDirty = true;
+
+            const settled = Math.abs(this._cam.yaw - this._cam.targetYaw) < 0.0015
+                && Math.abs(this._cam.pitch - this._cam.targetPitch) < 0.0015
+                && Math.abs(this._cam.dist - this._cam.targetDist) < 0.015
+                && Math.abs(this._cam.panX - this._cam.targetPanX) < 0.005
+                && Math.abs(this._cam.panZ - this._cam.targetPanZ) < 0.005
+                && this._cam.velYaw === 0 && this._cam.velPitch === 0;
+            if (settled) {
+                this._cam.yaw = this._cam.targetYaw;
+                this._cam.pitch = this._cam.targetPitch;
+                this._cam.dist = this._cam.targetDist;
+                this._cam.panX = this._cam.targetPanX;
+                this._cam.panY = this._cam.targetPanY;
+                this._cam.panZ = this._cam.targetPanZ;
+                this._camSpringing = false;
+            }
+            this._syncCamDebugFields();
+        }
+
         if (this._arrivalKey && now > this._arrivalEndMs) this._arrivalKey = null;
         if (this._birthKey && now > this._birthEndMs) this._birthKey = null;
     }
 
+    _syncHeadersAndObstacles(w, h, safeTop) {
+        if (!this._headersLayer) return [];
+        const obstacles = [];
+        const headerRects = [];
+        const specs = [];
+
+        if (this._morphPos < 0.5 && this._constLayout && Array.isArray(this._constLayout.sectors)) {
+            for (const sec of this._constLayout.sectors) {
+                const secNodes = this._nodes.filter(nd => nd.unit.id === sec.id);
+                let sx = 0, sy = 0, sz = 0, minZ = Infinity;
+                for (const nd of secNodes) {
+                    sx += nd.c3[0]; sy += nd.c3[1]; sz += nd.c3[2];
+                    if (nd.c3[2] < minZ) minZ = nd.c3[2];
+                }
+                const cnt = Math.max(1, secNodes.length);
+                const wx3 = secNodes.length ? sx / cnt : (sec.hx / WORLD_TO_3D);
+                const wy3 = secNodes.length ? (sy / cnt) + 0.56 : 0.4;
+                const wz3 = secNodes.length ? (minZ - 0.24) : (sec.hy / WORLD_TO_3D);
+                const p = this._project3D(wx3, wy3, wz3);
+                const hx = _clamp(p.x, 72, w - 72);
+                const hy = _clamp(p.y, safeTop + 6, h - 86);
+                specs.push({
+                    key: `sec:${sec.id}`,
+                    label: sec.label,
+                    text: String(sec.label || '').toUpperCase(),
+                    hx,
+                    hy,
+                    isPrio: false,
+                    isActive: this._activeSectorId === sec.id || (this._hoveredKey && this._nodeByKey.get(this._hoveredKey)?.unit.id === sec.id),
+                });
+            }
+        } else if (this._morphPos >= 0.5 && this._layout3D && Array.isArray(this._layout3D.orreryRings3D)) {
+            for (const ring of this._layout3D.orreryRings3D) {
+                const ringAng = ring.id === 'transits' ? Math.PI * 0.16 : -Math.PI * 0.5;
+                const rx3 = Math.cos(ringAng) * ring.radius3 * (ring.aspect || 1.12);
+                const rz3 = Math.sin(ringAng) * ring.radius3;
+                const p = this._project3D(rx3, ring.y3 + 0.06, rz3);
+                const hx = _clamp(p.x, 82, w - 82);
+                const hy = _clamp(p.y, safeTop + 4, h - 86);
+                specs.push({
+                    key: `ring:${ring.id}`,
+                    label: ring.label,
+                    text: String(ring.label || '').toUpperCase(),
+                    hx,
+                    hy,
+                    isPrio: ring.id === 'priority',
+                    isActive: false,
+                });
+            }
+            const cp = this._project3D(0, 0.06, 0);
+            const coreBox = {
+                label: String(this._payload.subject || '').toUpperCase(),
+                x: cp.x - 48,
+                y: cp.y - 36,
+                w: 96,
+                h: 72,
+            };
+            obstacles.push(coreBox);
+            headerRects.push(coreBox);
+        }
+
+        const nextKeys = new Set(specs.map(s => s.key));
+        for (const [k, el] of this._headerEls.entries()) {
+            if (!nextKeys.has(k)) {
+                el.remove();
+                this._headerEls.delete(k);
+            }
+        }
+
+        for (const sp of specs) {
+            let el = this._headerEls.get(sp.key);
+            if (!el) {
+                el = document.createElement('div');
+                el.className = 'cg-sector-hdr';
+                this._headersLayer.appendChild(el);
+                this._headerEls.set(sp.key, el);
+            }
+            if (el._txt !== sp.text) {
+                el.textContent = sp.text;
+                el._txt = sp.text;
+                el._w = Math.max(54, el.offsetWidth || (sp.text.length * 7.4 + 14));
+                el._h = Math.max(20, el.offsetHeight || 22);
+            }
+            el.classList.toggle('is-prio', sp.isPrio);
+            el.classList.toggle('is-active', Boolean(sp.isActive));
+            const hw = el._w || 74;
+            const hh = el._h || 22;
+            const left = sp.hx - hw * 0.5;
+            const top = sp.hy - hh * 0.5;
+            el.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+
+            const box = { label: sp.label, x: left - 6, y: top - 4, w: hw + 12, h: hh + 8 };
+            obstacles.push(box);
+            headerRects.push(box);
+        }
+
+        this._unitHeaderRects = headerRects;
+        return obstacles;
+    }
+
     _draw(now) {
-        const ctx = this._ctx;
+        const t0 = performance.now();
         const w = this._stageW;
         const h = this._stageH;
-        if (!ctx || !w || !h) return;
+        if (!w || !h) return;
 
-        const t0 = performance.now();
         this._frameCount++;
         const reduced = this.isReducedMotion();
-        const t = reduced ? 0 : now / 1000;
-        const dpr = this._dpr;
-        const pal = this._palette;
-        const cols = this._colors || (this._buildColorTable(), this._colors);
-        if (!this._starSprites) this._rebuildSprites();
-        if (!this._bgCanvas || !this._dialCanvas) this._rebuildStaticCanvases();
-        const sprites = this._starSprites;
-        const subjRgb = cols.subj;
-        const searchActive = this._searchMatches.size > 0 || _normText(this._searchQuery).length > 0;
-        const activeKey = this._lockedKey || this._hoveredKey;
+        const searchActive = this._searchQuery.trim().length > 0;
+        const arrProg = this._arrivalKey ? _clamp(1 - (this._arrivalEndMs - now) / 620, 0, 1) : 0;
+        const brtProg = this._birthKey ? _clamp(1 - (this._birthEndMs - now) / 650, 0, 1) : 0;
 
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, w, h);
-
-        // 1. Pure pitch-black sky + pre-baked whisper-faint static background star pinpoints
-        if (this._bgCanvas) {
-            ctx.drawImage(this._bgCanvas, 0, 0, w, h);
-        } else {
-            ctx.fillStyle = '#010103';
-            ctx.fillRect(0, 0, w, h);
+        if (this._renderer) {
+            this._renderer.render({
+                nodes: this._nodes,
+                cam: this._cam,
+                openMix: this._openMix,
+                lensMix: this._morphPos,
+                hoveredKey: this._hoveredKey,
+                lockedKey: this._lockedKey,
+                flowMode: this._flowMode,
+                flowPath: this._flowPath,
+                searchActive,
+                searchMatches: this._searchMatches,
+                topSearchKey: this._topSearchKey,
+                arrivalKey: this._arrivalKey,
+                arrivalProg: arrProg,
+                birthKey: this._birthKey,
+                birthProg: brtProg,
+                timeSec: now * 0.001,
+                reducedMotion: reduced,
+            });
         }
 
-        // 1b. Very occasional faint falling star across the quiet black sky (1 every 7.5-13.5s)
-        if (!reduced) {
-            if (!this._nextFallingStarMs) {
-                this._nextFallingStarMs = now + 5200 + Math.random() * 4800;
-            }
-            if (!this._fallingStar && now >= this._nextFallingStarMs) {
-                const fromLeft = Math.random() < 0.55;
-                const sx = fromLeft ? (0.08 + Math.random() * 0.58) * w : (0.34 + Math.random() * 0.58) * w;
-                const sy = (0.06 + Math.random() * 0.34) * h;
-                const ang = fromLeft
-                    ? (0.34 + Math.random() * 0.30)       // gentle downward-right diagonal
-                    : (Math.PI - (0.34 + Math.random() * 0.30)); // gentle downward-left diagonal
-                const dist = 120 + Math.random() * 115;
-                this._fallingStar = {
-                    startMs: now,
-                    durMs: 680 + Math.random() * 280,
-                    sx,
-                    sy,
-                    dx: Math.cos(ang) * dist,
-                    dy: Math.sin(ang) * dist,
-                    tailLen: 38 + Math.random() * 24,
-                    peakAlpha: 0.20 + Math.random() * 0.10,
-                };
-            }
-            if (this._fallingStar) {
-                const fs = this._fallingStar;
-                const p = (now - fs.startMs) / fs.durMs;
-                if (p >= 1) {
-                    this._fallingStar = null;
-                    this._nextFallingStarMs = now + 7500 + Math.random() * 6000;
-                } else if (p >= 0) {
-                    const eased = 1 - Math.pow(1 - p, 2.2);
-                    const env = Math.sin(p * Math.PI);
-                    const alpha = fs.peakAlpha * env;
-                    const hx = fs.sx + fs.dx * eased;
-                    const hy = fs.sy + fs.dy * eased;
-                    const mag = Math.max(1, Math.hypot(fs.dx, fs.dy));
-                    const ux = fs.dx / mag;
-                    const uy = fs.dy / mag;
-                    const curTail = fs.tailLen * (0.45 + 0.55 * env);
-                    const tx = hx - ux * curTail;
-                    const ty = hy - uy * curTail;
-
-                    ctx.save();
-                    const grad = ctx.createLinearGradient(tx, ty, hx, hy);
-                    grad.addColorStop(0, 'rgba(236, 246, 255, 0)');
-                    grad.addColorStop(0.65, `rgba(220, 238, 255, ${(alpha * 0.42).toFixed(3)})`);
-                    grad.addColorStop(1, `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(3)})`);
-                    ctx.strokeStyle = grad;
-                    ctx.lineWidth = 0.95;
-                    ctx.lineCap = 'round';
-                    ctx.beginPath();
-                    ctx.moveTo(tx, ty);
-                    ctx.lineTo(hx, hy);
-                    ctx.stroke();
-
-                    ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 1.1).toFixed(3)})`;
-                    ctx.beginPath();
-                    ctx.arc(hx, hy, 1.15, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                }
-            }
-        }
-
-        // 2. Pre-baked engraved astrolabe compass dial
-        const cx = w * 0.5;
-        const cy = h * 0.5;
-        if (this._dialCanvas) {
-            const dh = this._dialHalf;
-            ctx.save();
-            ctx.translate(cx - this._cam.x * 0.12, cy - this._cam.y * 0.12);
-            ctx.rotate(t * 0.008);
-            ctx.drawImage(this._dialCanvas, -dh, -dh, dh * 2, dh * 2);
-            ctx.restore();
-        }
-
-        const constAlpha = Math.max(0, 1 - this._morphPos * 1.15);
-        const orreryAlpha = Math.max(0, (this._morphPos - 0.1) / 0.9);
-        const scale = this._fitScale * this._cam.zoom;
-        const labelObstacles = this._labelsDirty ? [] : null;
-        const headerRects = this._labelsDirty ? [] : null;
-
-        // 3. Batched Constellations ultra-fine hairline filaments + crisp mono unit headers
-        if (constAlpha > 0.01 && this._constLayout) {
-            ctx.save();
-            const hoveredUnit = activeKey ? this._nodeByKey.get(activeKey)?.unit.id : null;
-            const edges = this._constLayout.edges;
-            const idlePts = [];
-            const hlPts = [];
-            const chordPts = [];
-            const transitPts = [];
-            const beadsIdle = [];
-            const beadsHl = [];
-
-            for (let i = 0; i < edges.length; i++) {
-                const ed = edges[i];
-                const a = this._nodeByKey.get(ed.from);
-                const b = this._nodeByKey.get(ed.to);
-                if (!a || !b) continue;
-                const pa = this._worldToScreen(a.x, a.y);
-                const pb = this._worldToScreen(b.x, b.y);
-                const highlight = (this._activeSectorId === ed.unitId) || (hoveredUnit === ed.unitId);
-                const dimmed = searchActive && !this._searchMatches.has(a.key) && !this._searchMatches.has(b.key);
-
-                if (ed.transit) {
-                    transitPts.push(pa.x, pa.y, pb.x, pb.y);
-                } else if (dimmed) {
-                    chordPts.push(pa.x, pa.y, pb.x, pb.y);
-                } else if (highlight) {
-                    hlPts.push(pa.x, pa.y, pb.x, pb.y);
-                } else if (ed.chord) {
-                    chordPts.push(pa.x, pa.y, pb.x, pb.y);
-                } else {
-                    idlePts.push(pa.x, pa.y, pb.x, pb.y);
-                }
-
-                if (!reduced && !ed.chord && !dimmed && (highlight || this._activeSectorId === 'all')) {
-                    const phase = ((t * 0.22 + (a.phase * 0.3)) % 1);
-                    const bx = _lerp(pa.x, pb.x, phase);
-                    const by = _lerp(pa.y, pb.y, phase);
-                    if (highlight) beadsHl.push(bx, by);
-                    else beadsIdle.push(bx, by);
-                }
-            }
-
-            if (chordPts.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.strokeStyle = cols.edgeChord;
-                ctx.lineWidth = 0.7;
-                ctx.beginPath();
-                for (let i = 0; i < chordPts.length; i += 4) {
-                    ctx.moveTo(chordPts[i], chordPts[i + 1]);
-                    ctx.lineTo(chordPts[i + 2], chordPts[i + 3]);
-                }
-                ctx.stroke();
-            }
-            if (idlePts.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.strokeStyle = cols.edgeIdle;
-                ctx.lineWidth = 0.9;
-                ctx.beginPath();
-                for (let i = 0; i < idlePts.length; i += 4) {
-                    ctx.moveTo(idlePts[i], idlePts[i + 1]);
-                    ctx.lineTo(idlePts[i + 2], idlePts[i + 3]);
-                }
-                ctx.stroke();
-            }
-            if (hlPts.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.strokeStyle = cols.edgeHl;
-                ctx.lineWidth = 1.35;
-                ctx.beginPath();
-                for (let i = 0; i < hlPts.length; i += 4) {
-                    ctx.moveTo(hlPts[i], hlPts[i + 1]);
-                    ctx.lineTo(hlPts[i + 2], hlPts[i + 3]);
-                }
-                ctx.stroke();
-            }
-            if (transitPts.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.strokeStyle = cols.edgeIdle;
-                ctx.lineWidth = 0.85;
-                ctx.setLineDash([3, 5]);
-                ctx.beginPath();
-                for (let i = 0; i < transitPts.length; i += 4) {
-                    ctx.moveTo(transitPts[i], transitPts[i + 1]);
-                    ctx.lineTo(transitPts[i + 2], transitPts[i + 3]);
-                }
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
-            if (beadsIdle.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.fillStyle = cols.beadIdle;
-                ctx.beginPath();
-                for (let i = 0; i < beadsIdle.length; i += 2) {
-                    ctx.moveTo(beadsIdle[i] + 1.15, beadsIdle[i + 1]);
-                    ctx.arc(beadsIdle[i], beadsIdle[i + 1], 1.15, 0, Math.PI * 2);
-                }
-                ctx.fill();
-            }
-            if (beadsHl.length) {
-                ctx.globalAlpha = constAlpha;
-                ctx.fillStyle = cols.beadHl;
-                ctx.beginPath();
-                for (let i = 0; i < beadsHl.length; i += 2) {
-                    ctx.moveTo(beadsHl[i] + 1.65, beadsHl[i + 1]);
-                    ctx.arc(beadsHl[i], beadsHl[i + 1], 1.65, 0, Math.PI * 2);
-                }
-                ctx.fill();
-            }
-
-            // Tracked uppercase mono unit headers anchored cleanly above cluster crests
-            ctx.globalAlpha = constAlpha;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.font = '500 9.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
-            for (const sec of this._constLayout.sectors) {
-                const wx = Number.isFinite(sec.hx) ? sec.hx : sec.cx;
-                const wy = Number.isFinite(sec.hy) ? sec.hy : (sec.cy - 24);
-                const ps = this._worldToScreen(wx, wy);
-                // Clamp header cleanly inside visible safe zone so outer crests stay legible
-                const hy = _clamp(ps.y, 68, h - 78);
-                const hx = _clamp(ps.x, 76, w - 76);
-                const hl = this._activeSectorId === sec.id || hoveredUnit === sec.id;
-                const txt = sec._upper || (sec._upper = String(sec.label || '').toUpperCase().split('').join('\u200A'));
-                ctx.fillStyle = hl ? cols.secHl : cols.secIdle;
-                ctx.fillText(txt, hx, hy);
-
-                // Cache measured header width once (zero per-frame text layout overhead)
-                if (!sec._tw) {
-                    sec._tw = Math.max(48, Math.ceil(ctx.measureText(txt).width) + 6);
-                }
-                const tw = sec._tw;
-                const ruleHalf = Math.min(20, tw * 0.28);
-                ctx.strokeStyle = hl ? cols.edgeHl : cols.secRule;
-                ctx.lineWidth = 0.75;
-                ctx.beginPath();
-                ctx.moveTo(hx - ruleHalf, hy + 8);
-                ctx.lineTo(hx + ruleHalf, hy + 8);
-                ctx.stroke();
-
-                if (labelObstacles && constAlpha > 0.2) {
-                    const padX = 12;
-                    const box = {
-                        label: sec.label,
-                        x: hx - tw * 0.5 - padX,
-                        y: hy - 11,
-                        w: tw + padX * 2,
-                        h: 24,
-                    };
-                    labelObstacles.push(box);
-                    headerRects.push(box);
-                }
-            }
-            ctx.restore();
-        }
-
-        // 4. Orrery ultra-fine concentric hairline orbits + Compass-Eye Subject Core Reticle
-        if (orreryAlpha > 0.01 && this._orreryLayout) {
-            ctx.save();
-            ctx.globalAlpha = orreryAlpha;
-            const origin = this._worldToScreen(0, 0);
-            ctx.font = '500 9px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            for (const ring of this._orreryLayout.rings) {
-                const rx = ring.radius * ring.aspect * scale;
-                const ry = ring.radius * scale;
-                ctx.beginPath();
-                ctx.ellipse(origin.x, origin.y, rx, ry, 0, 0, Math.PI * 2);
-                if (ring.dashed) ctx.setLineDash([3, 5]);
-                else ctx.setLineDash([]);
-                ctx.strokeStyle = ring.id === 'priority' ? cols.ringPrio : cols.ringOther;
-                ctx.lineWidth = ring.id === 'priority' ? 0.9 : 0.75;
-                ctx.stroke();
-
-                const lblY = origin.y - ry - 9;
-                const lblTxt = ring._upper || (ring._upper = String(ring.label || '').toUpperCase().split('').join('\u200A'));
-                ctx.fillStyle = ring.id === 'priority' ? cols.critRing : cols.ringLbl;
-                ctx.fillText(lblTxt, origin.x, lblY);
-
-                if (labelObstacles && orreryAlpha > 0.2) {
-                    if (!ring._tw) {
-                        ring._tw = Math.max(48, Math.ceil(ctx.measureText(lblTxt).width) + 8);
-                    }
-                    const tw = ring._tw;
-                    const box = {
-                        label: ring.label,
-                        x: origin.x - tw * 0.5 - 6,
-                        y: lblY - 10,
-                        w: tw + 12,
-                        h: 20,
-                    };
-                    labelObstacles.push(box);
-                    headerRects.push(box);
-                }
-            }
-            ctx.setLineDash([]);
-
-            // Miniature horological eye-reticle at (0,0) mirroring Home's .hb-dial-eye-ring
-            const coreR = 14 * Math.min(1.18, Math.max(0.84, scale));
-            if (sprites && sprites.core) {
-                const coreHalf = coreR * (80 / 22) * 0.78;
-                ctx.drawImage(sprites.core, origin.x - coreHalf, origin.y - coreHalf, coreHalf * 2, coreHalf * 2);
-            }
-            ctx.strokeStyle = cols.coreRing;
-            ctx.lineWidth = 1.0;
-            ctx.beginPath();
-            ctx.arc(origin.x, origin.y, coreR, 0, Math.PI * 2);
-            ctx.stroke();
-
-            ctx.strokeStyle = cols.coreCross;
-            ctx.lineWidth = 0.7;
-            ctx.beginPath();
-            ctx.moveTo(origin.x, origin.y - coreR - 7); ctx.lineTo(origin.x, origin.y - coreR - 2);
-            ctx.moveTo(origin.x, origin.y + coreR + 2); ctx.lineTo(origin.x, origin.y + coreR + 7);
-            ctx.moveTo(origin.x - coreR - 7, origin.y); ctx.lineTo(origin.x - coreR - 2, origin.y);
-            ctx.moveTo(origin.x + coreR + 2, origin.y); ctx.lineTo(origin.x + coreR + 7, origin.y);
-            ctx.stroke();
-
-            const subjTxt = String(this._payload.subject || '').toUpperCase().split('').join('\u200A');
-            ctx.font = '500 9.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
-            ctx.fillStyle = cols.coreLbl;
-            ctx.fillText(subjTxt, origin.x, origin.y + coreR + 18);
-
-            if (labelObstacles && orreryAlpha > 0.2) {
-                const coreBox = {
-                    label: String(this._payload.subject || '').toUpperCase(),
-                    x: origin.x - Math.max(40, coreR + 24),
-                    y: origin.y - coreR - 10,
-                    w: Math.max(80, (coreR + 24) * 2),
-                    h: coreR * 2 + 38,
-                };
-                labelObstacles.push(coreBox);
-                headerRects.push(coreBox);
-            }
-            ctx.restore();
-        }
-
-        // 5. Flow Flight-Path Spline
-        if (this._flowMode && this._flowPath.length > 0) {
-            ctx.save();
-            const pts = [];
-            for (let i = 0; i < this._flowPath.length; i++) {
-                const nd = this._nodeByKey.get(this._flowPath[i]);
-                if (nd) pts.push(this._worldToScreen(nd.x, nd.y));
-            }
-            if (pts.length >= 2) {
-                ctx.beginPath();
-                ctx.moveTo(pts[0].x, pts[0].y);
-                for (let i = 1; i < pts.length; i++) {
-                    const prev = pts[i - 1];
-                    const cur = pts[i];
-                    const mx = (prev.x + cur.x) * 0.5;
-                    const my = (prev.y + cur.y) * 0.5;
-                    const dx = cur.x - prev.x;
-                    const dy = cur.y - prev.y;
-                    ctx.quadraticCurveTo(mx - dy * 0.14, my + dx * 0.14, cur.x, cur.y);
-                }
-                ctx.strokeStyle = cols.flowSpline;
-                ctx.lineWidth = 1.8;
-                ctx.setLineDash([6, 6]);
-                ctx.lineDashOffset = reduced ? 0 : -t * 24;
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
-            ctx.restore();
-        }
-
-        // 6. Search Sighting Beam
-        if (searchActive && this._topSearchKey) {
-            const topNd = this._nodeByKey.get(this._topSearchKey);
-            if (topNd) {
-                const p = this._worldToScreen(topNd.x, topNd.y);
-                ctx.save();
-                ctx.beginPath();
-                ctx.moveTo(w * 0.5, 24);
-                ctx.lineTo(p.x, p.y);
-                ctx.setLineDash([3, 5]);
-                ctx.strokeStyle = cols.beam;
-                ctx.lineWidth = 1;
-                ctx.stroke();
-                ctx.setLineDash([]);
-                ctx.restore();
-            }
-        }
-
-        // 7. Draw Chapter Planetary Star-Nodes (pre-baked sprites + batched moons)
-        const labelItems = this._labelsDirty ? [] : null;
-        const nodeScale = Math.min(1.25, Math.max(0.8, scale));
-        const critMoonPts = [];
-        const flowMoonPts = [];
-
-        for (let i = 0; i < this._nodes.length; i++) {
-            const nd = this._nodes[i];
-            const p = this._worldToScreen(nd.x, nd.y);
-            nd.sx = p.x;
-            nd.sy = p.y;
-
-            const isMatched = !searchActive || this._searchMatches.has(nd.key);
-            const isHovered = nd.key === this._hoveredKey;
-            const isLocked = nd.key === this._lockedKey;
-            const flowIdx = this._flowMode ? this._flowPath.indexOf(nd.key) : -1;
-            const isFlowSelected = flowIdx >= 0;
-
-            const dimFactor = isMatched ? 1 : 0.16;
-            const starR = nd.starR * nodeScale * (1 + nd.hoverSpring * 0.16);
-            const untouched = nd.qCount === 0 || (nd.attempted === 0 && nd.solved === 0);
-            const critical = !untouched && (nd.dueErrors > 0 || (nd.health < 45 && nd.hitPct < 60));
-            const mastered = !untouched && !critical && nd.health >= 75 && (nd.doneFrac >= 0.7 || nd.hitPct >= 80);
-
-            ctx.globalAlpha = dimFactor;
-
-            // Single clean inclined planetary hairline ring (gently precessing)
-            const tilt = nd.ringTilt + (reduced ? 0 : Math.sin(t * 0.3 + nd.phase) * 0.08);
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y, starR * 1.85, starR * 0.48, tilt, 0, Math.PI * 2);
-            ctx.strokeStyle = isFlowSelected ? cols.planetRingFlow : (untouched ? cols.planetRingUntouched : cols.planetRingIdle);
-            ctx.lineWidth = 0.68;
-            ctx.stroke();
-
-            // Mastered delicate outer halo ring + subtle 4 cardinal ticks
-            if (mastered && !nd.isMock) {
-                const mr = starR + 5.0;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, mr, 0, Math.PI * 2);
-                ctx.strokeStyle = cols.masterOuterRing;
-                ctx.lineWidth = 0.65;
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.moveTo(p.x, p.y - mr - 1.8); ctx.lineTo(p.x, p.y - mr + 0.6);
-                ctx.moveTo(p.x, p.y + mr - 0.6); ctx.lineTo(p.x, p.y + mr + 1.8);
-                ctx.moveTo(p.x - mr - 1.8, p.y); ctx.lineTo(p.x - mr + 0.6, p.y);
-                ctx.moveTo(p.x + mr - 0.6, p.y); ctx.lineTo(p.x + mr + 1.8, p.y);
-                ctx.strokeStyle = cols.covArcOk;
-                ctx.lineWidth = 0.75;
-                ctx.stroke();
-            }
-
-            // Critical subtle dashed warning reticle ring
-            if (critical && !nd.isMock) {
-                const cr = starR + 4.8 + (reduced ? 0 : Math.sin(t * 2.4 + nd.phase) * 0.5);
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, cr, 0, Math.PI * 2);
-                ctx.setLineDash([2.5, 4]);
-                ctx.strokeStyle = cols.critRing;
-                ctx.lineWidth = 0.75;
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
-
-            // Luminous coverage resolution arc + subtle endpoint pip
-            if (nd.doneFrac > 0.01) {
-                const covR = starR + 3.1;
-                const endAng = -Math.PI * 0.5 + Math.PI * 2 * nd.doneFrac;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, covR, -Math.PI * 0.5, endAng);
-                ctx.strokeStyle = isFlowSelected ? cols.covArcFlow : (mastered ? cols.covArcOk : cols.covArc);
-                ctx.lineWidth = 1.25;
-                ctx.stroke();
-
-                if (nd.doneFrac < 0.99) {
-                    ctx.beginPath();
-                    ctx.arc(p.x + Math.cos(endAng) * covR, p.y + Math.sin(endAng) * covR, 1.25, 0, Math.PI * 2);
-                    ctx.fillStyle = cols.covTip;
-                    ctx.fill();
-                }
-            }
-
-            // Core body: sculpted astronomical starburst sprite / faceted diamond prism / double-hairline reticle
-            if (nd.isMock) {
-                ctx.save();
-                ctx.translate(p.x, p.y);
-                ctx.rotate(Math.PI * 0.25);
-                const dr = starR * 0.78;
-                const outerDr = starR * 1.18;
-                ctx.strokeStyle = cols.mockOuterFrame;
-                ctx.lineWidth = 0.75;
-                ctx.strokeRect(-outerDr, -outerDr, outerDr * 2, outerDr * 2);
-
-                ctx.fillStyle = untouched ? 'rgba(6,8,14,0.92)'
-                    : (isFlowSelected ? cols.mockFlowFill : (critical ? cols.mockCritFill : (mastered ? cols.mockMasterFill : cols.mockFill)));
-                ctx.strokeStyle = cols.mockStroke;
-                ctx.lineWidth = 1.05;
-                ctx.fillRect(-dr, -dr, dr * 2, dr * 2);
-                ctx.strokeRect(-dr, -dr, dr * 2, dr * 2);
-                if (!untouched) {
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(-dr * 0.34, -dr * 0.34, dr * 0.68, dr * 0.68);
-                }
-                ctx.restore();
-            } else if (untouched) {
-                const ur = starR * 0.94;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, ur, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(2, 3, 7, 0.92)';
-                ctx.fill();
-                ctx.strokeStyle = cols.untouchedStroke;
-                ctx.lineWidth = 1.0;
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, ur * 0.52, 0, Math.PI * 2);
-                ctx.strokeStyle = cols.untouchedInner;
-                ctx.lineWidth = 0.65;
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.moveTo(p.x, p.y - ur - 3); ctx.lineTo(p.x, p.y - ur + 1.5);
-                ctx.moveTo(p.x, p.y + ur - 1.5); ctx.lineTo(p.x, p.y + ur + 3);
-                ctx.moveTo(p.x - ur - 3, p.y); ctx.lineTo(p.x - ur + 1.5, p.y);
-                ctx.moveTo(p.x + ur - 1.5, p.y); ctx.lineTo(p.x + ur + 3, p.y);
-                ctx.strokeStyle = cols.untouchedStroke;
-                ctx.lineWidth = 0.7;
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
-                ctx.fillStyle = cols.untouchedDot;
-                ctx.fill();
-            } else if (sprites) {
-                const drawHalf = starR * (80 / 22);
-                const sprite = isFlowSelected ? sprites.flow : (critical ? sprites.crit : (mastered ? sprites.mastered : sprites.subj));
-                const ph = (critical && !reduced) ? drawHalf * (0.97 + 0.05 * Math.sin(t * 2.4 + nd.phase)) : drawHalf;
-                ctx.drawImage(sprite, p.x - ph, p.y - ph, ph * 2, ph * 2);
-            }
-
-            // Collect satellite moon positions (drawn in 2 batched paths after loop)
-            if (isMatched) {
-                const dueMoons = Math.min(4, nd.dueErrors);
-                for (let m = 0; m < dueMoons; m++) {
-                    const mOrbit = starR + 7.5;
-                    const mAng = nd.phase + m * ((Math.PI * 2) / Math.max(1, dueMoons)) + t * 0.85;
-                    critMoonPts.push(p.x + Math.cos(mAng) * mOrbit, p.y + Math.sin(mAng) * mOrbit);
-                }
-                if (nd.flowCount > 0 && !isFlowSelected) {
-                    const fOrbit = starR + 10.5;
-                    const fAng = -nd.phase - t * 0.48;
-                    flowMoonPts.push(p.x + Math.cos(fAng) * fOrbit, p.y + Math.sin(fAng) * fOrbit);
-                }
-            }
-
-            // Flow waypoint ring
-            if (isFlowSelected) {
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, starR + 7.5, 0, Math.PI * 2);
-                ctx.strokeStyle = cols.flowRing;
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
-            }
-
-            // Targeting 4-bracket reticle on hover / lock / search top match
-            if (isHovered || isLocked || (searchActive && nd.key === this._topSearchKey)) {
-                const rr = starR + 9.5;
-                const b = 4.5;
-                ctx.strokeStyle = isFlowSelected ? cols.reticleFlow : (isLocked ? cols.reticleLock : cols.reticleHover);
-                ctx.lineWidth = 1.25;
-                ctx.beginPath();
-                ctx.moveTo(p.x - rr, p.y - rr + b); ctx.lineTo(p.x - rr, p.y - rr); ctx.lineTo(p.x - rr + b, p.y - rr);
-                ctx.moveTo(p.x + rr - b, p.y - rr); ctx.lineTo(p.x + rr, p.y - rr); ctx.lineTo(p.x + rr, p.y - rr + b);
-                ctx.moveTo(p.x - rr, p.y + rr - b); ctx.lineTo(p.x - rr, p.y + rr); ctx.lineTo(p.x - rr + b, p.y + rr);
-                ctx.moveTo(p.x + rr - b, p.y + rr); ctx.lineTo(p.x + rr, p.y + rr); ctx.lineTo(p.x + rr, p.y + rr - b);
-                ctx.stroke();
-            }
-
-            // Arrival / birth radial ripple
-            if ((this._arrivalKey === nd.key || this._birthKey === nd.key) && !reduced) {
-                const endMs = this._arrivalKey === nd.key ? this._arrivalEndMs : this._birthEndMs;
-                const prog = _clamp(1 - (endMs - now) / 600, 0, 1);
-                const ripR = starR + 6 + prog * 28;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, ripR, 0, Math.PI * 2);
-                ctx.strokeStyle = _rgba(pal.ink, (1 - prog) * 0.75);
-                ctx.lineWidth = 1.4;
-                ctx.stroke();
-            }
-
-            if (labelItems) {
+        // Dirty-flagged, diffed DOM header + label updates (zero idle DOM churn)
+        if (this._labelsDirty) {
+            const safeTop = w <= 860 ? 124 : (w <= 1120 ? 90 : 76);
+            const safeInsets = {
+                left: 16,
+                right: 16,
+                top: safeTop,
+                bottom: this._flowMode ? 124 : (this._lockedKey ? 156 : 68),
+            };
+            const obstacles = this._syncHeadersAndObstacles(w, h, safeTop);
+            const labelItems = [];
+            for (let i = 0; i < this._nodes.length; i++) {
+                const nd = this._nodes[i];
+                const p = this._project3D(nd.x3, nd.y3 + nd.spireH * 0.4, nd.z3);
+                nd.sx = p.x;
+                nd.sy = p.y;
+                const isMatched = !searchActive || this._searchMatches.has(nd.key);
+                const isHovered = nd.key === this._hoveredKey;
+                const isLocked = nd.key === this._lockedKey;
+                const isFlowSelected = this._flowMode && this._flowPath.indexOf(nd.key) >= 0;
                 const el = this._labelEls.get(nd.key);
                 labelItems.push({
                     key: nd.key,
                     sx: p.x,
                     sy: p.y,
-                    starR,
+                    starR: nd.starR * 1.05,
                     fullW: el ? el._fullW : 100,
                     shortW: el ? el._shortW : 76,
                     labelH: el ? el._labelH : 22,
@@ -3254,45 +4037,8 @@ class AstrolabeGalaxyController {
                     forceVisible: isHovered || isLocked || isFlowSelected || (searchActive && isMatched),
                 });
             }
-        }
 
-        ctx.globalAlpha = 1;
-        if (critMoonPts.length) {
-            ctx.fillStyle = cols.critMoonHalo;
-            ctx.beginPath();
-            for (let i = 0; i < critMoonPts.length; i += 2) {
-                ctx.moveTo(critMoonPts[i] + 3.2, critMoonPts[i + 1]);
-                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 3.2, 0, Math.PI * 2);
-            }
-            ctx.fill();
-            ctx.fillStyle = cols.critMoon;
-            ctx.beginPath();
-            for (let i = 0; i < critMoonPts.length; i += 2) {
-                ctx.moveTo(critMoonPts[i] + 1.8, critMoonPts[i + 1]);
-                ctx.arc(critMoonPts[i], critMoonPts[i + 1], 1.8, 0, Math.PI * 2);
-            }
-            ctx.fill();
-        }
-        if (flowMoonPts.length) {
-            ctx.fillStyle = cols.flowMoon;
-            ctx.beginPath();
-            for (let i = 0; i < flowMoonPts.length; i += 2) {
-                ctx.moveTo(flowMoonPts[i] + 1.65, flowMoonPts[i + 1]);
-                ctx.arc(flowMoonPts[i], flowMoonPts[i + 1], 1.65, 0, Math.PI * 2);
-            }
-            ctx.fill();
-        }
-
-        // 8. Dirty-flagged, diffed DOM label updates (zero mutations during calm idle frames)
-        if (this._labelsDirty && labelItems) {
-            const safeInsets = {
-                left: 16,
-                right: 16,
-                top: 62,
-                bottom: this._flowMode ? 120 : (this._lockedKey ? 142 : 66),
-            };
-            this._unitHeaderRects = headerRects || [];
-            const placements = resolveLabelCollisions(labelItems, { width: w, height: h }, safeInsets, labelObstacles || []);
+            const placements = resolveLabelCollisions(labelItems, { width: w, height: h }, safeInsets, obstacles);
             for (const nd of this._nodes) {
                 const el = this._labelEls.get(nd.key);
                 const pl = placements.get(nd.key);
@@ -3354,6 +4100,7 @@ class AstrolabeGalaxyController {
         return {
             viewMode: this._viewMode,
             lens: this._lens,
+            rendererMode: this._rendererMode,
             active: this._active,
             flowMode: this._flowMode,
             flowPath: this._flowPath.slice(),

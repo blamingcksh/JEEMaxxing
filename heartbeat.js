@@ -7279,41 +7279,6 @@ export function returnToVoid() {
     else syncVoidState();
 }
 
-export function openPactFromVoid() {
-    closeNavMenu();
-    let subj = (AppState && AppState.currentSubject) || 'physics';
-    let availChapters = [];
-    try {
-        if (typeof window.__getLockinScopeCatalog === 'function') {
-            const cat = window.__getLockinScopeCatalog('flow');
-            if (cat) {
-                if (!(cat[subj] && cat[subj].totalEligible > 0)) {
-                    const alt = SUBJECTS.find(s => cat[s] && cat[s].totalEligible > 0);
-                    if (alt) subj = alt;
-                }
-                const list = (cat[subj] && cat[subj].chapters) || [];
-                availChapters = list.filter(c => c.count > 0).map(c => c.name);
-            }
-        }
-    } catch (_) {}
-
-    const ctx = {
-        subject: subj,
-        chapter: availChapters.length === 1 ? availChapters[0] : availChapters.join(' • '),
-        chapterSelection: availChapters.length > 1 ? availChapters : null,
-    };
-
-    if (typeof window.openLockinSetupModal === 'function') {
-        window.openLockinSetupModal('flow', ctx, () => {
-            if (availChapters.length > 0 && typeof window.__launchLockinScope === 'function') {
-                window.__launchLockinScope(ctx);
-            } else if (typeof window.__jmaxAppToast === 'function') {
-                window.__jmaxAppToast('Pact timer armed — open any subject to solve problems.');
-            }
-        });
-    }
-}
-
 export async function initHeartbeat() {
     if (_initialized) {
         tickClock();
@@ -7361,11 +7326,6 @@ export async function initHeartbeat() {
         if (vitalsBtn && !vitalsBtn.dataset.hbBound) {
             vitalsBtn.dataset.hbBound = '1';
             vitalsBtn.addEventListener('click', (e) => { e.stopPropagation(); try { HeartbeatAudio.playClick(); } catch (_) {} openVitals(); });
-        }
-        const pactBtn = document.getElementById('hb-pact-btn');
-        if (pactBtn && !pactBtn.dataset.hbBound) {
-            pactBtn.dataset.hbBound = '1';
-            pactBtn.addEventListener('click', (e) => { e.stopPropagation(); try { HeartbeatAudio.playClick(); } catch (_) {} openPactFromVoid(); });
         }
         const navBtn = document.getElementById('hb-nav-btn');
         if (navBtn && !navBtn.dataset.hbBound) {
@@ -7515,7 +7475,6 @@ export const Heartbeat = {
     syncVoidState,
     syncVitalsPfp: _syncVitalsPfp,
     returnToVoid,
-    openPactFromVoid,
     resetFromFlatline,
     interpolateSpectrum,
     recordFastWrongAttempt,

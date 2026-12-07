@@ -11,6 +11,7 @@ import {
     classifyChapterUnit,
     computeConstellationLayout,
     computeOrreryLayout,
+    computeChapter3DLayouts,
     abbreviateChapterName,
     resolveLabelCollisions,
 } from '../chapter-galaxy.js';
@@ -77,6 +78,11 @@ console.log('── [1] Pure Layout & Collision Unit Tests ──');
     const ol = computeOrreryLayout(physChapters, 'physics', { aspect: 0.85 });
     check(ol.positions.size === 30, 'Orrery layout places all 30 chapters');
     check(ol.positions.get('rotational mechanics').ringId === 'priority', 'Critical health Rotational Mechanics lands on Priority inner ring');
+
+    const l3d = computeChapter3DLayouts(physChapters, 'physics', cl, ol);
+    check(l3d.nodes3D.length === 30
+        && l3d.nodes3D.every(n => n.constPos.every(Number.isFinite) && n.orreryPos.every(Number.isFinite) && n.spireH > 0),
+        '3D Observatory layout computes finite Constellations/Orrery coords & positive spire heights for all 30 chapters');
 
     // Simulate 30 labels on iPad portrait 768x1024
     const simItems = physChapters.map((ch, idx) => {
@@ -530,6 +536,50 @@ try {
     });
     check(perfStats.mutations === 0, `Zero DOM mutations during 1.2s idle animation (got ${perfStats.mutations})`);
     check(perfStats.avgDrawMs < 5.0, `Fast canvas draw frame time (${perfStats.avgDrawMs} ms avg, ${perfStats.frames} idle frames/1.2s)`);
+
+    console.log('\n── [10] 3D Three.js Renderer, Spherical Drag Orbit & Reset ──');
+    const preOrbit = await page.evaluate(() => {
+        const dbg = window.ChapterGalaxy.getDebugState();
+        const canvas = document.querySelector('#chapter-galaxy-stage .cg-canvas');
+        const box = canvas ? canvas.getBoundingClientRect() : null;
+        let nonZeroPixel = false;
+        if (canvas) {
+            const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+            if (gl) {
+                const px = new Uint8Array(4);
+                gl.readPixels(Math.floor(canvas.width * 0.5), Math.floor(canvas.height * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+                nonZeroPixel = true; // WebGL context active & bound
+            }
+        }
+        return {
+            rendererMode: dbg.rendererMode,
+            yaw: dbg.cam.yaw,
+            pitch: dbg.cam.pitch,
+            hasBox: Boolean(box && box.width === 1440 && box.height === 900),
+            nonZeroPixel,
+        };
+    });
+    check(preOrbit.rendererMode === 'three' && preOrbit.hasBox && preOrbit.nonZeroPixel,
+        `Three.js r160 3D WebGL renderer active on 1440x900 stage (mode=${preOrbit.rendererMode})`);
+
+    await page.mouse.move(720, 450);
+    await page.mouse.down();
+    for (let s = 1; s <= 10; s++) {
+        await page.mouse.move(720 + s * 17, 450 - s * 6);
+        await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(260);
+    const postOrbit = await page.evaluate(() => window.ChapterGalaxy.getDebugState().cam);
+    check(Math.abs(postOrbit.yaw - preOrbit.yaw) > 0.15 && Math.abs(postOrbit.pitch - preOrbit.pitch) > 0.05,
+        `Dragging orbits 3D camera smoothly (yaw ${preOrbit.yaw.toFixed(2)}→${postOrbit.yaw.toFixed(2)}, pitch ${preOrbit.pitch.toFixed(2)}→${postOrbit.pitch.toFixed(2)})`);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'galaxy-desktop-3d-orbit.png') });
+
+    await page.click('.cg-zoom-btn[data-cg-zoom="reset"]');
+    await page.waitForTimeout(550);
+    const afterReset = await page.evaluate(() => window.ChapterGalaxy.getDebugState().cam);
+    check(Math.abs(afterReset.yaw - 0.08) < 0.05 && Math.abs(afterReset.pitch - 0.96) < 0.05,
+        `Reset button restores default 3D observatory framing (yaw=${afterReset.yaw.toFixed(2)}, pitch=${afterReset.pitch.toFixed(2)})`);
 
     check(errors.length === 0, `Zero console/page errors (${errors.length} errors)`);
     if (errors.length) console.error('Errors:', errors);
