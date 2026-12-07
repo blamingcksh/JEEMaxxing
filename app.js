@@ -1872,6 +1872,7 @@ export function openChapterDetail(ch, opts) {
     AppState.currentChapterSelection = null;
     AppState.currentChapter = ch;
     AppState.currentFilter = 'all';
+    _clearQbSearchState();
     // ── Go directly to question list — the chapter detail view is deprecated.
     // Mode buttons + feed button are injected inline into the question-list header.
     _renderModeButtonsIntoChapterDetail();
@@ -6017,6 +6018,196 @@ function _reticleSvg(hitPct, doneFrac, small = false) {
         `</svg>`;
 }
 
+const QB_VIEW_LS_KEY = 'jeemax_qbank_view';
+let _qbViewMode = 'grid';
+try {
+    if (typeof localStorage !== 'undefined') {
+        const savedQbView = localStorage.getItem(QB_VIEW_LS_KEY);
+        if (savedQbView === 'grid' || savedQbView === 'ledger') _qbViewMode = savedQbView;
+    }
+} catch (_) {}
+let _qbSearchQuery = '';
+let _qbSearchTimer = null;
+
+function _clearQbSearchState() {
+    _qbSearchQuery = '';
+    if (_qbSearchTimer) { clearTimeout(_qbSearchTimer); _qbSearchTimer = null; }
+    if (typeof document !== 'undefined') {
+        const inp = document.getElementById('qb-search-input');
+        if (inp) inp.value = '';
+        const clr = document.getElementById('qb-search-clear');
+        if (clr) clr.hidden = true;
+    }
+}
+
+function _questionTierCode(q) {
+    const qElo = Number(q && q.qElo);
+    if (!Number.isFinite(qElo) || qElo <= 0) return '';
+    if (qElo === 1200 && (!q.qEloSource || q.qEloSource === 'uncalibrated')) return '';
+    try {
+        const band = getEloBand(qElo);
+        if (band === 'T1_FOUNDATION') return 'T1';
+        if (band === 'T2_CORE_MAINS') return 'T2';
+        if (band === 'T3_STD_MAINS') return 'T3';
+        if (band === 'T4_ADV_EASY') return 'T4';
+        if (band === 'T5_PAPER_ADV') return 'T5';
+        if (band === 'T6_ELITE') return 'T6';
+        if (band === 'T7_OLYMP') return 'T7';
+    } catch (_) {}
+    return qElo < 800 ? 'T1' : (qElo > 2550 ? 'T7' : 'T3');
+}
+
+function _cleanQuestionSnippet(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    let s = raw.replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    s = s
+        .replace(/\$\$/g, ' ')
+        .replace(/\$/g, '')
+        .replace(/\\(?:left|right|mathrm|text|textbf|mathbf|boldsymbol)\b/g, '')
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1/$2)')
+        .replace(/\\(?:vec|hat|bar|overline)\{([^}]+)\}/g, '$1')
+        .replace(/\\(?:cdot|times)/g, (m) => (m.endsWith('cdot') ? '·' : '×'))
+        .replace(/\^\\circ|\\circ/g, '°')
+        .replace(/\\theta/g, 'θ')
+        .replace(/\\alpha/g, 'α')
+        .replace(/\\beta/g, 'β')
+        .replace(/\\gamma/g, 'γ')
+        .replace(/\\delta/g, 'δ')
+        .replace(/\\Delta/g, 'Δ')
+        .replace(/\\omega/g, 'ω')
+        .replace(/\\pi/g, 'π')
+        .replace(/\\le(?:q)?/g, '≤')
+        .replace(/\\ge(?:q)?/g, '≥')
+        .replace(/\\neq/g, '≠')
+        .replace(/[{}]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (s.length > 180) s = s.slice(0, 178).trimEnd() + '…';
+    return s;
+}
+
+function _syncQbViewUi() {
+    if (typeof document === 'undefined') return;
+    const view = document.getElementById('practice-question-list-view');
+    if (view) view.setAttribute('data-qb-view', _qbViewMode);
+    const seg = document.getElementById('qb-view-seg');
+    if (seg && typeof seg.querySelectorAll === 'function') {
+        seg.querySelectorAll('[data-qb-view-btn]').forEach(btn => {
+            const on = btn.getAttribute('data-qb-view-btn') === _qbViewMode;
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-pressed', String(on));
+        });
+    }
+}
+
+function _syncQbFilterUi(counts, locked) {
+    if (typeof document === 'undefined') return;
+    const c = counts || { all: 0, unsolved: 0, solved: 0, wrong: 0 };
+    const map = {
+        all: 'qb-fc-all',
+        unsolved: 'qb-fc-unsolved',
+        solved: 'qb-fc-solved',
+        wrong: 'qb-fc-wrong',
+    };
+    for (const k of Object.keys(map)) {
+        const el = document.getElementById(map[k]);
+        if (el) el.textContent = String(c[k] || 0);
+    }
+    const seg = document.getElementById('qb-filter-seg');
+    const cur = AppState.currentFilter || 'all';
+    if (seg && typeof seg.querySelectorAll === 'function') {
+        seg.querySelectorAll('[data-qb-filter]').forEach(btn => {
+            const on = btn.getAttribute('data-qb-filter') === cur;
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-pressed', String(on));
+            btn.disabled = !!locked;
+        });
+    }
+}
+
+function _voidPlatePlaceholderSvg() {
+    return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='96' viewBox='0 0 160 96'><rect width='160' height='96' rx='2' fill='%2304060b'/><path d='M12 22V12h10M138 12h10v10M12 74v10h10M138 84h10V74' fill='none' stroke='%239fd4ff' stroke-opacity='0.42' stroke-width='1.1' stroke-linecap='round'/><circle cx='80' cy='40' r='16' fill='none' stroke='%239fd4ff' stroke-opacity='0.26' stroke-width='1' stroke-dasharray='2 3'/><circle cx='80' cy='40' r='1.8' fill='%23bce4ff' fill-opacity='0.65'/><text x='80' y='73' fill='%238fb5dc' font-family='monospace' font-size='8' letter-spacing='1.4' text-anchor='middle'>ACQUIRING PLATE…</text></svg>";
+}
+
+function _voidEmptyReticleSvg() {
+    return `<svg class="qb-empty-svg" width="52" height="52" viewBox="0 0 56 56" fill="none" aria-hidden="true">` +
+        `<circle cx="28" cy="28" r="22" stroke="rgba(182, 208, 240, 0.22)" stroke-width="1" stroke-dasharray="2 3.5"/>` +
+        `<circle cx="28" cy="28" r="12" stroke="rgba(190, 232, 255, 0.40)" stroke-width="1"/>` +
+        `<path d="M28 2v7M28 47v7M2 28h7M47 28h7" stroke="rgba(190, 232, 255, 0.48)" stroke-width="1.1" stroke-linecap="round"/>` +
+        `<circle cx="28" cy="28" r="2.2" fill="rgba(190, 232, 255, 0.78)"/>` +
+        `</svg>`;
+}
+
+export function setQuestionBankView(mode) {
+    const next = mode === 'ledger' ? 'ledger' : 'grid';
+    _qbViewMode = next;
+    try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(QB_VIEW_LS_KEY, next);
+    } catch (_) {}
+    _syncQbViewUi();
+}
+
+export function setQuestionFilter(val) {
+    if (window.__pomodoro && window.__pomodoro.isRunning()) return;
+    const filterEl = document.getElementById('question-filter');
+    if (filterEl) filterEl.value = val || 'all';
+    applyFilter();
+}
+
+export function setQuestionBankSearch(val) {
+    const raw = String(val == null ? '' : val);
+    const clr = document.getElementById('qb-search-clear');
+    if (clr) clr.hidden = !raw;
+    clearTimeout(_qbSearchTimer);
+    _qbSearchTimer = setTimeout(() => {
+        _qbSearchQuery = raw.trim().toLowerCase();
+        showQuestionList();
+    }, 120);
+}
+
+export function clearQuestionBankSearch() {
+    _clearQbSearchState();
+    showQuestionList();
+}
+
+export function resetQuestionBankFilters() {
+    _clearQbSearchState();
+    AppState.currentFilter = 'all';
+    const filterEl = document.getElementById('question-filter');
+    if (filterEl) filterEl.value = 'all';
+    showQuestionList();
+}
+
+try {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+        && typeof window !== 'undefined' && !window.__qbKeysWired) {
+        window.__qbKeysWired = true;
+        document.addEventListener('keydown', (e) => {
+            try {
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                const qView = document.getElementById('practice-question-list-view');
+                const pView = document.getElementById('view-practice');
+                if (!qView || !qView.classList.contains('active') || !pView || !pView.classList.contains('active')) return;
+                if (document.querySelector('.modal-overlay.active')) return;
+                const t = e.target;
+                const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+                if (typing) {
+                    if (e.key === 'Escape' && t.id === 'qb-search-input') {
+                        if (t.value) clearQuestionBankSearch();
+                        else t.blur();
+                    }
+                    return;
+                }
+                if (e.key === '/') {
+                    const inp = document.getElementById('qb-search-input');
+                    if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
+                }
+            } catch (_) {}
+        });
+    }
+} catch (_) {}
+
 export function showQuestionList() {
     // Establish a clean baseline filter configuration if the current filter
     // is falsy/unassigned. Without this, a stale or undefined currentFilter
@@ -6024,6 +6215,21 @@ export function showQuestionList() {
     // fall through every branch below and render a confusing "no questions"
     // state even when questions exist.
     AppState.currentFilter = AppState.currentFilter || 'all';
+
+    const qListView = document.getElementById('practice-question-list-view');
+    const subjKey = (AppState.currentSubject || 'physics').toLowerCase();
+    if (qListView) qListView.setAttribute('data-subject', subjKey);
+    _syncQbViewUi();
+
+    const subjDotEl = document.getElementById('qb-subj-dot');
+    if (subjDotEl) {
+        subjDotEl.className = 'qb-subj-dot ' + (subjKey === 'chemistry' ? 'is-c' : (subjKey === 'maths' ? 'is-m' : 'is-p'));
+    }
+    const kickerEl = document.getElementById('qb-subject-kicker');
+    if (kickerEl) {
+        const isMockCtx = AppState.currentChapter === '🧪 Tests' || isMockChapterName(AppState.currentChapter);
+        kickerEl.textContent = `${subjKey.toUpperCase()} // ${isMockCtx ? 'MOCK TRANSIT' : 'QUESTION ARCHIVE'}`;
+    }
 
     const selectedChapters = Array.isArray(AppState.currentChapterSelection) && AppState.currentChapterSelection.length
         ? AppState.currentChapterSelection : [AppState.currentChapter];
@@ -6038,6 +6244,24 @@ export function showQuestionList() {
         }
     }
     let chapterQuestions = AppState.questionBank.filter(q => q.subject === AppState.currentSubject && selectedChapters.some(ch => _chaptersMatch(q.chapter, ch)));
+    const filterLocked = !!(window.__pomodoro && window.__pomodoro.isRunning());
+    const filterCounts = {
+        all: chapterQuestions.length,
+        unsolved: chapterQuestions.filter(q => q.status === 'unsolved').length,
+        solved: chapterQuestions.filter(q => q.status === 'solved').length,
+        wrong: chapterQuestions.filter(q => q.status === 'wrong' || q.status === 'error').length,
+    };
+    _syncQbFilterUi(filterCounts, filterLocked);
+
+    const filterEl = document.getElementById('question-filter');
+    if (filterEl) {
+        filterEl.value = AppState.currentFilter;
+        // Locked while a pomodoro / stopwatch session is live.
+        filterEl.disabled = filterLocked;
+    }
+
+    const resultMetaEl = document.getElementById('qb-result-meta');
+
     if (!chapterQuestions.length) {
         // ── Empty chapter: MUST wipe the previous chapter's content ──
         // The old early-return left the last rendered chapter's cards + stats
@@ -6050,11 +6274,17 @@ export function showQuestionList() {
         if (statsRow) statsRow.style.display = 'none';
         const titleEl = document.getElementById('question-list-title');
         if (titleEl) titleEl.textContent = `${AppState.currentChapter || 'Chapter'} · Empty`;
+        if (resultMetaEl) resultMetaEl.textContent = '0 PLATES';
         const container = document.getElementById('questions-grid-container');
         if (container) {
             const empty = document.createElement('div');
             empty.className = 'questions-grid-empty';
-            empty.innerHTML = `<div class="qge-icon"><svg class="g" style="width:28px;height:28px;" aria-hidden="true"><use href="#g-archive"></use></svg></div><div class="qge-title">No questions in this chapter yet</div><div class="qge-sub">Tap <strong>Feed</strong> to paste or upload questions into <strong>${escapeHtml(AppState.currentChapter || 'this chapter')}</strong>.</div>`;
+            empty.innerHTML =
+                `${_voidEmptyReticleSvg()}` +
+                `<div class="qge-kicker">VOID ARCHIVE // EMPTY</div>` +
+                `<div class="qge-title">No questions in this chapter yet</div>` +
+                `<div class="qge-sub">Use <strong>+ Feed</strong> to ingest or paste questions into <strong>${escapeHtml(AppState.currentChapter || 'this chapter')}</strong>.</div>` +
+                `<button type="button" class="qge-cta" onclick="openModal('upload-modal')">+ FEED QUESTIONS</button>`;
             container.appendChild(empty);
         }
         showPracticeSubview('practice-question-list-view');
@@ -6072,52 +6302,66 @@ export function showQuestionList() {
         filteredQuestions = chapterQuestions.filter(q => q.status === 'wrong' || q.status === 'error');
     }
 
+    if (_qbSearchQuery) {
+        const needle = _qbSearchQuery;
+        filteredQuestions = filteredQuestions.filter((q, i) => {
+            const tier = _questionTierCode(q).toLowerCase();
+            const tags = Array.isArray(q.tags) ? q.tags.join(' ') : '';
+            const hay = [
+                q.extractedText || '',
+                _cleanQuestionSnippet(q.extractedText || ''),
+                q.chapter || '',
+                tags,
+                tier,
+                q.status || '',
+                `q${i + 1}`,
+                `q ${String(i + 1).padStart(2, '0')}`,
+            ].join(' ').toLowerCase();
+            return hay.includes(needle);
+        });
+    }
+
     const titleEl = document.getElementById('question-list-title');
     if (titleEl) {
-        const chLabel = AppState.currentChapter ? `${AppState.currentChapter} · ` : '';
-        if (AppState.currentFilter === 'all') titleEl.textContent = chLabel + 'All Questions';
-        else if (AppState.currentFilter === 'unsolved') titleEl.textContent = chLabel + 'Untouched';
-        else if (AppState.currentFilter === 'solved') titleEl.textContent = chLabel + 'Verified';
-        else if (AppState.currentFilter === 'wrong') titleEl.textContent = chLabel + 'Flagged';
+        titleEl.textContent = AppState.currentChapter || 'All Questions';
+    }
+    if (resultMetaEl) {
+        resultMetaEl.textContent = filteredQuestions.length === chapterQuestions.length
+            ? `${chapterQuestions.length} PLATES`
+            : `${filteredQuestions.length} OF ${chapterQuestions.length} PLATES`;
     }
 
-    const filterEl = document.getElementById('question-filter');
-    if (filterEl) {
-        filterEl.value = AppState.currentFilter;
-        // Locked while a pomodoro / stopwatch session is live.
-        filterEl.disabled = !!(window.__pomodoro && window.__pomodoro.isRunning());
-    }
-
-    const chapterSolved = chapterQuestions.filter(q => q.status === 'solved').length;
+    const chapterSolved = filterCounts.solved;
+    const chapterFlagged = filterCounts.wrong;
     // ── Accuracy is based on the FIRST attempt of each question ONLY.
     // Re-solving a question (from the error matrix or question practice) does
     // NOT change the accuracy — only the first attempt counts. The first-attempt
     // result is locked in `q.firstAttemptResult` on the very first practice; if
     // that field is missing we derive it from the earliest historyLog.
-   // ── Accuracy is based on the FIRST attempt of each question ONLY.
-    // FIX: Use chapterQuestions so filtering cards doesn't break global chapter metrics
     const firstAttempted = chapterQuestions.filter(q => {
         const r = _firstAttemptResult(q);
         return r === 'correct' || r === 'incorrect';
     });
     const firstCorrect = firstAttempted.filter(q => _firstAttemptResult(q) === 'correct').length;
     const accuracy = firstAttempted.length > 0 ? Math.round((firstCorrect / firstAttempted.length) * 100) : 0;
-    
+
     // Average time is averaged only over questions that actually logged a time.
-    // FIX: Use chapterQuestions here as well to preserve the macro chapter velocity average
     const timedQuestions = chapterQuestions.filter(q => q.timeTaken > 0);
     const avgTime = timedQuestions.length > 0 ? Math.round(timedQuestions.reduce((sum, q) => sum + (q.timeTaken || 0), 0) / timedQuestions.length) : 0;
 
     const statsRow = document.getElementById('stats-row');
     if (statsRow) {
-        statsRow.style.display = 'flex';
+        statsRow.style.display = 'grid';
         const completion = chapterQuestions.length > 0 ? chapterSolved / chapterQuestions.length : 0;
+        const accTone = firstAttempted.length === 0 ? 'is-muted' : (accuracy >= 80 ? 'is-ok' : (accuracy >= 50 ? 'is-warn' : 'is-crit'));
+        const flagTone = chapterFlagged > 0 ? 'is-warn' : 'is-ok';
         statsRow.innerHTML = `
             <div class="qm-reticle-wrap">${_reticleSvg(accuracy, completion)}</div>
             <div class="qm-readouts">
-                <span class="qm-readout"><b>${accuracy}<em>%</em></b>HIT RATE</span>
+                <span class="qm-readout ${accTone}"><b>${firstAttempted.length > 0 ? accuracy : '—'}${firstAttempted.length > 0 ? '<em>%</em>' : ''}</b>HIT RATE</span>
                 <span class="qm-readout"><b>${chapterSolved}/${chapterQuestions.length}</b>RESOLVED</span>
-                <span class="qm-readout"><b>${_mmss(avgTime)}</b>AVG</span>
+                <span class="qm-readout"><b>${timedQuestions.length > 0 ? _mmss(avgTime) : '—:—'}</b>AVG PACE</span>
+                <span class="qm-readout ${flagTone}"><b>${chapterFlagged}</b>FLAGGED</span>
             </div>
         `;
     }
@@ -6129,6 +6373,8 @@ export function showQuestionList() {
     filteredQuestions.forEach((q, idx) => {
         const statusClass = q.status === 'solved' ? 'status-solved' : (q.status === 'error' ? 'status-failed' : (q.status === 'wrong' ? 'status-wrong' : 'status-unsolved'));
         const statusText = q.status === 'solved' ? 'VERIFIED' : (q.status === 'error' ? 'FAILED' : (q.status === 'wrong' ? 'FLAGGED' : 'UNTOUCHED'));
+        const tierCode = _questionTierCode(q);
+        const typeTag = q.type === 'mcq' ? 'MCQ' : (q.type === 'numeric' ? 'NUM' : 'TEXT');
         let timeDisplay = '';
         if (q.timeTaken) {
             const _delta = timedQuestions.length >= 2 ? Math.round(q.timeTaken - avgTime) : null;
@@ -6138,38 +6384,37 @@ export function showQuestionList() {
 
         const _hasCardImage = !!((q.imageDataUrl && q.imageDataUrl.length > 100) || q.driveImageId);
         let imgHtml = '';
-// Always render a lightweight placeholder; initPracticeLazyLoaders() swaps
-// in the real image (in-memory bank or Drive) only when the card nears the
-// viewport — keeps the DOM free of hundreds of embedded base64 blobs.
-if (_hasCardImage) {
-    imgHtml = `<img data-drive-id="${q.driveImageId || ''}" data-qid="${q.id}" class="lazy-practice-img" decoding="async" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='90' viewBox='0 0 140 90'><rect width='140' height='90' rx='8' fill='%23090B11'/><path d='M10 20V10h10M120 10h10v10M10 70v10h10M120 80h10V70' fill='none' stroke='%23E5C07B' stroke-opacity='0.45' stroke-width='1.2' stroke-linecap='round'/><circle cx='70' cy='38' r='16' fill='none' stroke='%23E5C07B' stroke-opacity='0.28' stroke-width='1' stroke-dasharray='2 3'/><circle cx='70' cy='38' r='2' fill='%23E5C07B' fill-opacity='0.55'/><text x='70' y='69' fill='%23B89B62' font-family='monospace' font-size='8' letter-spacing='1.1' text-anchor='middle'>ACQUIRING PLATE…</text></svg>" style="max-width:100%; border-radius:8px;">`;
-} else {
-    // Elegant left-aligned text layout with a line clamp to keep card heights uniform on the grid sheet
-    imgHtml = `
-        <div style="
-            padding: 12px; 
-            font-size: 13px; 
-            color: #cbd5e1; 
-            text-align: left; 
-            line-height: 1.5; 
-            max-height: 110px; 
-            overflow: hidden; 
-            display: -webkit-box; 
-            -webkit-line-clamp: 4; 
-            -webkit-box-orient: vertical;
-            white-space: normal;
-        ">
-            ${escapeHtml(q.extractedText || 'No text or visual asset saved.')}
-        </div>`;
-}
+        // Always render a lightweight placeholder; initPracticeLazyLoaders() swaps
+        // in the real image (in-memory bank or Drive) only when the card nears the
+        // viewport — keeps the DOM free of hundreds of embedded base64 blobs.
+        if (_hasCardImage) {
+            imgHtml = `<img data-drive-id="${q.driveImageId || ''}" data-qid="${q.id}" class="lazy-practice-img" decoding="async" src="${LAZY_IMG_PLACEHOLDER}" alt="Question plate ${idx + 1}">`;
+        } else {
+            const snippet = _cleanQuestionSnippet(q.extractedText || '');
+            imgHtml = `<div class="qb-text-preview">${escapeHtml(snippet || 'No text or visual asset saved.')}</div>`;
+        }
 
         let card = document.createElement('div');
         card.className = 'question-card';
+        card.setAttribute('data-status', q.status || 'unsolved');
         card.innerHTML = `
-            <div class="card-close-btn" onclick="event.stopPropagation(); deleteQuestion('${q.id}')" title="Delete Question" style="position: absolute; top: 12px; right: 4px; cursor: pointer; font-size: 18px; color: #4a4a6a; z-index: 5; line-height: 0.8;">×</div>
-            <div class="qm-card-head"><span class="qm-card-id">Q ${String(idx + 1).padStart(2, '0')}</span><span class="qm-card-tools"><button type="button" class="qm-card-edit" aria-label="Edit question ${idx + 1}" onclick="event.stopPropagation(); openEditQuestionModal('${q.id}')">EDIT</button><span class="status-badge ${statusClass}">${statusText}</span></span></div>
+            <div class="qm-card-head">
+                <span class="qm-card-id-group">
+                    <span class="qm-card-id">Q ${String(idx + 1).padStart(2, '0')}</span>
+                    ${tierCode ? `<span class="qb-tier-chip is-${tierCode.toLowerCase()}">${tierCode}</span>` : ''}
+                    <span class="qb-type-chip">${typeTag}</span>
+                </span>
+                <span class="qm-card-tools">
+                    <span class="status-badge ${statusClass}">${statusText}</span>
+                    <button type="button" class="qm-card-edit" aria-label="Edit question ${idx + 1}" onclick="event.stopPropagation(); openEditQuestionModal('${q.id}')">EDIT</button>
+                    <button type="button" class="card-close-btn" onclick="event.stopPropagation(); deleteQuestion('${q.id}')" title="Delete Question" aria-label="Delete question ${idx + 1}">×</button>
+                </span>
+            </div>
             <div class="question-preview-text${_hasCardImage ? '' : ' is-text'}">${imgHtml}</div>
-            ${timeDisplay}
+            <div class="qb-card-foot">
+                ${timeDisplay || '<div class="q-time is-empty">UNATTEMPTED</div>'}
+                <span class="qb-open-hint" aria-hidden="true">OPEN →</span>
+            </div>
         `;
         card.onclick = (e) => {
             if (e.target.closest('.card-close-btn, .qm-card-edit')) return;
@@ -6179,12 +6424,19 @@ if (_hasCardImage) {
     });
 
     // ── Filtered-empty state: chapter has questions but the active filter
-    // (Untouched / Clutched / Fumbled) matches none — show a hint instead of
-    // a silently blank grid. ──
+    // (Untouched / Verified / Flagged / Search) matches none — show a way back. ──
     if (filteredQuestions.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'questions-grid-empty';
-        empty.innerHTML = `<div class="qge-icon">🔍</div><div class="qge-title">No ${AppState.currentFilter} questions here</div><div class="qge-sub">Change the filter above or grind through the rest of the chapter.</div>`;
+        const reasonLabel = _qbSearchQuery
+            ? `No plates matching "${escapeHtml(_qbSearchQuery)}"`
+            : `No ${escapeHtml(AppState.currentFilter)} questions here`;
+        empty.innerHTML =
+            `${_voidEmptyReticleSvg()}` +
+            `<div class="qge-kicker">TELEMETRY FILTER // ZERO MATCHES</div>` +
+            `<div class="qge-title">${reasonLabel}</div>` +
+            `<div class="qge-sub">Reset the filter or search query to reveal all ${chapterQuestions.length} plates in this chapter.</div>` +
+            `<button type="button" class="qge-cta" onclick="resetQuestionBankFilters()">✕ RESET FILTERS</button>`;
         container.appendChild(empty);
     }
 
@@ -6194,7 +6446,7 @@ if (_hasCardImage) {
 
 // Tiny SVG used both as the initial placeholder AND as the "unloaded" state
 // for cards that have scrolled out of the viewport (frees the decoded bitmap).
-const LAZY_IMG_PLACEHOLDER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='90' viewBox='0 0 140 90'><rect width='140' height='90' rx='8' fill='%23090B11'/><path d='M10 20V10h10M120 10h10v10M10 70v10h10M120 80h10V70' fill='none' stroke='%23E5C07B' stroke-opacity='0.45' stroke-width='1.2' stroke-linecap='round'/><circle cx='70' cy='38' r='16' fill='none' stroke='%23E5C07B' stroke-opacity='0.28' stroke-width='1' stroke-dasharray='2 3'/><circle cx='70' cy='38' r='2' fill='%23E5C07B' fill-opacity='0.55'/><text x='70' y='69' fill='%23B89B62' font-family='monospace' font-size='8' letter-spacing='1.1' text-anchor='middle'>ACQUIRING PLATE…</text></svg>";
+const LAZY_IMG_PLACEHOLDER = _voidPlatePlaceholderSvg();
 
 let _practiceImgObserver = null;
 let _practicePrefetching = false;
@@ -6239,6 +6491,10 @@ export function initPracticeLazyLoaders() {
     if (grid && !grid._practiceSweepBound) {
         grid._practiceSweepBound = true;
         grid.addEventListener('scroll', schedulePracticeFreeSweep, { passive: true });
+    }
+    if (typeof window !== 'undefined' && !window.__qbWinSweepBound) {
+        window.__qbWinSweepBound = true;
+        window.addEventListener('scroll', schedulePracticeFreeSweep, { passive: true });
     }
 
     // Kick off a background prefetch of Drive-hosted images so scrolling is
@@ -10952,6 +11208,7 @@ function _renderModeButtonsIntoChapterDetail() {
     const existing = document.getElementById('btn-mode-flow');
     if (existing) {
         existing.title = 'Flow · intensity 0–100 · 98+ is Hardcore';
+        existing.classList.toggle('is-has-pool', flowSnap.count > 0);
         return;
     }
 
@@ -10961,7 +11218,7 @@ function _renderModeButtonsIntoChapterDetail() {
     feed.id = 'btn-mode-feed';
     feed.className = 'mode-text-btn';
     feed.title = 'Upload or paste questions';
-    feed.textContent = 'Feed';
+    feed.textContent = '+ Feed';
     feed.onclick = () => openModal('upload-modal');
     row.appendChild(feed);
 
@@ -10975,7 +11232,7 @@ function _renderModeButtonsIntoChapterDetail() {
 
     const flow = document.createElement('button');
     flow.id = 'btn-mode-flow';
-    flow.className = 'mode-text-btn';
+    flow.className = 'mode-text-btn' + (flowSnap.count > 0 ? ' is-has-pool' : '');
     flow.title = 'Flow · intensity 0–100 · 98+ is Hardcore';
     flow.innerHTML = 'Flow <span class="mode-count" id="btn-mode-flow-count">' + flowSnap.count + '</span>';
     flow.onclick = () => { _ensureLockinSetup('flow'); _playModeSound('flow'); };
@@ -11007,6 +11264,7 @@ export function openMockTestChapter() {
     AppState.currentChapterSelection = mocks.slice();
     AppState.currentChapter = mocks.length === 1 ? mocks[0] : '🧪 Tests';
     AppState.currentFilter = 'all';
+    _clearQbSearchState();
     _renderModeButtonsIntoChapterDetail();
     showQuestionList();
 }
@@ -15089,6 +15347,11 @@ window.adjustCropChangePage = adjustCropChangePage;
 // resolve it. Without this, the function stays module-scoped and the filter
 // dropdown silently no-ops.
 window.applyFilter = applyFilter;
+window.setQuestionBankView = setQuestionBankView;
+window.setQuestionFilter = setQuestionFilter;
+window.setQuestionBankSearch = setQuestionBankSearch;
+window.clearQuestionBankSearch = clearQuestionBankSearch;
+window.resetQuestionBankFilters = resetQuestionBankFilters;
 window.openEditQuestionModal = openEditQuestionModal;
 window.saveEditQuestion = saveEditQuestion;
 window.startPracticeWithQuestion = startPracticeWithQuestion;

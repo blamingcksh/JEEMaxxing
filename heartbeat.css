@@ -18,10 +18,20 @@ body.hb-chapters-void {
     overflow: hidden !important;
 }
 
+body.hb-qbank-void,
+body.hb-vault-void {
+    background: #010103 !important;
+    overflow-x: hidden !important;
+}
+
 body.hb-void-active #obs-atmos,
 body.hb-void-active .obs-atmos,
 body.hb-chapters-void #obs-atmos,
-body.hb-chapters-void .obs-atmos {
+body.hb-chapters-void .obs-atmos,
+body.hb-qbank-void #obs-atmos,
+body.hb-qbank-void .obs-atmos,
+body.hb-vault-void #obs-atmos,
+body.hb-vault-void .obs-atmos {
     opacity: 0 !important;
     pointer-events: none !important;
 }
@@ -37,6 +47,17 @@ body.hb-chapters-void .main-content {
     height: 100vh !important;
     height: 100dvh !important;
     overflow: hidden !important;
+    background: transparent !important;
+}
+
+body.hb-qbank-void .app-container,
+body.hb-qbank-void .main-content,
+body.hb-vault-void .app-container,
+body.hb-vault-void .main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
     background: transparent !important;
 }
 
@@ -68,6 +89,10 @@ body.hb-chapters-void #practice-subject-view {
     left: 16px;
     z-index: 60;
     appearance: none;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
     background: rgba(6, 8, 13, 0.84);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -77,7 +102,7 @@ body.hb-chapters-void #practice-subject-view {
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.18em;
-    padding: 7px 12px;
+    padding: 0 12px;
     border-radius: 3px;
     cursor: pointer;
     transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
@@ -94,7 +119,7 @@ body.hb-void-active .hb-back-void-btn {
 }
 
 /* Give non-void views breathing room below the fixed [ ← VOID ] pill */
-body:not(.hb-void-active):not(.hb-chapters-void) .main-content {
+body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vault-void) .main-content {
     padding-top: calc(54px + env(safe-area-inset-top, 0px)) !important;
 }
 

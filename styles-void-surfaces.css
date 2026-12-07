@@ -1,0 +1,1987 @@
+/* ============================================================================
+   styles-void-surfaces.css — Obsidian Horological Observatory Surfaces
+   Scope: #practice-question-list-view (Question Bank) + #view-errors (The Vault)
+          + supporting clinical modals (#add-error-modal, #ai-dump-modal,
+          #edit-question-modal, #rename-chapter-modal).
+   Follows void-design-philosophy: #010103 optical chamber, hairline strokes
+   (0.6px–1.35px), JetBrains Mono tracked telemetry with tabular-nums,
+   sharp 2px–4px architectural radii, inverted xenon-white primary CTAs,
+   hover gating, coarse-pointer blur budget, and dynamic Home Vibe sync.
+   ============================================================================ */
+
+/* ── 1. Shared Void Surface Tokens & Optical Chamber ─────────────────────── */
+body[data-hb-vibe="aperture"] { --void-vibe: #7dd3fc; }
+body[data-hb-vibe="aether"]   { --void-vibe: #c4b5fd; }
+body[data-hb-vibe="kinetic"]  { --void-vibe: #6ee7b7; }
+body[data-hb-vibe="solstice"] { --void-vibe: #fcd34d; }
+
+#practice-question-list-view,
+#view-errors {
+  --void-vibe: #7dd3fc;
+  --vs-bg: #010103;
+  --vs-glass: rgba(5, 8, 14, 0.72);
+  --vs-glass-strong: rgba(5, 8, 14, 0.88);
+  --vs-surface: rgba(6, 9, 15, 0.86);
+  --vs-surface-hover: rgba(12, 17, 28, 0.94);
+  --vs-modal: rgba(6, 8, 13, 0.96);
+  --vs-hair: rgba(255, 255, 255, 0.12);
+  --vs-hair-soft: rgba(255, 255, 255, 0.08);
+  --vs-hair-hover: rgba(206, 232, 255, 0.36);
+  --vs-ink: #ffffff;
+  --vs-ink-2: rgba(232, 240, 255, 0.86);
+  --vs-ink-3: rgba(182, 208, 240, 0.56);
+  --vs-ink-muted: rgba(182, 208, 240, 0.40);
+  --vs-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --vs-sans: 'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Subject Triad */
+  --vs-phys: #4be2ff;
+  --vs-chem: #bd7dff;
+  --vs-math: #ffc65c;
+  --vs-subj: #4be2ff;
+
+  /* Clinical Health Spectrum */
+  --vs-xenon: #bce4ff;
+  --vs-ok: #6ee7b7;
+  --vs-silver: #86a2ff;
+  --vs-uv: #a864ff;
+  --vs-warn: #ff9436;
+  --vs-crit: #ff2b3d;
+}
+
+body[data-hb-vibe="aether"] #practice-question-list-view,
+body[data-hb-vibe="aether"] #view-errors   { --void-vibe: #c4b5fd; }
+body[data-hb-vibe="kinetic"] #practice-question-list-view,
+body[data-hb-vibe="kinetic"] #view-errors  { --void-vibe: #6ee7b7; }
+body[data-hb-vibe="solstice"] #practice-question-list-view,
+body[data-hb-vibe="solstice"] #view-errors { --void-vibe: #fcd34d; }
+
+#practice-question-list-view[data-subject="chemistry"],
+#view-errors .vault-shell[data-subject="chemistry"] { --vs-subj: var(--vs-chem); }
+#practice-question-list-view[data-subject="maths"],
+#view-errors .vault-shell[data-subject="maths"]     { --vs-subj: var(--vs-math); }
+#practice-question-list-view[data-subject="physics"],
+#view-errors .vault-shell[data-subject="physics"]   { --vs-subj: var(--vs-phys); }
+
+/* Fixed-chrome protection: prevent ancestor transforms from trapping fixed HUDs */
+body.hb-qbank-void #view-practice,
+body.hb-qbank-void #practice-question-list-view,
+body.hb-vault-void #view-errors {
+  will-change: auto !important;
+  animation: none !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: var(--vs-bg) !important;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Top obsidian fade scrim so scrolled items glide cleanly under fixed chrome */
+#practice-question-list-view.active::before,
+#view-errors.active::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(64px + env(safe-area-inset-top, 0px));
+  background: linear-gradient(180deg, rgba(1, 1, 3, 0.97) 0%, rgba(1, 1, 3, 0.82) 72%, rgba(1, 1, 3, 0) 100%);
+  pointer-events: none;
+  z-index: 38;
+}
+
+/* ── 2. Question Bank (#practice-question-list-view) ─────────────────────── */
+html[data-theme="observatory"] #practice-question-list-view.active {
+  display: block !important;
+  font-family: var(--vs-mono);
+  color: var(--vs-ink-2);
+}
+
+/* Floating Top Rail aligned with fixed [ ← VOID ] pill */
+html[data-theme="observatory"] #practice-question-list-view .practice-header {
+  position: fixed !important;
+  top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+  left: calc(108px + env(safe-area-inset-left, 0px)) !important;
+  right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+  z-index: 45 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  pointer-events: none;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .practice-header > * {
+  pointer-events: auto;
+}
+
+#practice-question-list-view .qb-top-left,
+#practice-question-list-view .qb-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+/* Top-rail glass buttons (matching .hb-back-void-btn & .hb-pill-btn) */
+#practice-question-list-view .qb-back-btn,
+#practice-question-list-view .chapter-rename-inline-btn,
+#practice-question-list-view #mode-buttons-row .mode-text-btn {
+  appearance: none !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 11px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair) !important;
+  border-bottom: 1px solid var(--vs-hair) !important;
+  background: var(--vs-glass) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--vs-ink-2) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none !important;
+  margin: 0 !important;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1) !important;
+}
+
+#practice-question-list-view .qb-back-btn:active,
+#practice-question-list-view .chapter-rename-inline-btn:active,
+#practice-question-list-view #mode-buttons-row .mode-text-btn:active {
+  transform: scale(0.97) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-question-list-view .qb-back-btn:hover,
+  #practice-question-list-view .chapter-rename-inline-btn:hover,
+  #practice-question-list-view #mode-buttons-row .mode-text-btn:hover {
+    color: #ffffff !important;
+    border-color: var(--vs-hair-hover) !important;
+    background: rgba(14, 20, 32, 0.88) !important;
+  }
+}
+
+#practice-question-list-view #mode-buttons-row {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin: 0 !important;
+}
+
+#practice-question-list-view #mode-buttons-row .mode-count {
+  color: var(--vs-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+#practice-question-list-view #mode-buttons-row #btn-mode-flow.is-has-pool {
+  background: rgba(190, 232, 255, 0.92) !important;
+  border-color: rgba(215, 242, 255, 0.95) !important;
+  color: #04070e !important;
+  font-weight: 600 !important;
+}
+
+#practice-question-list-view #mode-buttons-row #btn-mode-flow.is-has-pool .mode-count {
+  color: rgba(4, 7, 14, 0.72) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-question-list-view #mode-buttons-row #btn-mode-flow.is-has-pool:hover {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    color: #04070e !important;
+  }
+}
+
+/* Segmented Tracks (Grid/Ledger & Status Filters) */
+#practice-question-list-view .qb-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--vs-hair);
+  border-radius: 3px;
+  background: var(--vs-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-sizing: border-box;
+}
+
+#practice-question-list-view .qb-seg-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  height: 24px;
+  padding: 0 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--vs-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--vs-ink-3);
+  white-space: nowrap;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+#practice-question-list-view .qb-seg-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+#practice-question-list-view .qb-seg-btn.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(206, 232, 255, 0.28);
+}
+
+#practice-question-list-view .qb-seg-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-question-list-view .qb-seg-btn:hover:not(.is-active):not(:disabled) {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+.qb-fdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.qb-fdot.is-unsolved { background: var(--vs-silver); box-shadow: 0 0 6px rgba(134, 162, 255, 0.65); }
+.qb-fdot.is-solved   { background: var(--vs-ok); box-shadow: 0 0 6px rgba(110, 231, 183, 0.65); }
+.qb-fdot.is-wrong    { background: var(--vs-warn); box-shadow: 0 0 6px rgba(255, 148, 54, 0.65); }
+
+.qb-fc {
+  font-variant-numeric: tabular-nums;
+  color: var(--vs-ink-muted);
+  font-size: 8.5px;
+}
+
+#practice-question-list-view .qb-seg-btn.is-active .qb-fc {
+  color: var(--vs-xenon);
+}
+
+/* Centered Obsidian Stage */
+#practice-question-list-view .qb-stage {
+  width: min(1160px, 100%);
+  margin: 0 auto;
+  padding: calc(68px + env(safe-area-inset-top, 0px)) 24px calc(64px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+/* Open Horological Masthead */
+#practice-question-list-view .qb-masthead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+#practice-question-list-view .qb-kicker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+#practice-question-list-view .qb-rule {
+  width: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--vs-subj), transparent);
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+.qb-subj-dot,
+.vt-subj-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.qb-subj-dot.is-p, .vt-subj-dot.is-p { background: var(--vs-phys); box-shadow: 0 0 7px rgba(75, 226, 255, 0.78); }
+.qb-subj-dot.is-c, .vt-subj-dot.is-c { background: var(--vs-chem); box-shadow: 0 0 7px rgba(189, 125, 255, 0.78); }
+.qb-subj-dot.is-m, .vt-subj-dot.is-m { background: var(--vs-math); box-shadow: 0 0 7px rgba(255, 198, 92, 0.78); }
+
+#practice-question-list-view .qb-kicker {
+  font-family: var(--vs-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--vs-ink-3);
+  white-space: nowrap;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #question-list-title.qb-title {
+  margin: 0 !important;
+  font-family: var(--vs-mono) !important;
+  font-style: normal !important;
+  font-size: clamp(20px, 2.8vw, 28px) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  line-height: 1.15 !important;
+  color: #ffffff !important;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+}
+
+/* Telemetry Strip (#stats-row) */
+html[data-theme="observatory"] #practice-question-list-view #stats-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 12px 24px !important;
+  margin: 0 0 16px !important;
+  padding: 12px 0 !important;
+  border-top: 1px solid var(--vs-hair-soft) !important;
+  border-bottom: 1px solid var(--vs-hair-soft) !important;
+  background: transparent !important;
+}
+
+#practice-question-list-view .ret-tick {
+  stroke: rgba(255, 255, 255, 0.14);
+}
+#practice-question-list-view .ret-tick.is-major {
+  stroke: rgba(206, 232, 255, 0.34);
+}
+#practice-question-list-view .ret-fill {
+  stroke: var(--vs-subj);
+}
+#practice-question-list-view .ret-done {
+  stroke: var(--vs-xenon);
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readouts {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout {
+  font-family: var(--vs-mono) !important;
+  font-size: 9px !important;
+  letter-spacing: 0.18em !important;
+  color: var(--vs-ink-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout b {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  color: #ffffff !important;
+  margin-right: 6px !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-ok b   { color: var(--vs-ok) !important; }
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-warn b { color: var(--vs-warn) !important; }
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-crit b { color: var(--vs-crit) !important; }
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-muted b { color: var(--vs-ink-3) !important; }
+
+/* Command Bar: Segmented Status Track + Search + Tabular Match Count */
+#practice-question-list-view .qb-command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+}
+
+#practice-question-list-view .qb-filter-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  overflow: hidden !important;
+}
+
+#practice-question-list-view .qb-search-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex: 1 1 240px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+#practice-question-list-view .qb-search-wrap {
+  position: relative;
+  flex: 0 1 280px;
+  width: min(280px, 100%);
+  height: 30px;
+  display: flex;
+  align-items: center;
+}
+
+#practice-question-list-view .qb-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--vs-ink-3);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+#practice-question-list-view .qb-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 26px 0 30px;
+  background: var(--vs-glass);
+  border: 1px solid var(--vs-hair);
+  border-radius: 3px;
+  color: #ffffff;
+  font-family: var(--vs-mono);
+  font-size: 10px;
+  letter-spacing: 0.10em;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+#practice-question-list-view .qb-search::placeholder {
+  color: var(--vs-ink-muted);
+  letter-spacing: 0.14em;
+}
+
+#practice-question-list-view .qb-search:focus {
+  border-color: var(--void-vibe);
+  background: rgba(10, 15, 24, 0.92);
+}
+
+#practice-question-list-view .qb-search-clear {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--vs-ink-2);
+  font-size: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#practice-question-list-view .qb-search-clear[hidden] {
+  display: none;
+}
+
+#practice-question-list-view .qb-result-meta {
+  font-family: var(--vs-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  color: var(--vs-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Question Plates Grid (full flow, zero trapped max-height scroller) */
+html[data-theme="observatory"] #practice-question-list-view #questions-grid-container {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)) !important;
+  gap: 12px !important;
+  max-height: none !important;
+  overflow: visible !important;
+  margin-top: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+/* Question Plate Card */
+html[data-theme="observatory"] #practice-question-list-view .question-card {
+  position: relative;
+  height: 256px !important;
+  padding: 13px 14px 12px 16px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  border-left: 2px solid rgba(182, 208, 240, 0.24) !important;
+  background: var(--vs-surface) !important;
+  box-shadow: none !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  transform: none !important;
+  transition: border-color 150ms ease, background-color 150ms ease !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="solved"] {
+  border-left-color: var(--vs-ok) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="wrong"] {
+  border-left-color: var(--vs-warn) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="error"] {
+  border-left-color: var(--vs-crit) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="unsolved"] {
+  border-left-color: rgba(134, 162, 255, 0.55) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #practice-question-list-view .question-card:hover {
+    border-color: color-mix(in srgb, var(--void-vibe) 40%, rgba(255, 255, 255, 0.16)) !important;
+    background: var(--vs-surface-hover) !important;
+  }
+}
+
+html[data-theme="observatory"] #practice-question-list-view .qm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 0 !important;
+  min-height: 22px;
+}
+
+.qm-card-id-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .qm-card-id {
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.14em !important;
+  color: #ffffff !important;
+  opacity: 0.92 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.qb-tier-chip,
+.qb-type-chip {
+  font-family: var(--vs-mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  padding: 2px 5px;
+  border-radius: 2px;
+  border: 1px solid var(--vs-hair);
+  color: var(--vs-ink-3);
+  background: rgba(255, 255, 255, 0.03);
+  line-height: 1.1;
+}
+
+.qb-tier-chip.is-t5,
+.qb-tier-chip.is-t6,
+.qb-tier-chip.is-t7 {
+  border-color: rgba(168, 100, 255, 0.48);
+  color: #d8b4fe;
+  background: rgba(168, 100, 255, 0.10);
+}
+.qb-tier-chip.is-t3,
+.qb-tier-chip.is-t4 {
+  border-color: rgba(134, 162, 255, 0.42);
+  color: #bfdbfe;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .qm-card-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .status-badge {
+  padding: 2px 6px !important;
+  border-radius: 2px !important;
+  border: 1px solid var(--vs-hair) !important;
+  background: rgba(255, 255, 255, 0.03) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 8.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .status-badge::before,
+html[data-theme="observatory"] #practice-question-list-view .status-badge::after {
+  content: none !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .status-solved {
+  color: var(--vs-ok) !important;
+  border-color: rgba(110, 231, 183, 0.42) !important;
+  background: rgba(110, 231, 183, 0.08) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-wrong {
+  color: var(--vs-warn) !important;
+  border-color: rgba(255, 148, 54, 0.45) !important;
+  background: rgba(255, 148, 54, 0.09) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-failed {
+  color: var(--vs-crit) !important;
+  border-color: rgba(255, 43, 61, 0.48) !important;
+  background: rgba(255, 43, 61, 0.10) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-unsolved {
+  color: var(--vs-silver) !important;
+  border-color: rgba(134, 162, 255, 0.34) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .qm-card-edit {
+  padding: 3px 6px !important;
+  border-radius: 2px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--vs-ink-3) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 8.5px !important;
+  letter-spacing: 0.14em !important;
+  opacity: 0.65 !important;
+  cursor: pointer;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .card-close-btn {
+  position: static !important;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vs-ink-3) !important;
+  font-family: var(--vs-mono);
+  font-size: 14px !important;
+  line-height: 1 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45 !important;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #practice-question-list-view .qm-card-edit:hover {
+    opacity: 1 !important;
+    color: #ffffff !important;
+    border-color: var(--vs-hair) !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view .question-card:hover .card-close-btn {
+    opacity: 0.85 !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view .card-close-btn:hover {
+    opacity: 1 !important;
+    color: var(--vs-crit) !important;
+    border-color: rgba(255, 43, 61, 0.38) !important;
+    background: rgba(255, 43, 61, 0.09) !important;
+  }
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-preview-text {
+  margin-top: 0 !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background: rgba(2, 4, 8, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  padding: 6px;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-preview-text img {
+  border-radius: 2px !important;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-preview-text.is-text {
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  padding: 10px 12px !important;
+  margin-top: 0 !important;
+}
+
+.qb-text-preview {
+  font-family: var(--vs-sans);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--vs-ink-2);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.qb-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  min-height: 18px;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time {
+  margin-top: 0 !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: 0.12em !important;
+  color: var(--vs-ink-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time.is-empty {
+  color: var(--vs-ink-muted) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time .dt-fast { color: var(--vs-ok) !important; }
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time .dt-slow { color: var(--vs-warn) !important; }
+
+.qb-open-hint {
+  font-family: var(--vs-mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--vs-ink-muted);
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #practice-question-list-view .question-card:hover .qb-open-hint {
+    color: var(--vs-xenon);
+    transform: translateX(2px);
+  }
+}
+
+/* Ledger View Mode ([data-qb-view="ledger"]) */
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] #questions-grid-container {
+  grid-template-columns: 1fr !important;
+  gap: 6px !important;
+  width: min(980px, 100%);
+  margin: 0 auto !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .question-card {
+  height: auto !important;
+  min-height: 52px;
+  padding: 9px 14px 9px 16px !important;
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto auto !important;
+  grid-template-areas: "id body time tools" !important;
+  align-items: center !important;
+  gap: 8px 14px !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qm-card-head,
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qb-card-foot {
+  display: contents !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qm-card-id-group {
+  grid-area: id;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .question-preview-text {
+  grid-area: body;
+  height: auto !important;
+  min-height: 32px;
+  padding: 5px 10px !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .question-preview-text img {
+  width: auto;
+  max-width: 84px;
+  height: 28px;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qb-text-preview {
+  -webkit-line-clamp: 1;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .q-time {
+  grid-area: time;
+  white-space: nowrap;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qb-open-hint {
+  display: none;
+}
+
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qm-card-tools {
+  grid-area: tools;
+  justify-self: end;
+}
+
+/* Question Bank Empty State */
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 56px 24px;
+  border-radius: 3px;
+  border: 1px solid var(--vs-hair-soft);
+  background: rgba(5, 8, 14, 0.56);
+}
+
+.qb-empty-svg,
+.em-empty-reticle {
+  margin-bottom: 4px;
+}
+
+.qge-kicker {
+  font-family: var(--vs-mono);
+  font-size: 9px;
+  letter-spacing: 0.24em;
+  color: var(--void-vibe);
+}
+
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty .qge-title {
+  font-family: var(--vs-mono);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty .qge-sub {
+  font-family: var(--vs-sans);
+  font-size: 12.5px;
+  color: var(--vs-ink-3);
+  max-width: 42ch;
+}
+
+.qge-cta {
+  margin-top: 8px;
+  appearance: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(215, 242, 255, 0.95);
+  background: rgba(190, 232, 255, 0.92);
+  color: #04070e;
+  font-family: var(--vs-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* ── 3. Error Matrix / The Vault (#view-errors) ──────────────────────────── */
+html[data-theme="observatory"] #view-errors.active {
+  font-family: var(--vs-mono);
+  color: var(--vs-ink-2);
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 {
+  padding-top: 0 !important;
+  font-family: var(--vs-mono) !important;
+  color: var(--vs-ink-2) !important;
+}
+
+/* Floating Top Rail aligned with fixed [ ← VOID ] pill */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-topbar.vault-rail {
+  position: fixed !important;
+  top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+  left: calc(108px + env(safe-area-inset-left, 0px)) !important;
+  right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+  z-index: 45 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-topbar > * {
+  pointer-events: auto;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-row-main {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  min-height: 30px;
+}
+
+/* Subject Triad Segmented Track */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 30px;
+  padding: 2px !important;
+  gap: 2px !important;
+  border: 1px solid var(--vs-hair) !important;
+  border-radius: 3px !important;
+  background: var(--vs-glass) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-sizing: border-box;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects .subject-folder {
+  height: 24px !important;
+  padding: 0 9px !important;
+  border-radius: 2px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--vs-ink-3) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  cursor: pointer;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects .subject-folder .folder-icon {
+  display: none !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects .subject-folder.active {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.11) !important;
+  border-color: rgba(206, 232, 255, 0.28) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects .subject-folder:hover:not(.active) {
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .folder-count {
+  font-family: var(--vs-mono) !important;
+  font-size: 9px !important;
+  color: var(--vs-ink-muted) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .subject-folder.active .folder-count {
+  color: var(--vs-xenon) !important;
+}
+
+/* Top-right Vault Actions */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .daily-queue-master-btn,
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .rail-btn {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 11px !important;
+  border-radius: 3px !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  line-height: 1 !important;
+  margin: 0 !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-cta-primary {
+  background: rgba(190, 232, 255, 0.92) !important;
+  border: 1px solid rgba(215, 242, 255, 0.95) !important;
+  color: #04070e !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-cta-primary.active {
+  background: rgba(255, 43, 61, 0.18) !important;
+  border: 1px solid rgba(255, 43, 61, 0.65) !important;
+  color: #fecdd3 !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-btn-ghost,
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions #bounty-rail-btn {
+  background: var(--vs-glass) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--vs-hair) !important;
+  color: var(--vs-ink-2) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-cta-primary:hover:not(.active) {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-btn-ghost:hover,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions #bounty-rail-btn:hover {
+    color: #ffffff !important;
+    border-color: var(--vs-hair-hover) !important;
+    background: rgba(14, 20, 32, 0.88) !important;
+  }
+}
+
+/* Vault Centered Stage */
+html[data-theme="observatory"] #view-errors .vault-stage {
+  width: min(1060px, 100%);
+  margin: 0 auto;
+  padding: calc(68px + env(safe-area-inset-top, 0px)) 24px calc(64px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+/* Open Horological Masthead & Telemetry Strip */
+#view-errors .vault-masthead {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-title {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 7px;
+}
+
+#view-errors .vt-kicker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#view-errors .vt-rule {
+  width: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--vs-subj), transparent);
+  opacity: 0.55;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-title .kicker {
+  display: inline-block !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.24em !important;
+  color: var(--vs-ink-3) !important;
+  text-transform: uppercase;
+  margin: 0 !important;
+}
+
+#view-errors .vt-title-line {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-title .box-title {
+  font-family: var(--vs-mono) !important;
+  font-style: normal !important;
+  font-size: clamp(20px, 2.8vw, 28px) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  line-height: 1.15 !important;
+  color: #ffffff !important;
+  margin: 0 !important;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .daily-queue-badge {
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: 0.14em !important;
+  padding: 3px 8px !important;
+  border-radius: 2px !important;
+  border: 1px solid rgba(190, 232, 255, 0.30) !important;
+  background: rgba(190, 232, 255, 0.08) !important;
+  color: var(--vs-xenon) !important;
+  align-self: center;
+}
+
+.vt-kb-whisper {
+  margin-left: auto;
+  font-family: var(--vs-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.20em;
+  color: var(--vs-ink-muted);
+  white-space: nowrap;
+}
+
+/* Clinical Decay Bar + 4 Tabular Metrics */
+.vault-telemetry-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--vs-hair-soft);
+  border-bottom: 1px solid var(--vs-hair-soft);
+}
+
+.vt-decay-bar {
+  display: flex;
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 1px;
+  overflow: hidden;
+  gap: 1px;
+}
+
+.vt-seg { height: 100%; display: block; transition: width 240ms ease; }
+.vt-seg.is-ready { background: var(--vs-crit); }
+.vt-seg.is-soon  { background: var(--vs-warn); }
+.vt-seg.is-sched { background: var(--vs-silver); }
+.vt-seg.is-mast  { background: var(--vs-ok); }
+
+.vt-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.vt-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vt-m-val {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+
+.vt-m-lbl {
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--vs-ink-3);
+  white-space: nowrap;
+}
+
+.vt-metric.is-crit .vt-m-val { color: var(--vs-crit); }
+.vt-metric.is-warn .vt-m-val { color: var(--vs-warn); }
+.vt-metric.is-ok   .vt-m-val { color: var(--vs-ok); }
+
+/* Sticky Obsidian Filter Dock */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters,
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters.emf-single {
+  position: sticky !important;
+  top: calc(52px + env(safe-area-inset-top, 0px)) !important;
+  z-index: 30 !important;
+  background: rgba(5, 8, 14, 0.82) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--vs-hair) !important;
+  border-radius: 3px !important;
+  padding: 7px 10px !important;
+  margin-bottom: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-search-group {
+  min-width: 215px;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .matrix-search {
+  height: 28px !important;
+  background: rgba(255, 255, 255, 0.03) !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  border-radius: 2px !important;
+  color: #ffffff !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.08em !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .matrix-search::placeholder {
+  color: var(--vs-ink-muted) !important;
+  letter-spacing: 0.12em;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .matrix-search:focus {
+  border-color: var(--void-vibe) !important;
+  background: rgba(10, 15, 24, 0.92) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-view-icon-btn {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 2px !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  background: transparent !important;
+  color: var(--vs-ink-3) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-view-icon-btn.is-active {
+  color: #ffffff !important;
+  border-color: rgba(206, 232, 255, 0.30) !important;
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-sep {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-pill-group {
+  background: rgba(2, 4, 8, 0.55) !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  border-radius: 3px !important;
+  padding: 2px !important;
+  gap: 2px !important;
+}
+
+html[data-theme="observatory"] #view-errors .emf-pill-group .matrix-pill {
+  height: 24px !important;
+  padding: 0 8px !important;
+  border-radius: 2px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--vs-ink-3) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .emf-pill-group .matrix-pill:hover:not(.active) {
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .emf-pill-group .matrix-pill.active,
+html[data-theme="observatory"] #view-errors .emf-pill-group .matrix-pill.active[data-emf-value] {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.11) !important;
+  border: 1px solid rgba(206, 232, 255, 0.28) !important;
+}
+
+.emf-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.emf-dot.is-due     { background: var(--vs-crit); }
+.emf-dot.is-soon    { background: var(--vs-warn); }
+.emf-dot.is-later   { background: var(--vs-silver); }
+.emf-dot.is-done    { background: var(--vs-ok); }
+.emf-dot.is-calc    { background: #ffc65c; }
+.emf-dot.is-concept { background: #ff4d5e; }
+.emf-dot.is-misread { background: #bd7dff; }
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .matrix-meta.emf-meta {
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: 0.14em !important;
+  color: var(--vs-xenon) !important;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chapter Groups & Flat Urgency Dividers */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-chap-group {
+  margin-top: 16px !important;
+  gap: 6px !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-chap-head {
+  padding: 6px 4px 8px !important;
+  border-bottom: 0 !important;
+  gap: 12px !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vch-title {
+  font-family: var(--vs-mono) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vch-count {
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.10em !important;
+  color: var(--vs-ink-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.vch-due {
+  font-family: var(--vs-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 43, 61, 0.45);
+  background: rgba(255, 43, 61, 0.10);
+  color: #fda4af;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.vch-due[hidden] { display: none !important; }
+
+.vch-rule {
+  flex: 1 1 20px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), transparent);
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-chap-practice-btn {
+  height: 26px !important;
+  padding: 0 10px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair) !important;
+  background: rgba(5, 8, 14, 0.65) !important;
+  color: var(--vs-ink-2) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-chap-practice-btn:hover {
+    color: #ffffff !important;
+    border-color: var(--vs-hair-hover) !important;
+    background: rgba(14, 20, 32, 0.88) !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-chap-body {
+  gap: 5px !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .em-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 6px !important;
+  padding: 4px 2px !important;
+  border-bottom: 0 !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emg-rule {
+  display: block !important;
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), transparent);
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emg-label {
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emg-count {
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  color: var(--vs-ink-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .em-group--ready .emg-dot     { background: var(--vs-crit) !important; box-shadow: 0 0 8px var(--vs-crit) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .em-group--due_soon .emg-dot  { background: var(--vs-warn) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .em-group--scheduled .emg-dot { background: var(--vs-silver) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .em-group--mastered .emg-dot  { background: var(--vs-ok) !important; }
+
+/* Obsidian Specimen Rows (.error-block) */
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block {
+  padding: 11px 14px !important;
+  margin-bottom: 4px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  border-left: 2px solid rgba(255, 255, 255, 0.14) !important;
+  background: var(--vs-surface) !important;
+  transition: border-color 140ms ease, background-color 140ms ease !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block[data-sr-status="ready"]     { border-left-color: var(--vs-crit) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block[data-sr-status="due_soon"]  { border-left-color: var(--vs-warn) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block[data-sr-status="scheduled"] { border-left-color: rgba(134, 162, 255, 0.65) !important; }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block[data-sr-status="mastered"]  { border-left-color: var(--vs-ok) !important; }
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block:hover {
+    background: var(--vs-surface-hover) !important;
+    border-color: color-mix(in srgb, var(--void-vibe) 36%, rgba(255, 255, 255, 0.14)) !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block.is-kb-focused,
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block:focus-visible {
+  background: rgba(14, 21, 34, 0.96) !important;
+  border-color: var(--void-vibe) !important;
+  box-shadow: inset 2px 0 0 var(--void-vibe) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vrow-type-dot--calculation { background: #ffc65c; box-shadow: 0 0 6px rgba(255, 198, 92, 0.65); }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vrow-type-dot--conceptual  { background: #ff4d5e; box-shadow: 0 0 6px rgba(255, 77, 94, 0.65); }
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vrow-type-dot--misread     { background: #bd7dff; box-shadow: 0 0 6px rgba(189, 125, 255, 0.65); }
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-img-box {
+  border-radius: 2px !important;
+  border: 1px solid var(--vs-hair) !important;
+  background: #04060b !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-card-title {
+  font-family: var(--vs-sans) !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-card-line2 {
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.08em !important;
+  color: var(--vs-ink-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.vrow-sub-due {
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  font-size: 9px;
+}
+.vrow-due--ready     { color: #fda4af; }
+.vrow-due--due_soon  { color: #fdba74; }
+.vrow-due--scheduled { color: var(--vs-silver); }
+.vrow-due--mastered  { color: var(--vs-ok); }
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vrow-tag.sr-card-usertag {
+  border-radius: 2px !important;
+  border: 1px solid rgba(134, 162, 255, 0.25) !important;
+  background: rgba(134, 162, 255, 0.08) !important;
+  color: var(--vs-xenon) !important;
+  padding: 1px 5px !important;
+  margin: 0 !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9px !important;
+  letter-spacing: 0.08em !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-practice-btn {
+  height: 28px !important;
+  padding: 0 11px !important;
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: var(--vs-ink-2) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block:hover .sr-practice-btn,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block.is-kb-focused .sr-practice-btn {
+    background: rgba(190, 232, 255, 0.14) !important;
+    border-color: rgba(190, 232, 255, 0.48) !important;
+    color: #ffffff !important;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-practice-btn:hover {
+    background: rgba(190, 232, 255, 0.92) !important;
+    border-color: rgba(215, 242, 255, 0.95) !important;
+    color: #04070e !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-history-toggle,
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .delete-btn {
+  border-radius: 3px !important;
+  border: 1px solid transparent !important;
+  color: var(--vs-ink-3) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-history-srs-strip {
+  border-radius: 2px !important;
+  background: rgba(2, 4, 8, 0.72) !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.08em !important;
+  color: var(--vs-ink-3) !important;
+}
+
+html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-history-srs-strip b {
+  color: #ffffff !important;
+}
+
+.sr-hist-auto { color: var(--vs-ink-3); }
+.sr-hist-date { color: var(--vs-ink-2); }
+.sr-hist-ef   { color: var(--vs-ink-3); font-variant-numeric: tabular-nums; }
+
+/* Daily Core Queue Banner & Subject Dividers */
+html[data-theme="observatory"] #view-errors .dq-banner {
+  border-radius: 3px !important;
+  border: 1px solid rgba(190, 232, 255, 0.24) !important;
+  background: rgba(6, 10, 18, 0.88) !important;
+  padding: 13px 16px !important;
+  margin: 0 0 14px !important;
+}
+
+html[data-theme="observatory"] #view-errors .dq-banner--cleared {
+  border-color: rgba(110, 231, 183, 0.40) !important;
+  background: rgba(8, 22, 18, 0.85) !important;
+}
+
+.dq-banner-kicker {
+  font-family: var(--vs-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.22em;
+  color: var(--vs-xenon);
+  margin-bottom: 2px;
+}
+
+html[data-theme="observatory"] #view-errors .dq-banner-copy strong {
+  font-family: var(--vs-mono) !important;
+  font-size: 13px !important;
+  letter-spacing: 0.06em;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #view-errors .dq-banner-copy span:not(.dq-banner-kicker) {
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.08em;
+  color: var(--vs-ink-3) !important;
+}
+
+html[data-theme="observatory"] #view-errors .dq-start-btn {
+  border-radius: 3px !important;
+  border: 1px solid rgba(215, 242, 255, 0.95) !important;
+  background: rgba(190, 232, 255, 0.92) !important;
+  color: #04070e !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.16em !important;
+  padding: 9px 15px !important;
+  text-transform: uppercase;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #view-errors .dq-start-btn:hover {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    filter: none !important;
+  }
+}
+
+html[data-theme="observatory"] #view-errors .daily-queue-subject-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px !important;
+  margin: 10px 0 6px !important;
+  border-bottom: 1px solid var(--vs-hair-soft) !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: 0.18em !important;
+  color: var(--vs-ink-3) !important;
+}
+
+/* Vault Empty States */
+html[data-theme="observatory"] #view-errors .em-empty {
+  border-radius: 3px !important;
+  border: 1px solid var(--vs-hair-soft) !important;
+  background: rgba(5, 8, 14, 0.56) !important;
+  padding: 48px 24px !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-plate {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-title {
+  font-family: var(--vs-mono) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-desc {
+  font-family: var(--vs-sans) !important;
+  font-size: 13px !important;
+  color: var(--vs-ink-3) !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-actions .btn-primary,
+html[data-theme="observatory"] #view-errors .em-empty-secondary {
+  border-radius: 3px !important;
+  font-family: var(--vs-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  height: 32px;
+  padding: 0 14px !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-actions .btn-primary {
+  background: rgba(190, 232, 255, 0.92) !important;
+  border: 1px solid rgba(215, 242, 255, 0.95) !important;
+  color: #04070e !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme="observatory"] #view-errors .em-empty-secondary {
+  background: var(--vs-glass) !important;
+  border: 1px solid var(--vs-hair) !important;
+  color: var(--vs-ink-2) !important;
+}
+
+/* ── 4. Clinical Modal Alignment ─────────────────────────────────────────── */
+html[data-theme="observatory"] #add-error-modal .modal-content,
+html[data-theme="observatory"] #ai-dump-modal .modal-content,
+html[data-theme="observatory"] #edit-question-modal .modal-content,
+html[data-theme="observatory"] #rename-chapter-modal .modal-content {
+  background: rgba(6, 8, 13, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 4px !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.92) !important;
+  font-family: var(--vs-mono, 'JetBrains Mono', ui-monospace, monospace);
+}
+
+html[data-theme="observatory"] #add-error-modal .modal-content h2,
+html[data-theme="observatory"] #ai-dump-modal .modal-content h2,
+html[data-theme="observatory"] #edit-question-modal .modal-content h2,
+html[data-theme="observatory"] #rename-chapter-modal .modal-content h2 {
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace !important;
+  font-style: normal !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="observatory"] #add-error-modal .pomo-input,
+html[data-theme="observatory"] #add-error-modal .pomo-select,
+html[data-theme="observatory"] #edit-question-modal .pomo-input,
+html[data-theme="observatory"] #rename-chapter-modal .pomo-input {
+  background: rgba(3, 5, 10, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 3px !important;
+  color: #ffffff !important;
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace !important;
+}
+
+html[data-theme="observatory"] #add-error-modal .btn,
+html[data-theme="observatory"] #ai-dump-modal .btn,
+html[data-theme="observatory"] #edit-question-modal .btn,
+html[data-theme="observatory"] #rename-chapter-modal .btn {
+  border-radius: 3px !important;
+  font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace !important;
+  font-size: 10px !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+}
+
+html[data-theme="observatory"] #add-error-modal .btn-primary,
+html[data-theme="observatory"] #ai-dump-modal .btn-primary,
+html[data-theme="observatory"] #edit-question-modal .btn-primary,
+html[data-theme="observatory"] #rename-chapter-modal .btn-primary {
+  background: rgba(190, 232, 255, 0.92) !important;
+  border: 1px solid rgba(215, 242, 255, 0.95) !important;
+  color: #04070e !important;
+  font-weight: 600 !important;
+}
+
+/* ── 5. Responsive Breakpoints & Coarse-Pointer Budget ───────────────────── */
+@media (max-width: 960px) {
+  .vt-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vt-kb-whisper {
+    display: none;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-row.emf-row-single {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-search-group {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-sep {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Move top rails cleanly below fixed [ ← VOID ] pill so nothing collides at 390px */
+  html[data-theme="observatory"] #practice-question-list-view .practice-header,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-topbar.vault-rail {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    width: 100%;
+    padding: calc(54px + env(safe-area-inset-top, 0px)) 14px 0 !important;
+    box-sizing: border-box;
+    pointer-events: auto;
+  }
+  html[data-theme="observatory"] #practice-question-list-view .practice-header {
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+  }
+  #practice-question-list-view .qb-top-left {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  #practice-question-list-view .qb-top-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-row-main {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-command-right {
+    width: 100%;
+    margin-left: 0;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-cta-primary {
+    flex: 1 1 100% !important;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .rail-btn,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions #bounty-rail-btn {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    justify-content: center;
+  }
+  #practice-question-list-view .qb-stage,
+  html[data-theme="observatory"] #view-errors .vault-stage {
+    padding: 14px 14px calc(48px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view #stats-row {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readouts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+  }
+  #practice-question-list-view .qb-search-cluster {
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  #practice-question-list-view .qb-search-wrap {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+  }
+  html[data-theme="observatory"] #practice-question-list-view #questions-grid-container {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters.emf-single {
+    position: static !important;
+    top: auto !important;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects {
+    width: 100%;
+    justify-content: space-between;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects .subject-folder {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 6px !important;
+  }
+  #practice-question-list-view .qb-filter-seg {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #practice-question-list-view .qb-filter-seg::-webkit-scrollbar {
+    display: none;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .emf-pill-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .question-card {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-areas: "id tools" "body time" !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .qm-card-tools {
+    grid-area: tools;
+  }
+  html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .q-time {
+    grid-area: time;
+    justify-self: end;
+  }
+}
+
+/* Coarse pointers (iPad / Mobile): disable backdrop-filter over full-screen surfaces & enlarge touch targets */
+@media (pointer: coarse) {
+  #practice-question-list-view .qb-back-btn,
+  #practice-question-list-view .chapter-rename-inline-btn,
+  #practice-question-list-view #mode-buttons-row .mode-text-btn,
+  #practice-question-list-view .qb-seg,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions .vault-btn-ghost,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vt-actions #bounty-rail-btn,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters.emf-single {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: rgba(6, 9, 16, 0.94) !important;
+  }
+  #practice-question-list-view .qb-seg-btn,
+  html[data-theme="observatory"] #view-errors .emf-pill-group .matrix-pill {
+    min-height: 30px;
+  }
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .sr-card-actions-sub {
+    display: inline-flex !important;
+    opacity: 0.85 !important;
+    pointer-events: auto !important;
+  }
+  html[data-theme="observatory"] #practice-question-list-view .card-close-btn,
+  html[data-theme="observatory"] #practice-question-list-view .qm-card-edit {
+    opacity: 0.85 !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  #practice-question-list-view .qb-back-btn,
+  #practice-question-list-view .chapter-rename-inline-btn,
+  #practice-question-list-view #mode-buttons-row .mode-text-btn,
+  #practice-question-list-view .qb-seg,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters.emf-single,
+  html[data-theme="observatory"] #practice-question-list-view .question-card,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: #06080e !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  #practice-question-list-view .qb-seg,
+  #practice-question-list-view .qb-search,
+  html[data-theme="observatory"] #practice-question-list-view .question-card,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .vault-subjects,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-filters.emf-single,
+  html[data-theme="observatory"] #view-errors .vault-shell.vault-v2 .error-block {
+    border-color: rgba(234, 242, 255, 0.36) !important;
+  }
+}
+
+/* Reduced motion & Calm mode */
+html.fx-effects-off #practice-question-list-view .question-card,
+html.fx-effects-off #practice-question-list-view .qb-seg-btn,
+html.fx-effects-off #practice-question-list-view .qb-back-btn,
+html.fx-effects-off #view-errors .error-block,
+html.fx-effects-off #view-errors .matrix-pill,
+html.fx-effects-off #view-errors .subject-folder,
+html.fx-effects-off #view-errors .sr-practice-btn,
+html.fx-effects-off #view-errors .vt-seg {
+  transition: opacity 0.18s ease !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #practice-question-list-view .question-card,
+  #practice-question-list-view .qb-seg-btn,
+  #practice-question-list-view .qb-back-btn,
+  #view-errors .error-block,
+  #view-errors .matrix-pill,
+  #view-errors .subject-folder,
+  #view-errors .sr-practice-btn,
+  #view-errors .vt-seg {
+    transition: opacity 0.18s ease !important;
+    transform: none !important;
+  }
+}

@@ -5406,6 +5406,7 @@ function _createVoidEngine(canvas) {
                             dial.snapTimer = setTimeout(() => dialEl.classList.remove('is-snapped'), 520);
                         }
                         _syncDialUI();
+                        _syncBodyVibe(nextVibe);
                         try {
                             if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
                                 document.dispatchEvent(new CustomEvent('jeemax:vibechange', { detail: { vibe: nextVibe } }));
@@ -7227,11 +7228,27 @@ export function exitChaptersPortal({ instant = false } = {}) {
     syncVoidState();
 }
 
+function _syncBodyVibe(vibeId) {
+    if (typeof document === 'undefined' || !document.body) return;
+    let v = vibeId;
+    if (!v) {
+        try {
+            v = (HeartbeatAudio && typeof HeartbeatAudio.getVibe === 'function' ? HeartbeatAudio.getVibe() : '') || '';
+        } catch (_) {
+            v = '';
+        }
+    }
+    document.body.dataset.hbVibe = v || 'aperture';
+}
+
 export function syncVoidState() {
     if (typeof document === 'undefined' || !document.body) return;
+    _syncBodyVibe();
     const practiceView = document.getElementById('view-practice');
     const subjectView = document.getElementById('practice-subject-view');
     const chaptersView = document.getElementById('practice-chapters-view');
+    const qListView = document.getElementById('practice-question-list-view');
+    const errorsView = document.getElementById('view-errors');
     const practiceActive = !!(practiceView && practiceView.classList && practiceView.classList.contains('active'));
     const isVoidActive = !!(
         practiceActive &&
@@ -7240,6 +7257,13 @@ export function syncVoidState() {
     const isChaptersVoid = !!(
         practiceActive &&
         chaptersView && chaptersView.classList && chaptersView.classList.contains('active')
+    );
+    const isQbankVoid = !!(
+        practiceActive &&
+        qListView && qListView.classList && qListView.classList.contains('active')
+    );
+    const isVaultVoid = !!(
+        errorsView && errorsView.classList && errorsView.classList.contains('active')
     );
 
     if (!isChaptersVoid && _chaptersPortalOpen) {
@@ -7255,6 +7279,8 @@ export function syncVoidState() {
 
     document.body.classList.toggle('hb-void-active', isVoidActive);
     document.body.classList.toggle('hb-chapters-void', isChaptersVoid);
+    document.body.classList.toggle('hb-qbank-void', isQbankVoid);
+    document.body.classList.toggle('hb-vault-void', isVaultVoid);
     // Keep WebGL live on Home Void and briefly during the 440ms compass zoom-in,
     // then pause completely once settled inside pure-black Chapters Void (0 GPU cost).
     const activeChaptersZoom = isChaptersVoid && _chaptersPortalOpen && !_chaptersPortalSettled;
@@ -7289,6 +7315,7 @@ export async function initHeartbeat() {
     _initialized = true;
     await _loadState();
     _ensureDomContainers();
+    _syncBodyVibe();
     tickClock();
 
     if (typeof document !== 'undefined') {

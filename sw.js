@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v175 — Remake Chapter View into 3D Obsidian Horological Observatory
-const VERSION = 'jeemax-v175';
+// v176 — Remake Question Bank & Error Matrix into Void Observatory surfaces
+const VERSION = 'jeemax-v176';
 
 const SHELL = [
   './',
@@ -29,6 +29,7 @@ const SHELL = [
   './chroma-wash.js',
   './chapter-galaxy.js',
   './styles-chapter-galaxy.css',
+  './styles-void-surfaces.css',
   './styles.css',
   './styles-ipad.css',
   './styles-signal.css',

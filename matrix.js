@@ -277,10 +277,115 @@ export function openErrorMatrix(subject, element) {
         element.classList.add('active');
     }
     AppState.currentErrorSubject = subject.toLowerCase();
+    _syncVaultSubjectUi(AppState.currentErrorSubject, false);
     document.getElementById('error-matrix-title').textContent =
         `${subject.charAt(0).toUpperCase() + subject.slice(1)} Matrix`;
     renderErrorMatrixFromBank();
     filterErrors();
+}
+
+function _syncVaultSubjectUi(subj, isQueue) {
+    if (typeof document === 'undefined') return;
+    const s = _normSubj(subj || 'physics');
+    const shell = document.querySelector('#view-errors .vault-shell');
+    if (shell) shell.setAttribute('data-subject', s);
+    const dot = document.getElementById('vault-masthead-dot');
+    if (dot) {
+        dot.className = 'vt-subj-dot ' + (s === 'chemistry' ? 'is-c' : (s === 'maths' ? 'is-m' : 'is-p'));
+    }
+    const kicker = document.getElementById('vault-subject-kicker');
+    if (kicker) {
+        kicker.textContent = isQueue
+            ? 'CORTEX PRIORITY // DAILY CORE'
+            : `SPACED REPETITION // ${s.toUpperCase()}`;
+    }
+}
+
+function _voidVaultReticleSvg() {
+    return `<svg class="em-empty-reticle" width="52" height="52" viewBox="0 0 56 56" fill="none" aria-hidden="true">` +
+        `<circle cx="28" cy="28" r="22" stroke="rgba(182, 208, 240, 0.22)" stroke-width="1" stroke-dasharray="2 3.5"/>` +
+        `<circle cx="28" cy="28" r="12" stroke="rgba(190, 232, 255, 0.40)" stroke-width="1"/>` +
+        `<path d="M28 2v7M28 47v7M2 28h7M47 28h7" stroke="rgba(190, 232, 255, 0.48)" stroke-width="1.1" stroke-linecap="round"/>` +
+        `<circle cx="28" cy="28" r="2.2" fill="rgba(190, 232, 255, 0.78)"/>` +
+        `</svg>`;
+}
+
+function _renderVaultTelemetryStrip(withStatus, opts) {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('vault-telemetry-strip');
+    if (!el) return;
+    const isQueue = !!(opts && opts.isQueue);
+    const items = Array.isArray(withStatus) ? withStatus : [];
+    const total = items.length;
+    if (total === 0) {
+        el.innerHTML = isQueue
+            ? `<div class="vt-metrics">` +
+                `<div class="vt-metric is-ok"><span class="vt-m-val">0</span><span class="vt-m-lbl">DUE IN QUEUE</span></div>` +
+                `<div class="vt-metric"><span class="vt-m-val">0/0</span><span class="vt-m-lbl">CLEARED TODAY</span></div>` +
+              `</div>`
+            : `<div class="vt-metrics">` +
+                `<div class="vt-metric is-ok"><span class="vt-m-val">0</span><span class="vt-m-lbl">DUE NOW</span></div>` +
+                `<div class="vt-metric"><span class="vt-m-val">0</span><span class="vt-m-lbl">DUE SOON</span></div>` +
+                `<div class="vt-metric"><span class="vt-m-val">—</span><span class="vt-m-lbl">MEAN RECALL</span></div>` +
+                `<div class="vt-metric"><span class="vt-m-val">0/0</span><span class="vt-m-lbl">MASTERED</span></div>` +
+              `</div>`;
+        return;
+    }
+    const counts = { ready: 0, due_soon: 0, scheduled: 0, mastered: 0 };
+    let recallSum = 0;
+    let recallN = 0;
+    for (const item of items) {
+        const st = item && item.st;
+        if (st in counts) counts[st]++;
+        const q = item && item.q;
+        if (q) {
+            try {
+                const r = cortexRetrievability(q);
+                if (Number.isFinite(r)) {
+                    recallSum += Math.max(0, Math.min(1, r)) * 100;
+                    recallN++;
+                }
+            } catch (_) {}
+        }
+    }
+    const meanRecall = recallN > 0 ? Math.round(recallSum / recallN) : null;
+    const pReady = ((counts.ready / total) * 100).toFixed(2);
+    const pSoon = ((counts.due_soon / total) * 100).toFixed(2);
+    const pSched = ((counts.scheduled / total) * 100).toFixed(2);
+    const pMast = ((counts.mastered / total) * 100).toFixed(2);
+    const recallTone = meanRecall == null ? '' : (meanRecall >= 80 ? 'is-ok' : (meanRecall >= 55 ? 'is-warn' : 'is-crit'));
+
+    if (isQueue) {
+        const doneToday = items.filter(x => x && x.q && _isCompletedToday(x.q)).length;
+        const leftToday = Math.max(0, total - doneToday);
+        const pctDone = ((doneToday / total) * 100).toFixed(2);
+        el.innerHTML =
+            `<div class="vt-decay-bar" aria-hidden="true">` +
+                `<span class="vt-seg is-mast" style="width:${pctDone}%"></span>` +
+                `<span class="vt-seg is-ready" style="width:${(100 - Number(pctDone)).toFixed(2)}%"></span>` +
+            `</div>` +
+            `<div class="vt-metrics">` +
+                `<div class="vt-metric ${leftToday > 0 ? 'is-crit' : 'is-ok'}"><span class="vt-m-val">${leftToday}</span><span class="vt-m-lbl">LEFT TODAY</span></div>` +
+                `<div class="vt-metric ${doneToday === total ? 'is-ok' : ''}"><span class="vt-m-val">${doneToday}/${total}</span><span class="vt-m-lbl">CLEARED</span></div>` +
+                `<div class="vt-metric ${recallTone}"><span class="vt-m-val">${meanRecall != null ? meanRecall + '%' : '—'}</span><span class="vt-m-lbl">MEAN RECALL</span></div>` +
+                `<div class="vt-metric"><span class="vt-m-val">${total}</span><span class="vt-m-lbl">QUEUE CAP</span></div>` +
+            `</div>`;
+        return;
+    }
+
+    el.innerHTML =
+        `<div class="vt-decay-bar" aria-hidden="true">` +
+            `<span class="vt-seg is-ready" style="width:${pReady}%"></span>` +
+            `<span class="vt-seg is-soon" style="width:${pSoon}%"></span>` +
+            `<span class="vt-seg is-sched" style="width:${pSched}%"></span>` +
+            `<span class="vt-seg is-mast" style="width:${pMast}%"></span>` +
+        `</div>` +
+        `<div class="vt-metrics">` +
+            `<div class="vt-metric ${counts.ready > 0 ? 'is-crit' : 'is-ok'}"><span class="vt-m-val">${counts.ready}</span><span class="vt-m-lbl">DUE NOW</span></div>` +
+            `<div class="vt-metric ${counts.due_soon > 0 ? 'is-warn' : ''}"><span class="vt-m-val">${counts.due_soon}</span><span class="vt-m-lbl">DUE SOON</span></div>` +
+            `<div class="vt-metric ${recallTone}"><span class="vt-m-val">${meanRecall != null ? meanRecall + '%' : '—'}</span><span class="vt-m-lbl">MEAN RECALL</span></div>` +
+            `<div class="vt-metric ${counts.mastered === total ? 'is-ok' : ''}"><span class="vt-m-val">${counts.mastered}/${total}</span><span class="vt-m-lbl">MASTERED</span></div>` +
+        `</div>`;
 }
 
 // Normalize subject keys. Delegates to the CANONICAL storage.js mapper so
@@ -3298,6 +3403,11 @@ export function filterErrors() {
         group.hidden = tally.visible === 0;
         const cntEl = group.querySelector('.vch-count');
         if (cntEl) cntEl.textContent = String(tally.visible);
+        const dueEl = group.querySelector('.vch-due');
+        if (dueEl) {
+            dueEl.textContent = tally.due > 0 ? `${tally.due} DUE` : '';
+            dueEl.hidden = tally.due === 0;
+        }
         if ((chapFilter && ck === chapFilter) || textFilter) {
             if (tally.visible > 0) {
                 group.classList.remove('is-collapsed');
@@ -3451,7 +3561,8 @@ function _showDailyQueue() {
     const dueCountEl = document.getElementById('fix-queue-due-count');
     if (dueCountEl) dueCountEl.hidden = true;
     if (title) title.textContent = 'Daily Core Queue';
-    if (badge) badge.style.display = 'inline';
+    _syncVaultSubjectUi(AppState.currentErrorSubject, true);
+    if (badge) badge.style.display = 'inline-flex';
     const shell = document.querySelector('.vault-shell');
     if (shell) shell.classList.add('queue-active');
     const listEl = document.getElementById('error-list-container');
@@ -3484,6 +3595,7 @@ function _hideDailyQueue() {
         const subj = AppState.currentErrorSubject;
         title.textContent = `${subj.charAt(0).toUpperCase() + subj.slice(1)} Matrix`;
     }
+    _syncVaultSubjectUi(AppState.currentErrorSubject, false);
     renderErrorMatrixFromBank();
     filterErrors();
 }
@@ -3630,11 +3742,12 @@ function _renderDailyQueueCards() {
     const snapshotIds = _getDailyQueueSnapshot();
     const byId = _bankByIdMap();
     const targets = snapshotIds.map(id => (id == null ? null : (byId.get(String(id)) || null))).filter(Boolean);
+    _renderVaultTelemetryStrip(targets.map(q => ({ q, st: getDueStatus(q).status })), { isQueue: true });
 
     if (targets.length === 0) {
         c.innerHTML = `
             <div class="em-empty em-empty--queue">
-                <div class="em-empty-plate"><img src="atlas/folio-vi-constellation.svg" alt="" aria-hidden="true"></div>
+                <div class="em-empty-plate">${_voidVaultReticleSvg()}</div>
                 <div class="em-empty-title">All meridian transits cleared for today</div>
                 <div class="em-empty-desc">Nothing is due right now across any subject. Fresh fix slots unlock tomorrow — or log a new mistake to queue it up.</div>
                 <div class="em-empty-actions">
@@ -3665,16 +3778,18 @@ function _renderDailyQueueCards() {
         fragments.push(`
             <div class="dq-banner">
                 <div class="dq-banner-copy">
+                    <span class="dq-banner-kicker">// CORTEX PRIORITY QUEUE</span>
                     <strong>${totalDone}/${targets.length} cleared today</strong>
-                    <span>Cortex priority queue · leakiest &amp; most overdue first</span>
+                    <span>Leakiest &amp; most overdue specimens ordered first</span>
                 </div>
-                <button class="dq-start-btn" id="dq-start-fix-btn" type="button" onclick="startDailyFixQueue()">▶ Start Daily Fix Queue (${totalLeft} left)</button>
+                <button class="dq-start-btn" id="dq-start-fix-btn" type="button" onclick="startDailyFixQueue()">▶ START FIX QUEUE (${totalLeft} LEFT)</button>
             </div>`);
     } else {
         fragments.push(`
             <div class="dq-banner dq-banner--cleared">
                 <div class="dq-banner-copy">
-                    <strong>👑 Daily Core Cleared · ${targets.length}/${targets.length} done</strong>
+                    <span class="dq-banner-kicker">// DAILY CORE STABILIZED</span>
+                    <strong>✦ Daily Core Cleared · ${targets.length}/${targets.length} done</strong>
                     <span>Every scheduled fix stabilized for today.</span>
                 </div>
                 <button class="btn btn-primary" type="button" onclick="toggleDailyQueue()">Back to Matrix</button>
@@ -3743,6 +3858,7 @@ function _vaultCleanSnippet(raw) {
         .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1/$2)')
         .replace(/\\(?:vec|hat|bar|overline)\{([^}]+)\}/g, '$1')
         .replace(/\\(?:cdot|times)/g, (m) => (m.endsWith('cdot') ? '·' : '×'))
+        .replace(/\^\\circ|\\circ/g, '°')
         .replace(/\\theta/g, 'θ')
         .replace(/\\alpha/g, 'α')
         .replace(/\\beta/g, 'β')
@@ -3871,6 +3987,7 @@ function _buildErrorCardHTML(q, dueInfo, opts) {
     const subLineParts = [];
     if (showChapterInCard) subLineParts.push(`<span class="vrow-sub-chap">${_esc(chapDisplay)}</span>`);
     subLineParts.push(`<span class="vrow-sub-type">${subTypeLabel}</span>`);
+    subLineParts.push(`<span class="vrow-sub-due vrow-due--${_esc(due.status)}">${_esc(_dueLabel(due, q))}</span>`);
     const ivlLabel = ivlDays >= 1
         ? (Math.round(ivlDays * 10) / 10) + 'd'
         : (ivlDays > 0 ? Math.max(1, Math.round(ivlDays * 24)) + 'h' : 'new');
@@ -4125,13 +4242,13 @@ function _buildHistoryLogs(historyLogs) {
                     <div class="sr-history-top">
                         <span class="${isCorrect ? 'is-correct' : 'is-wrong'}">${isCorrect ? 'Correct' : 'Incorrect'}</span>
                         <span class="sr-sep">·</span>
-                        <span style="color:#888;">${_esc(String(log.autonomy == null ? '' : log.autonomy).replace('_', ' '))}</span>
+                        <span class="sr-hist-auto">${_esc(String(log.autonomy == null ? '' : log.autonomy).replace('_', ' '))}</span>
                     </div>
                     <div class="sr-history-frictions">${frictionPills}</div>
                 </div>
                 <div class="sr-history-meta">
-                    <div style="color:#666;">${dateStr}</div>
-                    <div style="color:#555;">${_numOr(log.timeSpentMins, 0)}m · EF ${_numOr(log.newEaseFactor, 2.5).toFixed(2)}</div>
+                    <div class="sr-hist-date">${dateStr}</div>
+                    <div class="sr-hist-ef">${_numOr(log.timeSpentMins, 0)}m · EF ${_numOr(log.newEaseFactor, 2.5).toFixed(2)}</div>
                 </div>
             </div>
         `;
@@ -4168,6 +4285,7 @@ export function renderErrorMatrixFromBank() {
     if (!c) return;
 
     _syncVaultViewAttr();
+    _syncVaultSubjectUi(AppState.currentErrorSubject, _dailyQueueActive);
     _updateFolderCounts();
     _updateFixQueueHeaderCta();
 
@@ -4179,9 +4297,11 @@ export function renderErrorMatrixFromBank() {
     );
 
     if (errs.length === 0) {
+        _renderVaultTelemetryStrip([], { isQueue: false });
         c.innerHTML = _buildEmptyStateHTML();
     } else {
         const withStatus = errs.map(q => { const due = getDueStatus(q); return { q, due, st: due.status }; });
+        _renderVaultTelemetryStrip(withStatus, { isQueue: false });
         const ctx = _cortexCtx();
         withStatus.sort((a, b) => {
             const sa = EM_STATUS_ORDER[a.st] ?? 9;
@@ -4239,6 +4359,7 @@ function _buildChapterGroupedBoardHTML(withStatus) {
     const parts = [];
     for (const grp of groupsOrder) {
         const isCollapsed = _collapsedChapters.has(subj + '::' + grp.key);
+        const dueCount = grp.items.filter(x => x.st === 'ready').length;
         parts.push(`<section class="vault-chap-group${isCollapsed ? ' is-collapsed' : ''}" data-chapter-key="${_esc(grp.key)}">`);
         parts.push(
             `<header class="vault-chap-head">` +
@@ -4246,7 +4367,9 @@ function _buildChapterGroupedBoardHTML(withStatus) {
                     `<svg class="vch-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>` +
                     `<span class="vch-title">${_esc(grp.display)}</span>` +
                     `<span class="vch-count">${grp.items.length}</span>` +
+                    `<span class="vch-due"${dueCount ? '' : ' hidden'}>${dueCount ? dueCount + ' DUE' : ''}</span>` +
                 `</button>` +
+                `<span class="vch-rule" aria-hidden="true"></span>` +
                 `<button type="button" class="vault-chap-practice-btn" data-chap-key="${_esc(grp.key)}" onclick="event.stopPropagation();practiceVaultChapter(this.getAttribute('data-chap-key'))">Practice all →</button>` +
             `</header>`
         );
@@ -4311,7 +4434,7 @@ function _buildGroupedBoardHTML(errs, preSorted, cardOpts) {
 function _buildEmptyStateHTML() {
     return `
             <div class="em-empty">
-                <div class="em-empty-plate"><img src="atlas/specimen-heliometer.svg" alt="" aria-hidden="true"></div>
+                <div class="em-empty-plate">${_voidVaultReticleSvg()}</div>
                 <div class="em-empty-title">No mistakes tracked here yet</div>
                 <div class="em-empty-desc">Every wrong answer is a lever. Log one and the spaced-repetition engine will resurface it until it's dead.</div>
                 <div class="em-empty-actions">
@@ -4397,7 +4520,7 @@ if (typeof document !== 'undefined') {
 // Tiny SVG used both as the initial placeholder AND as the "unloaded" state
 // for cards that have scrolled out of the viewport (frees the decoded bitmap).
 // Fully-encoded data URI (raw `<`, `>`, `#` inside a src attribute are fragile).
-const LAZY_IMG_PLACEHOLDER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><rect width='44' height='44' rx='6' fill='#0f1114'/><path d='M7 12V7h5M32 7h5v5M7 32v5h5M32 37h5v-5' fill='none' stroke='#71717a' stroke-opacity='0.45' stroke-width='1.2' stroke-linecap='round'/><circle cx='22' cy='22' r='6.5' fill='none' stroke='#71717a' stroke-opacity='0.35' stroke-width='1.1' stroke-dasharray='2 2'/></svg>`)}`;
+const LAZY_IMG_PLACEHOLDER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><rect width='44' height='44' rx='2' fill='#04060b'/><path d='M7 12V7h5M32 7h5v5M7 32v5h5M32 37h5v-5' fill='none' stroke='#9fd4ff' stroke-opacity='0.42' stroke-width='1.1' stroke-linecap='round'/><circle cx='22' cy='22' r='6.5' fill='none' stroke='#9fd4ff' stroke-opacity='0.30' stroke-width='1' stroke-dasharray='2 2'/><circle cx='22' cy='22' r='1.4' fill='#bce4ff' fill-opacity='0.7'/></svg>`)}`;
 
 let _errorImgObserver = null;
 

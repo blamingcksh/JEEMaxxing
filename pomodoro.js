@@ -308,8 +308,15 @@ function _eloSnapshot() {
 
 // Lock/unlock the chapter-question filter dropdown while the timer runs.
 function syncFilterLock() {
+    const locked = pomoState !== 'IDLE';
     const filterEl = $('question-filter');
-    if (filterEl) filterEl.disabled = pomoState !== 'IDLE';
+    if (filterEl) filterEl.disabled = locked;
+    const seg = $('qb-filter-seg');
+    if (seg && typeof seg.querySelectorAll === 'function') {
+        seg.querySelectorAll('[data-qb-filter]').forEach(btn => {
+            btn.disabled = locked;
+        });
+    }
 }
 let timerTotalSeconds = 0;        // total seconds for countdown
 let stopwatchAccumulated = 0;    // seconds already counted before pause (stopwatch mode)

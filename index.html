@@ -80,6 +80,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
 <link rel="stylesheet" href="identity-media.css">
 <link rel="stylesheet" href="chroma-wash.css">
 <link rel="stylesheet" href="styles-chapter-galaxy.css">
+<link rel="stylesheet" href="styles-void-surfaces.css">
 <meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
 </head>
 <body class="hb-void-active">
@@ -307,29 +308,28 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
              VIEW · THE VAULT (ERROR MATRIX)
         ════════════════════════════════════════════ -->
         <section id="view-errors" class="view-section">
-            <!-- ══ VAULT ══ Linear-style de-cluttered header, flat ghost filter tabs, borderless chapter sections, hairline rows. -->
-            <div class="vault-shell vault-v2" data-vault-view="grouped">
+            <!-- ══ VAULT ══ Obsidian Horological Observatory · Error Matrix -->
+            <div class="vault-shell vault-v2" data-vault-view="grouped" data-subject="physics">
 
-                <!-- ── HEADER ── -->
+                <!-- ── FLOATING VOID TOP RAIL ── -->
                 <header class="vault-topbar vault-rail">
                     <div class="vt-row vt-row-main">
                         <div class="vt-brand-group">
-                            <div class="vt-title">
-                                <span class="kicker">// SPACED REPETITION</span>
-                                <h2 class="box-title" id="error-matrix-title">Physics Matrix</h2>
-                            </div>
                             <nav class="vault-subjects" aria-label="Error subjects">
                                 <div class="subject-folder active" data-subject="physics" onclick="openErrorMatrix('physics', this)">
+                                    <span class="vt-subj-dot is-p" aria-hidden="true"></span>
                                     <span class="folder-icon"><svg class="g"><use href="#g-physics"></use></svg></span>
                                     <span class="folder-name">Physics</span>
                                     <span class="folder-count" id="folder-count-physics" title="Mistakes tracked in this subject">0</span>
                                 </div>
                                 <div class="subject-folder" data-subject="chemistry" onclick="openErrorMatrix('chemistry', this)">
+                                    <span class="vt-subj-dot is-c" aria-hidden="true"></span>
                                     <span class="folder-icon"><svg class="g"><use href="#g-chemistry"></use></svg></span>
                                     <span class="folder-name">Chemistry</span>
                                     <span class="folder-count" id="folder-count-chemistry" title="Mistakes tracked in this subject">0</span>
                                 </div>
                                 <div class="subject-folder" data-subject="maths" onclick="openErrorMatrix('maths', this)">
+                                    <span class="vt-subj-dot is-m" aria-hidden="true"></span>
                                     <span class="folder-icon"><svg class="g"><use href="#g-maths"></use></svg></span>
                                     <span class="folder-name">Maths</span>
                                     <span class="folder-count" id="folder-count-maths" title="Mistakes tracked in this subject">0</span>
@@ -346,14 +346,29 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                             </div>
                         </div>
                     </div>
-                    <span class="daily-queue-badge" id="daily-queue-badge" style="display:none">20 problems · 5P + 5M + 10C</span>
                 </header>
 
                 <!-- ── STAGE ── -->
                 <div class="vault-stage">
+                    <div class="vault-masthead">
+                        <div class="vt-title">
+                            <div class="vt-kicker-row">
+                                <span class="vt-rule" aria-hidden="true"></span>
+                                <span class="vt-subj-dot is-p" id="vault-masthead-dot" aria-hidden="true"></span>
+                                <span class="kicker" id="vault-subject-kicker">SPACED REPETITION // PHYSICS</span>
+                                <span class="vt-rule" aria-hidden="true"></span>
+                            </div>
+                            <div class="vt-title-line">
+                                <h2 class="box-title" id="error-matrix-title">Physics Matrix</h2>
+                                <span class="daily-queue-badge" id="daily-queue-badge" style="display:none">20 problems · 5P + 5M + 10C</span>
+                                <span class="vt-kb-whisper" aria-hidden="true">/ SEARCH · J/K NAV · ENTER SOLVE · G GROUP</span>
+                            </div>
+                        </div>
+                        <div class="vault-telemetry-strip" id="vault-telemetry-strip" aria-live="polite"></div>
+                    </div>
 
                     <div class="error-matrix-container active" id="error-matrix-container">
-                    <!-- Sticky flat ghost-tab filter bar — hidden carriers feed matrix.js filterErrors(). -->
+                    <!-- Sticky obsidian filter dock — hidden carriers feed matrix.js filterErrors(). -->
                     <div id="emf-scroll-sentinel" aria-hidden="true"></div>
                     <div class="error-filters emf-single">
                     <input type="hidden" id="filter-status" value="all">
@@ -365,7 +380,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <div class="emf-search-group">
                             <div class="emf-search-wrap">
                                 <span class="emf-search-icon" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M11 11l3 3"/></svg></span>
-                                <input class="matrix-search" id="matrix-search-input" type="text" placeholder="Search chapter, note, #tag…  (/)" oninput="setMatrixSearch(this.value)" autocomplete="off" aria-label="Search the error matrix by chapter, takeaway, or tag">
+                                <input class="matrix-search" id="matrix-search-input" type="text" placeholder="LOCATE NOTE, CHAPTER, #TAG (/)" oninput="setMatrixSearch(this.value)" autocomplete="off" aria-label="Search the error matrix by chapter, takeaway, or tag">
                                 <button class="emf-search-clear" id="matrix-search-clear" type="button" onclick="clearMatrixSearch()" aria-label="Clear search" hidden>✕</button>
                             </div>
                             <button class="vault-view-icon-btn" id="vault-view-toggle-btn" type="button" onclick="toggleVaultGrouping()" title="Toggle Chapter Grouping (g)" aria-label="Toggle Chapter Grouping" aria-pressed="true">
@@ -375,17 +390,17 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <span class="emf-sep" aria-hidden="true"></span>
                         <div class="emf-pill-group emf-segmented" data-emf-filter="status" role="group" aria-label="Filter by status">
                             <button class="matrix-pill active" type="button" data-emf-value="all" onclick="setMatrixFilter('status','all',this)">All</button>
-                            <button class="matrix-pill" type="button" data-emf-value="ready" onclick="setMatrixFilter('status','ready',this)">Due</button>
-                            <button class="matrix-pill" type="button" data-emf-value="due_soon" onclick="setMatrixFilter('status','due_soon',this)">Soon</button>
-                            <button class="matrix-pill" type="button" data-emf-value="scheduled" onclick="setMatrixFilter('status','scheduled',this)">Later</button>
-                            <button class="matrix-pill" type="button" data-emf-value="mastered" onclick="setMatrixFilter('status','mastered',this)">Done</button>
+                            <button class="matrix-pill" type="button" data-emf-value="ready" onclick="setMatrixFilter('status','ready',this)"><i class="emf-dot is-due" aria-hidden="true"></i>Due</button>
+                            <button class="matrix-pill" type="button" data-emf-value="due_soon" onclick="setMatrixFilter('status','due_soon',this)"><i class="emf-dot is-soon" aria-hidden="true"></i>Soon</button>
+                            <button class="matrix-pill" type="button" data-emf-value="scheduled" onclick="setMatrixFilter('status','scheduled',this)"><i class="emf-dot is-later" aria-hidden="true"></i>Later</button>
+                            <button class="matrix-pill" type="button" data-emf-value="mastered" onclick="setMatrixFilter('status','mastered',this)"><i class="emf-dot is-done" aria-hidden="true"></i>Done</button>
                         </div>
                         <span class="emf-sep" aria-hidden="true"></span>
                         <div class="emf-pill-group" data-emf-filter="type" role="group" aria-label="Filter by mistake type">
                             <button class="matrix-pill active" type="button" data-emf-value="all" onclick="setMatrixFilter('type','all',this)">All types</button>
-                            <button class="matrix-pill" type="button" data-emf-value="calculation" onclick="setMatrixFilter('type','calculation',this)">Calc</button>
-                            <button class="matrix-pill" type="button" data-emf-value="conceptual" onclick="setMatrixFilter('type','conceptual',this)">Concept</button>
-                            <button class="matrix-pill" type="button" data-emf-value="misread" onclick="setMatrixFilter('type','misread',this)">Misread</button>
+                            <button class="matrix-pill" type="button" data-emf-value="calculation" onclick="setMatrixFilter('type','calculation',this)"><i class="emf-dot is-calc" aria-hidden="true"></i>Calc</button>
+                            <button class="matrix-pill" type="button" data-emf-value="conceptual" onclick="setMatrixFilter('type','conceptual',this)"><i class="emf-dot is-concept" aria-hidden="true"></i>Concept</button>
+                            <button class="matrix-pill" type="button" data-emf-value="misread" onclick="setMatrixFilter('type','misread',this)"><i class="emf-dot is-misread" aria-hidden="true"></i>Misread</button>
                         </div>
                         <!-- Live queue feedback (shown only during Daily Fix Queue mode) -->
                         <div class="matrix-meta emf-meta" id="matrix-meta" role="status" aria-live="polite" hidden></div>
@@ -582,24 +597,58 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
             </div>
 
             <!-- Subview: question list -->
-            <div id="practice-question-list-view" class="practice-subview">
-                <div class="practice-header" style="flex-wrap:wrap; gap:8px;">
-                    <button class="btn btn-secondary btn-sm" onclick="goToChapters()">← Chapters</button>
-                    <h2 id="question-list-title">All Questions</h2>
-                    <button type="button" id="question-list-rename-btn" class="chapter-rename-inline-btn" onclick="openRenameChapterModal()" title="Rename chapter" aria-label="Rename chapter" hidden>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="M14.5 5.5l4 4"/></svg>
-                        <span>Rename</span>
-                    </button>
-                    <select id="question-filter" class="pomo-select filter-select" onchange="applyFilter()">
-                        <option value="all">All</option>
-                        <option value="unsolved">Untouched</option>
-                        <option value="solved">Verified</option>
-                        <option value="wrong">Flagged</option>
-                    </select>
-                    <div id="mode-buttons-row" class="mode-buttons-row" style="display:flex; gap:6px; margin-left:auto;"></div>
+            <div id="practice-question-list-view" class="practice-subview" data-subject="physics" data-qb-view="grid">
+                <div class="practice-header">
+                    <div class="qb-top-left">
+                        <button type="button" class="qb-back-btn" onclick="goToChapters()">← CHAPTERS</button>
+                        <button type="button" id="question-list-rename-btn" class="chapter-rename-inline-btn" onclick="openRenameChapterModal()" title="Rename chapter" aria-label="Rename chapter" hidden>
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="M14.5 5.5l4 4"/></svg>
+                            <span>RENAME</span>
+                        </button>
+                    </div>
+                    <div class="qb-top-right">
+                        <div class="qb-seg" id="qb-view-seg" role="group" aria-label="Question layout">
+                            <button type="button" class="qb-seg-btn is-active" data-qb-view-btn="grid" aria-pressed="true" onclick="setQuestionBankView('grid')">GRID</button>
+                            <button type="button" class="qb-seg-btn" data-qb-view-btn="ledger" aria-pressed="false" onclick="setQuestionBankView('ledger')">LEDGER</button>
+                        </div>
+                        <div id="mode-buttons-row" class="mode-buttons-row"></div>
+                    </div>
                 </div>
-                <div class="stats-row" id="stats-row" style="display:none"></div>
-                <div class="questions-grid" id="questions-grid-container"></div>
+                <div class="qb-stage">
+                    <header class="qb-masthead">
+                        <div class="qb-kicker-row">
+                            <span class="qb-rule" aria-hidden="true"></span>
+                            <span class="qb-subj-dot is-p" id="qb-subj-dot" aria-hidden="true"></span>
+                            <span class="qb-kicker" id="qb-subject-kicker">PHYSICS // QUESTION ARCHIVE</span>
+                            <span class="qb-rule" aria-hidden="true"></span>
+                        </div>
+                        <h2 id="question-list-title" class="qb-title">All Questions</h2>
+                    </header>
+                    <div class="stats-row" id="stats-row" style="display:none"></div>
+                    <div class="qb-command-bar">
+                        <select id="question-filter" class="pomo-select filter-select qb-filter-native" onchange="applyFilter()" aria-label="Filter questions">
+                            <option value="all">All</option>
+                            <option value="unsolved">Untouched</option>
+                            <option value="solved">Verified</option>
+                            <option value="wrong">Flagged</option>
+                        </select>
+                        <div class="qb-seg qb-filter-seg" id="qb-filter-seg" role="group" aria-label="Filter questions by status">
+                            <button type="button" class="qb-seg-btn is-active" data-qb-filter="all" aria-pressed="true" onclick="setQuestionFilter('all')">ALL <span class="qb-fc" id="qb-fc-all">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="unsolved" aria-pressed="false" onclick="setQuestionFilter('unsolved')"><span class="qb-fdot is-unsolved" aria-hidden="true"></span>UNTOUCHED <span class="qb-fc" id="qb-fc-unsolved">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="solved" aria-pressed="false" onclick="setQuestionFilter('solved')"><span class="qb-fdot is-solved" aria-hidden="true"></span>VERIFIED <span class="qb-fc" id="qb-fc-solved">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="wrong" aria-pressed="false" onclick="setQuestionFilter('wrong')"><span class="qb-fdot is-wrong" aria-hidden="true"></span>FLAGGED <span class="qb-fc" id="qb-fc-wrong">0</span></button>
+                        </div>
+                        <div class="qb-search-cluster">
+                            <div class="qb-search-wrap">
+                                <span class="qb-search-icon" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M11 11l3 3"/></svg></span>
+                                <input id="qb-search-input" class="qb-search" type="text" placeholder="LOCATE PLATE, TAG, TIER… (/)" oninput="setQuestionBankSearch(this.value)" autocomplete="off" aria-label="Search questions in this chapter">
+                                <button id="qb-search-clear" class="qb-search-clear" type="button" onclick="clearQuestionBankSearch()" aria-label="Clear search" hidden>✕</button>
+                            </div>
+                            <span id="qb-result-meta" class="qb-result-meta" aria-live="polite"></span>
+                        </div>
+                    </div>
+                    <div class="questions-grid" id="questions-grid-container"></div>
+                </div>
             </div>
             <div id="cg-warp-veil" class="cg-warp-veil" aria-hidden="true" hidden></div>
         </section>
