@@ -25,6 +25,7 @@ import {
     validateSynthesis,
     computeSnapshotDiff,
     generateSuggestedPrompts,
+    generateLiveGreeting,
     formatDurationCompact,
 } from './chubby-engine.js';
 import {
@@ -36,8 +37,9 @@ import {
 const HISTORY_IDB_KEY = 'chubby_history';
 const MAX_HISTORY_ENTRIES = 500;
 const HOLD_DURATION_MS = 550;
-const HOLD_MOVE_TOLERANCE_PX = 22;
-const RETICLE_CIRCUMFERENCE = 2 * Math.PI * 36;
+const HOLD_MOVE_TOLERANCE_PX = 40;
+const RETICLE_RADIUS = 44;
+const RETICLE_CIRCUMFERENCE = 2 * Math.PI * RETICLE_RADIUS;
 
 // ── Ferro Procedural Canvas Constants ────────────────────────────────────────
 
@@ -116,12 +118,19 @@ const _ferro = {
 // 2-finger hold gesture state
 let _holdState = {
     active: false,
+    source: null, // 'touch' | 'pointer'
     startTime: 0,
     rafId: 0,
+    timerId: 0,
+    midTicked: false,
     cx: 0,
     cy: 0,
+    p0: { x: 0, y: 0 },
+    p1: { x: 0, y: 0 },
     starts: [],
 };
+const _touchPointers = new Map();
+let _holdBlockTimer = null;
 
 // ── Safe HTML & Markdown Formatting ──────────────────────────────────────────
 
@@ -153,23 +162,36 @@ function renderSafeSynthesisHtml(rawText, verifiedQids) {
 
     const lines = escaped.split(/\r?\n/);
     const htmlParts = [];
-    let inList = false;
+    let listType = null;
+    const closeList = () => {
+        if (listType) {
+            htmlParts.push(`</${listType}>`);
+            listType = null;
+        }
+    };
 
     for (const rawLine of lines) {
         const line = rawLine.trim();
         if (!line) {
-            if (inList) { htmlParts.push('</ul>'); inList = false; }
+            closeList();
             continue;
         }
-        if (/^[-*•]\s+/.test(line)) {
-            if (!inList) { htmlParts.push('<ul>'); inList = true; }
+        const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+        if (headingMatch) {
+            closeList();
+            htmlParts.push(`<h4>${inlineFormat(headingMatch[1])}</h4>`);
+        } else if (/^[-*•]\s+/.test(line)) {
+            if (listType !== 'ul') { closeList(); htmlParts.push('<ul>'); listType = 'ul'; }
             htmlParts.push(`<li>${inlineFormat(line.replace(/^[-*•]\s+/, ''))}</li>`);
+        } else if (/^\d+\.\s+/.test(line)) {
+            if (listType !== 'ol') { closeList(); htmlParts.push('<ol>'); listType = 'ol'; }
+            htmlParts.push(`<li>${inlineFormat(line.replace(/^\d+\.\s+/, ''))}</li>`);
         } else {
-            if (inList) { htmlParts.push('</ul>'); inList = false; }
+            closeList();
             htmlParts.push(`<p>${inlineFormat(line)}</p>`);
         }
     }
-    if (inList) htmlParts.push('</ul>');
+    closeList();
     return htmlParts.join('') || '<p>No response returned.</p>';
 }
 
@@ -588,24 +610,47 @@ function ensureMounted() {
     if (_mounted && document.getElementById('chubby-overlay')) return;
     _mounted = true;
 
-    if (!document.getElementById('chubby-hold-reticle')) {
-        const ret = document.createElement('div');
-        ret.id = 'chubby-hold-reticle';
-        ret.setAttribute('aria-hidden', 'true');
-        ret.innerHTML = `
-            <svg viewBox="0 0 88 88" width="88" height="88">
-                <circle class="chubby-reticle-track" cx="44" cy="44" r="36"></circle>
-                <circle class="chubby-reticle-arc" id="chubby-reticle-arc" cx="44" cy="44" r="36"
-                    stroke-dasharray="${RETICLE_CIRCUMFERENCE.toFixed(2)}"
-                    stroke-dashoffset="${RETICLE_CIRCUMFERENCE.toFixed(2)}"></circle>
-                <path d="M33 48 C33 38, 55 38, 55 48 C55 55, 50 56, 44 56 C38 56, 33 55, 33 48 Z"
-                    fill="none" stroke="rgba(230,244,255,0.85)" stroke-width="1.3"></path>
-                <circle cx="40.5" cy="46.5" r="1.6" fill="#e6f4ff"></circle>
-                <circle cx="47.5" cy="46.5" r="1.6" fill="#e6f4ff"></circle>
+    if (!document.getElementById('chubby-hold-layer')) {
+        const layer = document.createElement('div');
+        layer.id = 'chubby-hold-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        layer.innerHTML = `
+            <div id="chubby-hold-scrim"></div>
+            <svg id="chubby-hold-svg">
+                <defs>
+                    <linearGradient id="chubby-hold-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#4be2ff"></stop>
+                        <stop offset="100%" stop-color="#a864ff"></stop>
+                    </linearGradient>
+                </defs>
+                <line class="chubby-hold-tether" id="chubby-hold-tether" x1="0" y1="0" x2="0" y2="0"></line>
+                <circle class="chubby-hold-finger" id="chubby-hold-f0-outer" cx="0" cy="0" r="28"></circle>
+                <circle class="chubby-hold-finger-inner" id="chubby-hold-f0-inner" cx="0" cy="0" r="4"></circle>
+                <circle class="chubby-hold-finger" id="chubby-hold-f1-outer" cx="0" cy="0" r="28"></circle>
+                <circle class="chubby-hold-finger-inner" id="chubby-hold-f1-inner" cx="0" cy="0" r="4"></circle>
             </svg>
-            <span class="chubby-reticle-lbl">HOLD · CHUBBY</span>
+            <div id="chubby-hold-reticle">
+                <svg viewBox="0 0 112 112" width="112" height="112">
+                    <defs>
+                        <linearGradient id="chubby-reticle-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#4be2ff"></stop>
+                            <stop offset="100%" stop-color="#a864ff"></stop>
+                        </linearGradient>
+                    </defs>
+                    <circle class="chubby-reticle-track" cx="56" cy="56" r="${RETICLE_RADIUS}"></circle>
+                    <circle class="chubby-reticle-arc" id="chubby-reticle-arc" cx="56" cy="56" r="${RETICLE_RADIUS}"
+                        stroke-dasharray="${RETICLE_CIRCUMFERENCE.toFixed(2)}"
+                        stroke-dashoffset="${RETICLE_CIRCUMFERENCE.toFixed(2)}"></circle>
+                    <g id="chubby-reticle-core" class="chubby-reticle-core">
+                        <path d="M43 58 C43 46, 69 46, 69 58 C69 66, 63 68, 56 68 C49 68, 43 66, 43 58 Z"></path>
+                        <circle cx="52" cy="56.5" r="2" fill="#7dd3fc" stroke="none"></circle>
+                        <circle cx="60" cy="56.5" r="2" fill="#7dd3fc" stroke="none"></circle>
+                    </g>
+                </svg>
+                <span id="chubby-hold-pct">CHUBBY · 0%</span>
+            </div>
         `;
-        document.body.appendChild(ret);
+        document.body.appendChild(layer);
     }
 
     if (!document.getElementById('chubby-blocked-whisper')) {
@@ -623,9 +668,12 @@ function ensureMounted() {
         ov.setAttribute('aria-modal', 'true');
         ov.setAttribute('aria-label', 'Chubby Read-Only AI');
         ov.setAttribute('data-lane', 'exact');
+        ov.setAttribute('data-state', 'idle');
         ov.hidden = true;
 
         ov.innerHTML = `
+            <div id="chubby-open-bloom" aria-hidden="true"></div>
+            <div id="chubby-ambient-aura" aria-hidden="true"></div>
             <div class="chubby-shell">
                 <header class="chubby-topbar" id="chubby-topbar">
                     <button type="button" class="chubby-ghost-nav" id="chubby-tab-logbook">History (<span id="chubby-log-count">0</span>)</button>
@@ -639,12 +687,14 @@ function ensureMounted() {
                     </section>
 
                     <section id="chubby-ask-pane">
+                        <p class="chubby-live-greeting" id="chubby-live-greeting" hidden></p>
                         <div class="chubby-prompt-wrap">
                             <form class="chubby-prompt-form" id="chubby-prompt-form" autocomplete="off">
+                                <span class="chubby-beam-spark" aria-hidden="true">✦</span>
                                 <input id="chubby-input" type="text" maxlength="400"
                                     placeholder="Ask Chubby anything..."
                                     aria-label="Ask Chubby a question about your study stats" />
-                                <button type="submit" class="chubby-ask-btn" id="chubby-ask-btn">Ask</button>
+                                <button type="submit" class="chubby-ask-btn" id="chubby-ask-btn" aria-label="Ask Chubby">↑</button>
                             </form>
                             <div id="chubby-hydrogen-bar" aria-hidden="true"></div>
                         </div>
@@ -691,10 +741,17 @@ function setMood(mood, whisperText) {
     if (canvas) canvas.setAttribute('data-mood', _mood);
     if (ov) {
         ov.setAttribute('data-lane', isSynth ? 'synthesis' : 'exact');
+        ov.setAttribute('data-state', _mood);
         ov.setAttribute('data-offline', isOfflineNow() ? '1' : '0');
     }
     if (whisper && whisperText !== undefined) {
-        whisper.textContent = whisperText || '';
+        const isThinking = _mood === 'routing' || _mood === 'synthesizing';
+        whisper.classList.toggle('is-thinking', isThinking && Boolean(whisperText));
+        if (isThinking && whisperText) {
+            whisper.innerHTML = `<span class="chubby-pulse-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chubby-thinking-text">${escapeHtml(whisperText)}</span>`;
+        } else {
+            whisper.textContent = whisperText || '';
+        }
     }
     if (_isOpen && isReducedMotion()) {
         renderFerroFrame(performance.now());
@@ -808,6 +865,16 @@ function openQuestionInApp(qid) {
 
 function renderSuggestions(snapshot) {
     const wrap = document.getElementById('chubby-suggestions-wrap');
+    const greet = document.getElementById('chubby-live-greeting');
+    if (greet) {
+        if (_activeResult) {
+            greet.hidden = true;
+            greet.textContent = '';
+        } else {
+            greet.hidden = false;
+            greet.textContent = generateLiveGreeting(snapshot);
+        }
+    }
     if (!wrap) return;
     if (_activeResult) {
         wrap.hidden = true;
@@ -816,9 +883,10 @@ function renderSuggestions(snapshot) {
     }
     wrap.hidden = false;
     const items = generateSuggestedPrompts(snapshot);
-    wrap.innerHTML = items.map((item, idx) => `
-        ${idx > 0 ? '<span class="chubby-whisper-sep" aria-hidden="true">·</span>' : ''}
-        <button type="button" class="chubby-whisper-link ${item.lane === 'synthesis' ? 'is-synth' : ''}" data-suggest-prompt="${escapeHtml(item.prompt)}">${escapeHtml(item.label)}</button>
+    wrap.innerHTML = items.map(item => `
+        <button type="button" class="chubby-whisper-link ${item.lane === 'synthesis' ? 'is-synth' : ''}" data-suggest-prompt="${escapeHtml(item.prompt)}">
+            ${item.lane === 'synthesis' ? '<span aria-hidden="true">✦</span>' : ''}<span>${escapeHtml(item.label)}</span>
+        </button>
     `).join('');
 }
 
@@ -832,8 +900,7 @@ function renderLenses() {
         return;
     }
     wrap.hidden = false;
-    wrap.innerHTML = pinned.map((e, idx) => `
-        ${idx > 0 ? '<span class="chubby-whisper-sep" aria-hidden="true">·</span>' : ''}
+    wrap.innerHTML = pinned.map(e => `
         <button type="button" class="chubby-whisper-link is-lens" data-lens-id="${escapeHtml(e.id)}">★ ${escapeHtml(e.prompt.length > 34 ? e.prompt.slice(0, 31) + '…' : e.prompt)}</button>
     `).join('');
 }
@@ -842,7 +909,7 @@ function buildQuestionRowsHtml(rows) {
     if (!rows || rows.length === 0) {
         return `<div class="chubby-q-sub" style="padding:10px 0;">No matching questions in this slice.</div>`;
     }
-    return `<div class="chubby-q-list">${rows.map(r => {
+    return `<div class="chubby-q-list">${rows.map((r, idx) => {
         const timeStr = r.timeTaken > 0 ? formatDurationCompact(r.timeTaken) : '—';
         let timeCls = '';
         let deltaHtml = '';
@@ -856,7 +923,7 @@ function buildQuestionRowsHtml(rows) {
         const statusTxt = r.errorReason || (r.status === 'solved' ? 'solved' : (r.status || 'unsolved'));
         const titleTxt = r.snippet || `${r.chapter} · ${r.id}`;
         return `
-        <button type="button" class="chubby-q-row" data-open-qid="${escapeHtml(r.id)}">
+        <button type="button" class="chubby-q-row" style="--i:${Math.min(idx, 12)}" data-open-qid="${escapeHtml(r.id)}">
             <div class="chubby-q-main">
                 <div class="chubby-q-title">${escapeHtml(titleTxt)}</div>
                 <div class="chubby-q-sub">
@@ -965,17 +1032,28 @@ function buildDisambigToggleHtml(r) {
     return `<button type="button" class="chubby-inline-toggle" data-disambig-idx="${targetIdx}" title="Switch ranking between total and average time">${label}</button>`;
 }
 
+function syncPromptHasText() {
+    const form = document.getElementById('chubby-prompt-form');
+    const input = document.getElementById('chubby-input');
+    if (form && input) {
+        form.classList.toggle('has-text', Boolean(input.value && input.value.trim().length > 0));
+    }
+}
+
 function renderActiveResult() {
     const slot = document.getElementById('chubby-result-slot');
     if (!slot) return;
 
     const suggWrap = document.getElementById('chubby-suggestions-wrap');
+    const greet = document.getElementById('chubby-live-greeting');
     if (!_activeResult) {
         slot.innerHTML = '';
         if (suggWrap) suggWrap.hidden = false;
+        if (greet && greet.textContent) greet.hidden = false;
         return;
     }
     if (suggWrap) suggWrap.hidden = true;
+    if (greet) greet.hidden = true;
 
     const r = _activeResult;
     const q = r.queryResult;
@@ -991,13 +1069,14 @@ function renderActiveResult() {
     if (isSynth) {
         const sourceCount = r.evidencePack ? r.evidencePack.evidenceRows.length : 0;
         const modelLabel = r.modelBadge && r.modelBadge !== 'HYDROGEN' ? r.modelBadge : 'Hydrogen';
+        const cursorHtml = r.isStreaming ? '<span class="chubby-stream-cursor" aria-hidden="true"></span>' : '';
         slot.innerHTML = `
         <div class="chubby-result is-synthesis">
             ${diffBannerHtml}
             <div class="chubby-synth-body" id="chubby-synth-body">
                 ${r.synthError
                     ? `<p style="color:#ff8e98;">${escapeHtml(r.synthError)}</p>`
-                    : renderSafeSynthesisHtml(r.answerText || 'Thinking…', r.verifiedCitations)}
+                    : (renderSafeSynthesisHtml(r.answerText || 'Thinking…', r.verifiedCitations) + cursorHtml)}
             </div>
             <div class="chubby-result-foot">
                 <div class="chubby-foot-links">
@@ -1129,7 +1208,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
     if (askBtn) askBtn.disabled = true;
 
     try {
-        setMood('routing', 'checking…');
+        setMood('routing', 'Scanning question bank…');
         const snapshot = await buildDataSnapshot();
         const meta = collectBankMeta(snapshot.questions, snapshot.chapters);
 
@@ -1192,7 +1271,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
         }
 
         // ── Lane B: Decision-1 Evidence Scorer -> Capped Pack -> Gemini 4 Hydrogen ──
-        setMood('synthesizing', 'gathering evidence…');
+        setMood('synthesizing', 'Decision-1 selecting top evidence…');
         const candidates = queryResult.rawCandidateQuestions || [];
         const scoreResponse = await scoreEvidenceWithApi(AppState.geminiApiKey, prompt, candidates, { signal });
         const evidencePack = buildEvidencePack(prompt, queryResult.filters, queryResult, candidates, scoreResponse, snapshot);
@@ -1209,11 +1288,12 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             evidencePack,
             answerText: '',
             verifiedCitations: evidencePack.evidenceQids,
+            isStreaming: true,
             showEvidence: false,
         };
         renderActiveResult();
 
-        setMood('synthesizing', 'thinking with Hydrogen…');
+        setMood('synthesizing', `Gemini 4 Hydrogen synthesizing from ${evidencePack.evidenceRows.length} items…`);
         const reqBody = buildHydrogenRequest(prompt, evidencePack, { thinkingLevel: 'MEDIUM' });
         const synthRes = await streamHydrogenSynthesis(AppState.geminiApiKey, reqBody, {
             signal,
@@ -1222,12 +1302,13 @@ async function runAskPrompt(rawPrompt, opts = {}) {
                 _activeResult.answerText = fullSoFar;
                 const bodyEl = document.getElementById('chubby-synth-body');
                 if (bodyEl) {
-                    bodyEl.innerHTML = renderSafeSynthesisHtml(fullSoFar, evidencePack.evidenceQids);
+                    bodyEl.innerHTML = renderSafeSynthesisHtml(fullSoFar, evidencePack.evidenceQids) + '<span class="chubby-stream-cursor" aria-hidden="true"></span>';
                 }
             },
         });
 
         const validated = validateSynthesis(synthRes.text, evidencePack);
+        _activeResult.isStreaming = false;
         _activeResult.answerText = validated.cleanText;
         _activeResult.verifiedCitations = validated.verifiedCitations;
         _activeResult.modelBadge = synthRes.modelBadge;
@@ -1263,6 +1344,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
         if (err && err.name === 'AbortError') return;
         const msg = (err && err.message) ? err.message : 'Something went wrong.';
         if (_activeResult && _activeResult.lane === 'synthesis') {
+            _activeResult.isStreaming = false;
             _activeResult.synthError = msg;
             renderActiveResult();
         }
@@ -1371,10 +1453,12 @@ function bindOverlayEvents(ov) {
         input.addEventListener('blur', () => {
             if (_mood === 'listening') setMood('idle');
         });
+        input.addEventListener('input', syncPromptHasText);
     }
     if (form && input) {
         form.addEventListener('submit', (e) => {
             e.preventDefault();
+            syncPromptHasText();
             void runAskPrompt(input.value);
         });
     }
@@ -1577,6 +1661,11 @@ export async function openChubby(opts = {}) {
     const snapshot = await buildDataSnapshot();
     if (!_isOpen) return false;
     renderSuggestions(snapshot);
+    syncPromptHasText();
+
+    if (opts.origin === 'touch') {
+        _ferro.pokeAt = performance.now() / 1000;
+    }
 
     if (isOfflineNow()) {
         setMood('offline', 'offline · exact mode only');
@@ -1637,32 +1726,165 @@ export function toggleChubby(opts = {}) {
 
 // ── Global Triggers (Backtick / Ctrl+Space / Escape + 2-Finger Hold) ─────────
 
-function cancelHoldGesture() {
-    if (_holdState.rafId) cancelAnimationFrame(_holdState.rafId);
-    _holdState.active = false;
-    _holdState.rafId = 0;
+function updateHoldVisuals(p) {
+    const layer = document.getElementById('chubby-hold-layer');
+    const scrim = document.getElementById('chubby-hold-scrim');
     const ret = document.getElementById('chubby-hold-reticle');
     const arc = document.getElementById('chubby-reticle-arc');
-    if (ret) ret.classList.remove('is-active');
-    if (arc) arc.style.strokeDashoffset = RETICLE_CIRCUMFERENCE.toFixed(2);
-}
+    const core = document.getElementById('chubby-reticle-core');
+    const pct = document.getElementById('chubby-hold-pct');
+    const f0o = document.getElementById('chubby-hold-f0-outer');
+    const f0i = document.getElementById('chubby-hold-f0-inner');
+    const f1o = document.getElementById('chubby-hold-f1-outer');
+    const f1i = document.getElementById('chubby-hold-f1-inner');
+    const tether = document.getElementById('chubby-hold-tether');
 
-function stepHoldGesture() {
-    if (!_holdState.active) return;
-    const elapsed = performance.now() - _holdState.startTime;
-    const p = Math.max(0, Math.min(1, elapsed / HOLD_DURATION_MS));
-    const arc = document.getElementById('chubby-reticle-arc');
+    const { p0, p1, cx, cy } = _holdState;
+    const vw = window.innerWidth || 800;
+    const vh = window.innerHeight || 600;
+    const rx = Math.max(66, Math.min(vw - 66, cx));
+    const ry = Math.max(66, Math.min(vh - 76, cy > 140 ? cy - 56 : cy));
+
+    if (layer) {
+        layer.style.setProperty('--hold-x', `${Math.round(cx)}px`);
+        layer.style.setProperty('--hold-y', `${Math.round(cy)}px`);
+    }
+    if (scrim) scrim.style.opacity = (0.18 + 0.72 * p).toFixed(3);
+    if (f0o && f0i && f1o && f1i && tether) {
+        const ringR = Math.round(30 - 9 * p);
+        f0o.setAttribute('cx', p0.x.toFixed(1));
+        f0o.setAttribute('cy', p0.y.toFixed(1));
+        f0o.setAttribute('r', String(ringR));
+        f0i.setAttribute('cx', p0.x.toFixed(1));
+        f0i.setAttribute('cy', p0.y.toFixed(1));
+        f1o.setAttribute('cx', p1.x.toFixed(1));
+        f1o.setAttribute('cy', p1.y.toFixed(1));
+        f1o.setAttribute('r', String(ringR));
+        f1i.setAttribute('cx', p1.x.toFixed(1));
+        f1i.setAttribute('cy', p1.y.toFixed(1));
+        tether.setAttribute('x1', p0.x.toFixed(1));
+        tether.setAttribute('y1', p0.y.toFixed(1));
+        tether.setAttribute('x2', p1.x.toFixed(1));
+        tether.setAttribute('y2', p1.y.toFixed(1));
+    }
+    if (ret) {
+        ret.style.left = `${Math.round(rx)}px`;
+        ret.style.top = `${Math.round(ry)}px`;
+    }
     if (arc) {
         arc.style.strokeDashoffset = (RETICLE_CIRCUMFERENCE * (1 - p)).toFixed(2);
     }
+    if (core) {
+        const sc = 0.58 + 0.52 * p;
+        core.style.transform = `scale(${sc.toFixed(3)})`;
+    }
+    if (pct) {
+        const n = Math.round(p * 100);
+        pct.textContent = p >= 0.99 ? 'OPENING CHUBBY' : `CHUBBY · ${n}%`;
+    }
+}
+
+function cancelHoldGesture() {
+    if (_holdState.rafId) cancelAnimationFrame(_holdState.rafId);
+    if (_holdState.timerId) clearInterval(_holdState.timerId);
+    _holdState.active = false;
+    _holdState.source = null;
+    _holdState.rafId = 0;
+    _holdState.timerId = 0;
+    _holdState.midTicked = false;
+    const layer = document.getElementById('chubby-hold-layer');
+    const scrim = document.getElementById('chubby-hold-scrim');
+    const ret = document.getElementById('chubby-hold-reticle');
+    const arc = document.getElementById('chubby-reticle-arc');
+    const pct = document.getElementById('chubby-hold-pct');
+    if (layer) layer.classList.remove('is-active');
+    if (scrim) scrim.style.opacity = '0';
+    if (ret) ret.classList.remove('is-active');
+    if (arc) arc.style.strokeDashoffset = RETICLE_CIRCUMFERENCE.toFixed(2);
+    if (pct) pct.textContent = 'CHUBBY · 0%';
+}
+
+function beginTwoFingerHold(source, p0, p1) {
+    const cx = (p0.x + p1.x) / 2;
+    const cy = (p0.y + p1.y) / 2;
+    const reason = getBlockReason();
+    ensureMounted();
+
+    if (reason) {
+        showBlockedWhisper(reason);
+        const layer = document.getElementById('chubby-hold-layer');
+        _holdState.p0 = { x: p0.x, y: p0.y };
+        _holdState.p1 = { x: p1.x, y: p1.y };
+        _holdState.cx = cx;
+        _holdState.cy = cy;
+        updateHoldVisuals(0.12);
+        if (layer) {
+            layer.classList.add('is-active', 'is-blocked');
+            if (_holdBlockTimer) clearTimeout(_holdBlockTimer);
+            _holdBlockTimer = setTimeout(() => {
+                layer.classList.remove('is-active', 'is-blocked');
+            }, 380);
+        }
+        return;
+    }
+
+    _holdState = {
+        active: true,
+        source,
+        startTime: performance.now(),
+        rafId: 0,
+        timerId: 0,
+        midTicked: false,
+        cx,
+        cy,
+        p0: { x: p0.x, y: p0.y },
+        p1: { x: p1.x, y: p1.y },
+        starts: [
+            { id: p0.id, x: p0.x, y: p0.y },
+            { id: p1.id, x: p1.x, y: p1.y },
+        ],
+    };
+
+    const layer = document.getElementById('chubby-hold-layer');
+    const ret = document.getElementById('chubby-hold-reticle');
+    if (layer) {
+        layer.classList.remove('is-blocked');
+        layer.classList.add('is-active');
+    }
+    if (ret) ret.classList.add('is-active');
+    updateHoldVisuals(0.04);
+
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+    try { if (window.HeartbeatAudio?.playDialTick) window.HeartbeatAudio.playDialTick(1); } catch (_) {}
+
+    _holdState.timerId = setInterval(() => {
+        if (_holdState.active) stepHoldGesture(true);
+    }, 32);
+    _holdState.rafId = requestAnimationFrame(() => stepHoldGesture(false));
+}
+
+function stepHoldGesture(fromInterval = false) {
+    if (!_holdState.active) return;
+    const elapsed = performance.now() - _holdState.startTime;
+    const p = Math.max(0, Math.min(1, elapsed / HOLD_DURATION_MS));
+    updateHoldVisuals(p);
+
+    if (p >= 0.5 && !_holdState.midTicked) {
+        _holdState.midTicked = true;
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+    }
+
     if (p >= 1) {
         const { cx, cy } = _holdState;
         cancelHoldGesture();
-        try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        try { if (navigator.vibrate) navigator.vibrate([14, 22, 16]); } catch (_) {}
+        try { if (window.HeartbeatAudio?.playDialTick) window.HeartbeatAudio.playDialTick(1); } catch (_) {}
         void openChubby({ originX: cx, originY: cy, origin: 'touch' });
         return;
     }
-    _holdState.rafId = requestAnimationFrame(stepHoldGesture);
+    if (!fromInterval) {
+        _holdState.rafId = requestAnimationFrame(() => stepHoldGesture(false));
+    }
 }
 
 function installGlobalTriggers() {
@@ -1691,67 +1913,95 @@ function installGlobalTriggers() {
         }
     }, true);
 
-    document.addEventListener('touchstart', (e) => {
+    // ── Capture-phase TouchEvents (primary for iPad / Android / mobile) ──
+    window.addEventListener('touchstart', (e) => {
         if (_isOpen) return;
         if (!e.touches || e.touches.length !== 2) {
-            if (_holdState.active) cancelHoldGesture();
+            if (_holdState.active && _holdState.source === 'touch') cancelHoldGesture();
             return;
         }
-        const reason = getBlockReason();
-        if (reason) {
-            showBlockedWhisper(reason);
-            return;
-        }
-        ensureMounted();
+        if (_holdState.active) return;
         const t0 = e.touches[0], t1 = e.touches[1];
-        const cx = (t0.clientX + t1.clientX) / 2;
-        const cy = (t0.clientY + t1.clientY) / 2;
-        _holdState = {
-            active: true,
-            startTime: performance.now(),
-            rafId: 0,
-            cx,
-            cy,
-            starts: [
-                { id: t0.identifier, x: t0.clientX, y: t0.clientY },
-                { id: t1.identifier, x: t1.clientX, y: t1.clientY },
-            ],
-        };
-        const ret = document.getElementById('chubby-hold-reticle');
-        if (ret) {
-            ret.style.left = `${Math.round(cx)}px`;
-            ret.style.top = `${Math.round(cy)}px`;
-            ret.classList.add('is-active');
-        }
-        _holdState.rafId = requestAnimationFrame(stepHoldGesture);
-    }, { passive: true });
+        beginTwoFingerHold(
+            'touch',
+            { id: t0.identifier, x: t0.clientX, y: t0.clientY },
+            { id: t1.identifier, x: t1.clientX, y: t1.clientY }
+        );
+    }, { capture: true, passive: true });
 
-    document.addEventListener('touchmove', (e) => {
-        if (!_holdState.active) return;
+    window.addEventListener('touchmove', (e) => {
+        if (!_holdState.active || _holdState.source !== 'touch') return;
         if (!e.touches || e.touches.length !== 2) {
             cancelHoldGesture();
             return;
         }
-        for (const t of Array.from(e.touches)) {
+        const t0 = e.touches[0], t1 = e.touches[1];
+        for (const t of [t0, t1]) {
             const ref = _holdState.starts.find(s => s.id === t.identifier);
             if (!ref) continue;
-            const dist = Math.hypot(t.clientX - ref.x, t.clientY - ref.y);
-            if (dist > HOLD_MOVE_TOLERANCE_PX) {
+            if (Math.hypot(t.clientX - ref.x, t.clientY - ref.y) > HOLD_MOVE_TOLERANCE_PX) {
                 cancelHoldGesture();
                 return;
             }
         }
-    }, { passive: true });
+        _holdState.p0 = { x: t0.clientX, y: t0.clientY };
+        _holdState.p1 = { x: t1.clientX, y: t1.clientY };
+        _holdState.cx = (t0.clientX + t1.clientX) / 2;
+        _holdState.cy = (t0.clientY + t1.clientY) / 2;
+    }, { capture: true, passive: true });
 
-    document.addEventListener('touchend', (e) => {
-        if (_holdState.active && (!e.touches || e.touches.length < 2)) {
+    window.addEventListener('touchend', (e) => {
+        if (_holdState.active && _holdState.source === 'touch' && (!e.touches || e.touches.length < 2)) {
             cancelHoldGesture();
         }
-    }, { passive: true });
+    }, { capture: true, passive: true });
 
-    document.addEventListener('touchcancel', () => {
-        if (_holdState.active) cancelHoldGesture();
-    }, { passive: true });
+    window.addEventListener('touchcancel', () => {
+        if (_holdState.active && _holdState.source === 'touch') cancelHoldGesture();
+    }, { capture: true, passive: true });
+
+    // ── Capture-phase PointerEvents fallback (Windows touchscreens / multi-touch pointers) ──
+    window.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        _touchPointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY });
+        if (_isOpen) return;
+        if (_touchPointers.size === 2 && !_holdState.active) {
+            const pts = Array.from(_touchPointers.values());
+            beginTwoFingerHold('pointer', pts[0], pts[1]);
+        } else if (_touchPointers.size > 2 && _holdState.active && _holdState.source === 'pointer') {
+            cancelHoldGesture();
+        }
+    }, { capture: true, passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'touch') return;
+        if (_touchPointers.has(e.pointerId)) {
+            _touchPointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY });
+        }
+        if (!_holdState.active || _holdState.source !== 'pointer') return;
+        const ref = _holdState.starts.find(s => s.id === e.pointerId);
+        if (ref && Math.hypot(e.clientX - ref.x, e.clientY - ref.y) > HOLD_MOVE_TOLERANCE_PX) {
+            cancelHoldGesture();
+            return;
+        }
+        if (_touchPointers.size === 2) {
+            const [p0, p1] = Array.from(_touchPointers.values());
+            _holdState.p0 = { x: p0.x, y: p0.y };
+            _holdState.p1 = { x: p1.x, y: p1.y };
+            _holdState.cx = (p0.x + p1.x) / 2;
+            _holdState.cy = (p0.y + p1.y) / 2;
+        }
+    }, { capture: true, passive: true });
+
+    const onPointerEnd = (e) => {
+        if (e.pointerType !== 'touch') return;
+        _touchPointers.delete(e.pointerId);
+        if (_holdState.active && _holdState.source === 'pointer' && _touchPointers.size < 2) {
+            cancelHoldGesture();
+        }
+    };
+    window.addEventListener('pointerup', onPointerEnd, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onPointerEnd, { capture: true, passive: true });
 
     window.addEventListener('jmax:wipe', () => {
         _history = [];

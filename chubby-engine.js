@@ -1250,7 +1250,6 @@ export function buildHydrogenRequest(prompt, evidencePackObj, opts = {}) {
             thinkingConfig: {
                 thinkingLevel: level,
             },
-            temperature: 0.25,
         },
     };
 }
@@ -1406,4 +1405,50 @@ export function generateSuggestedPrompts(dataSnapshot = {}) {
     });
 
     return suggestions.slice(0, 4);
+}
+
+/**
+ * Concise, zero-API, live-data-aware greeting shown when Chubby opens idle.
+ */
+export function generateLiveGreeting(dataSnapshot = {}) {
+    const questions = Array.isArray(dataSnapshot.questions)
+        ? dataSnapshot.questions.filter(q => q && !isMockQuestion(q))
+        : [];
+    const vitals = dataSnapshot.vitals || null;
+
+    if (vitals && !(vitals.mesocycle && vitals.mesocycle.isDeload)) {
+        const hrs = Number(vitals.reservoirHours);
+        if (Number.isFinite(hrs) && hrs > 0 && hrs < 6) {
+            const weak = vitals.weakestSubject ? ` · ${vitals.weakestSubject} lags` : '';
+            return `${hrs.toFixed(1)}h left on your Heartbeat clock${weak}.`.slice(0, 95);
+        }
+    }
+
+    const readyDue = questions.filter(q => {
+        const d = getDueStatus(q);
+        return d.status === 'ready' && !q.isMastered;
+    });
+    if (readyDue.length >= 3) {
+        const subjCounts = {};
+        for (const q of readyDue) {
+            const s = normSubjKey(q.subject);
+            subjCounts[s] = (subjCounts[s] || 0) + 1;
+        }
+        const topSubj = Object.entries(subjCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+        const label = topSubj ? ` (mostly ${topSubj})` : '';
+        return `${readyDue.length} revisions due${label} — ask what to clear first.`.slice(0, 95);
+    }
+
+    const chapterRows = computeChapterAggregates(questions);
+    const topChapter = sortChaptersByMetric(chapterRows.filter(r => r.timedCount >= 2), 'total_time', 'desc')[0];
+    if (topChapter) {
+        const line = `${topChapter.chapter} has ${formatDurationCompact(topChapter.totalTimeSecs)} logged (${formatDurationCompact(topChapter.avgTimeSecs)}/q) — dig in?`;
+        return line.length <= 95 ? line : `${topChapter.chapter}: ${formatDurationCompact(topChapter.totalTimeSecs)} logged (${formatDurationCompact(topChapter.avgTimeSecs)}/q).`.slice(0, 95);
+    }
+
+    if (vitals && vitals.weakestSubject) {
+        return `${vitals.weakestSubject} is your slowest subject toward today's floor.`.slice(0, 95);
+    }
+
+    return 'Ask anything about your questions, solve pace, mistakes, or Heartbeat.';
 }

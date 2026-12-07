@@ -258,8 +258,12 @@ function extractVisibleTextFromParts(parts) {
 
 function stripThinkingConfigForLegacy(body) {
     const cloned = JSON.parse(JSON.stringify(body || {}));
-    if (cloned.generationConfig && 'thinkingConfig' in cloned.generationConfig) {
+    cloned.generationConfig = cloned.generationConfig || {};
+    if ('thinkingConfig' in cloned.generationConfig) {
         delete cloned.generationConfig.thinkingConfig;
+    }
+    if (cloned.generationConfig.temperature === undefined) {
+        cloned.generationConfig.temperature = 0.25;
     }
     return cloned;
 }
@@ -280,6 +284,10 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
 
         if (res.status === 429) {
             throw new ChubbyApiError(`${modelId} rate limit reached (429). Wait a moment and retry.`, { code: 'RATE_LIMIT', status: 429 });
+        }
+        if (res.status === 400) {
+            const msg = await res.text().catch(() => '');
+            throw new ChubbyApiError(`${modelId} invalid request (400): ${msg.slice(0, 140)}`, { code: 'BAD_REQUEST', status: 400 });
         }
         if (res.status === 401 || res.status === 403 || res.status === 404) {
             throw new ChubbyApiError(`${modelId} unavailable (${res.status})`, { code: 'MODEL_UNAVAILABLE', status: res.status });
@@ -306,28 +314,35 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
         let buffer = '';
         let accumulated = '';
 
+        const processLine = (line) => {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) return;
+            const jsonStr = trimmed.slice(5).trim();
+            if (!jsonStr || jsonStr === '[DONE]') return;
+            try {
+                const chunkObj = JSON.parse(jsonStr);
+                const delta = extractVisibleTextFromParts(chunkObj?.candidates?.[0]?.content?.parts);
+                if (delta) {
+                    accumulated += delta;
+                    if (typeof onChunk === 'function') onChunk(delta, accumulated);
+                }
+            } catch (_) {
+                // Ignore partial/keepalive SSE frames
+            }
+        };
+
         while (true) {
             const { value, done } = await reader.read();
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split(/\r?\n/);
             buffer = lines.pop() || '';
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith('data:')) continue;
-                const jsonStr = trimmed.slice(5).trim();
-                if (!jsonStr || jsonStr === '[DONE]') continue;
-                try {
-                    const chunkObj = JSON.parse(jsonStr);
-                    const delta = extractVisibleTextFromParts(chunkObj?.candidates?.[0]?.content?.parts);
-                    if (delta) {
-                        accumulated += delta;
-                        if (typeof onChunk === 'function') onChunk(delta, accumulated);
-                    }
-                } catch (_) {
-                    // Ignore partial/keepalive SSE frames
-                }
-            }
+            for (const line of lines) processLine(line);
+        }
+
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+            for (const line of buffer.split(/\r?\n/)) processLine(line);
         }
 
         if (!accumulated) {
@@ -358,20 +373,37 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
             signal: combinedSignal,
         });
         if (res.status === 429) throw new ChubbyApiError(`${modelId} rate limit (429)`, { code: 'RATE_LIMIT', status: 429 });
-        if (!res.ok) throw new ChubbyApiError(`${modelId} failed (${res.status})`, { code: 'MODEL_UNAVAILABLE', status: res.status });
+        if (res.status === 400) {
+            const msg = await res.text().catch(() => '');
+            throw new ChubbyApiError(`${modelId} invalid request (400): ${msg.slice(0, 140)}`, { code: 'BAD_REQUEST', status: 400 });
+        }
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+            throw new ChubbyApiError(`${modelId} unavailable (${res.status})`, { code: 'MODEL_UNAVAILABLE', status: res.status });
+        }
+        if (!res.ok) {
+            const msg = await res.text().catch(() => '');
+            throw new ChubbyApiError(`${modelId} failed (${res.status}): ${msg.slice(0, 140)}`, { code: 'HTTP_ERROR', status: res.status });
+        }
         const data = await res.json();
         const text = extractVisibleTextFromParts(data?.candidates?.[0]?.content?.parts);
         if (!text) throw new ChubbyApiError(`${modelId} returned empty text`, { code: 'EMPTY' });
         return { text, latencyMs: Math.round(performance.now() - t0) };
+    } catch (err) {
+        if (err instanceof ChubbyApiError) throw err;
+        if (err && err.name === 'AbortError') {
+            throw new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' });
+        }
+        throw new ChubbyApiError(err ? err.message : 'Network error during synthesis', { code: 'NETWORK_ERROR' });
     } finally {
         cleanup();
     }
 }
 
 /**
- * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with clean
- * `:generateContent` retry and fallback to `gemini-2.5-pro` -> `gemini-2.5-flash`
- * if Hydrogen returns 403/404.
+ * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with a single
+ * `:generateContent` retry only on pure network/stream transport failure and clean
+ * fallback to `gemini-2.5-pro` -> `gemini-2.5-flash` (never burning duplicate RPD
+ * on HTTP errors or empty model outputs).
  */
 export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, signal } = {}) {
     if (!apiKey) {
@@ -401,8 +433,8 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
             if (err && (err.code === 'RATE_LIMIT' || err.code === 'ABORTED' || err.code === 'OFFLINE' || err.code === 'NO_KEY')) {
                 throw err;
             }
-            // Retry non-streaming once on the same model if stream had a transport/empty issue (not 403/404)
-            if (err && err.code !== 'MODEL_UNAVAILABLE') {
+            // Retry non-streaming once on the same model strictly for pure stream transport failures
+            if (err && err.code === 'NETWORK_ERROR') {
                 try {
                     const nonStream = await runSingleNonStream(apiKey, modelId, requestBody, { signal });
                     if (typeof onChunk === 'function') onChunk(nonStream.text, nonStream.text);
@@ -415,8 +447,13 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
                     };
                 } catch (err2) {
                     lastError = err2;
-                    if (err2 && err2.code === 'RATE_LIMIT') throw err2;
+                    if (err2 && (err2.code === 'RATE_LIMIT' || err2.code === 'ABORTED' || err2.code === 'OFFLINE' || err2.code === 'NO_KEY')) {
+                        throw err2;
+                    }
                 }
+            }
+            if (i < models.length - 1) {
+                console.warn('[Chubby]', modelId, 'failed -> fallback:', lastError?.code || 'ERR', lastError?.status || '', lastError?.message || '');
             }
         }
     }

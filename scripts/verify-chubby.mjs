@@ -62,18 +62,23 @@ function check(cond, label) {
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
 
+let decisionCalls = 0;
+let hydrogenCalls = 0;
+let forceHydrogen503 = false;
+let fallbackHydrogenCalls = 0;
+
 page.on('pageerror', (e) => errors.push('pageerror: ' + String(e)));
 page.on('console', (m) => {
     if (m.type() === 'error') {
         const txt = m.text();
+        if (forceHydrogen503 && /Failed to load resource: the server responded with a status of (503|404)/i.test(txt)) {
+            return;
+        }
         if (!/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|fontsource|accounts\.google|gsi/i.test(txt)) {
             errors.push('console.error: ' + txt);
         }
     }
 });
-
-let decisionCalls = 0;
-let hydrogenCalls = 0;
 
 // Intercept Decision-1 and Gemini 4 Hydrogen endpoints
 await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
@@ -147,7 +152,12 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
         return;
     }
 
-    if (url.includes('gemini-4-hydrogen:streamGenerateContent')) {
+    if (url.includes('gemini-4-hydrogen:')) {
+        if (forceHydrogen503) {
+            fallbackHydrogenCalls++;
+            await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"message":"overloaded"}}' });
+            return;
+        }
         hydrogenCalls++;
         const sse = [
             'data: ' + JSON.stringify({
@@ -161,7 +171,7 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
                 candidates: [{
                     content: {
                         parts: [{
-                            text: 'Your pace slowdown in **Rotational Mechanics** centers on [jee-phys-rot-q1] (7:00, calculation tag). ',
+                            text: '### Focus Pattern\n\nYour pace slowdown in **Rotational Mechanics** centers on [jee-phys-rot-q1] (7:00, calculation tag).\n\n',
                         }],
                     },
                 }],
@@ -170,7 +180,7 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
                 candidates: [{
                     content: {
                         parts: [{
-                            text: 'Ignore ungrounded [jee-phys-fake-q999] — focus first on re-drilling torque equations from [jee-phys-rot-q2].',
+                            text: '1. Ignore ungrounded [jee-phys-fake-q999] and re-drill torque equations from [jee-phys-rot-q2].',
                         }],
                     },
                 }],
@@ -182,6 +192,23 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
             contentType: 'text/event-stream',
             body: sse,
         });
+        return;
+    }
+
+    if (url.includes('gemini-2.5-pro:')) {
+        await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":{"message":"not found"}}' });
+        return;
+    }
+
+    if (url.includes('gemini-2.5-flash:')) {
+        const sse = 'data: ' + JSON.stringify({
+            candidates: [{
+                content: {
+                    parts: [{ text: 'Fallback OK for [jee-phys-rot-q1].' }],
+                },
+            }],
+        }) + '\n\n';
+        await route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse });
         return;
     }
 
@@ -270,13 +297,15 @@ try {
     await page.waitForTimeout(220);
     const botVisible = await page.evaluate(() => {
         const canvas = document.getElementById('chubby-bot-canvas');
+        const greet = document.getElementById('chubby-live-greeting');
+        const aura = document.getElementById('chubby-ambient-aura');
         const r = canvas?.getBoundingClientRect();
         if (!canvas || !r || r.width < 100 || r.height < 100) return false;
         const ctx = canvas.getContext('2d');
         const px = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
-        return px[3] > 0;
+        return px[3] > 0 && Boolean(greet && !greet.hidden && greet.textContent.trim().length > 8) && Boolean(aura);
     });
-    check(botVisible, 'Backtick opens Chubby overlay with non-blank Ferro canvas visible');
+    check(botVisible, 'Backtick opens Chubby with Ferro canvas, ambient aura, and live greeting');
 
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('chubby-overlay')?.hidden === true && !window.Chubby.isOpen(), null, { timeout: 3000 });
@@ -318,20 +347,39 @@ try {
     await page.waitForFunction(() => document.getElementById('chubby-toggle-evidence')?.textContent?.includes('sources'), null, { timeout: 5000 });
 
     const synthState = await page.evaluate(() => {
-        const body = document.getElementById('chubby-synth-body')?.textContent || '';
+        const bodyEl = document.getElementById('chubby-synth-body');
+        const body = bodyEl?.textContent || '';
+        const h4Text = bodyEl?.querySelector('h4')?.textContent?.trim() || '';
+        const olItems = bodyEl ? bodyEl.querySelectorAll('ol li').length : 0;
         const chips = Array.from(document.querySelectorAll('.chubby-cite-chip')).map(c => c.textContent.trim());
         const mood = document.getElementById('chubby-bot-canvas')?.getAttribute('data-mood');
         const lane = document.getElementById('chubby-overlay')?.getAttribute('data-lane');
         const barOp = getComputedStyle(document.getElementById('chubby-hydrogen-bar')).opacity;
-        return { body, chips, mood, lane, barOp };
+        return { body, h4Text, olItems, chips, mood, lane, barOp };
     });
     check(hydrogenCalls === 1, 'Lane B called Gemini 4 Hydrogen stream once');
+    check(synthState.h4Text === 'Focus Pattern' && synthState.olItems === 1 && !synthState.body.includes('###'),
+        'Synthesis Markdown renders ### headings as <h4> and numbered lists as <ol>');
     check(!synthState.body.includes('Internal thought'), 'Internal Hydrogen thought parts are never leaked');
     check(!synthState.body.includes('jee-phys-fake-q999'), 'Validator stripped hallucinated [jee-phys-fake-q999]');
     check(synthState.chips.includes('jee-phys-rot-q1') && synthState.chips.includes('jee-phys-rot-q2'),
         'Validator converted real [qid] references into clickable citation links');
     check(synthState.lane === 'synthesis' && synthState.mood === 'synthesized' && Number(synthState.barOp) > 0,
         'Synthesis lane activates Hydrogen shimmer bar & Ferro synthesized mood');
+
+    // Verify 503 fallback never burns a second Hydrogen RPD call and shows clean badge without error details
+    forceHydrogen503 = true;
+    const fbRes = await page.evaluate(async () => {
+        const api = await import('./chubby-api.js');
+        return api.streamHydrogenSynthesis('test-gemini-key-123', {
+            contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+            generationConfig: { thinkingConfig: { thinkingLevel: 'MEDIUM' } },
+        });
+    });
+    await page.waitForTimeout(50);
+    forceHydrogen503 = false;
+    check(fallbackHydrogenCalls === 1 && fbRes.modelBadge === '2.5-FLASH FALLBACK',
+        `Hydrogen 503 hits Hydrogen once and cleanly falls back to 2.5-Flash (calls=${fallbackHydrogenCalls}, badge="${fbRes.modelBadge}")`);
 
     // Toggle Evidence drawer open for visual QA screenshot
     await page.click('#chubby-toggle-evidence');
@@ -389,7 +437,7 @@ try {
     });
     check(postWipe.idbVal === null && postWipe.memLen === 0, 'Flatline wipeAllAppData() erases chubby_history from IDB and memory');
 
-    console.log('── [7] Mobile Coarse-Pointer Layout (390×844) ──');
+    console.log('── [7] Mobile 2-Finger Hold Feedback & Coarse-Pointer Layout (390×844) ──');
     const mobContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
         hasTouch: true,
@@ -400,9 +448,41 @@ try {
     await mobPage.goto(BASE, { waitUntil: 'domcontentloaded' });
     await mobPage.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 15000 });
     await mobPage.waitForTimeout(450);
-    await mobPage.evaluate(() => window.Chubby.open({ origin: 'touch', originX: 195, originY: 422 }));
+
+    // Simulate 2-finger hold via TouchEvents and verify active contact HUD immediately before 550ms completion
+    const holdStart = await mobPage.evaluate(() => {
+        window.__holdUpdates = [];
+        const t1 = new Touch({ identifier: 1, target: document.body, clientX: 115, clientY: 460, pageX: 115, pageY: 460 });
+        const t2 = new Touch({ identifier: 2, target: document.body, clientX: 275, clientY: 460, pageX: 275, pageY: 460 });
+        window.dispatchEvent(new TouchEvent('touchstart', {
+            touches: [t1, t2],
+            targetTouches: [t1, t2],
+            changedTouches: [t1, t2],
+            bubbles: true,
+            cancelable: true,
+        }));
+        const layer = document.getElementById('chubby-hold-layer');
+        const ret = document.getElementById('chubby-hold-reticle');
+        const scrim = document.getElementById('chubby-hold-scrim');
+        const pct = document.getElementById('chubby-hold-pct')?.textContent || '';
+        const f0 = document.getElementById('chubby-hold-f0-outer')?.getAttribute('cx');
+        const f1 = document.getElementById('chubby-hold-f1-outer')?.getAttribute('cx');
+        return {
+            layerActive: layer?.classList.contains('is-active'),
+            retActive: ret?.classList.contains('is-active'),
+            scrimOp: Number(scrim ? (scrim.style.opacity || getComputedStyle(scrim).opacity) : 0),
+            pct,
+            hasRings: f0 === '115.0' && f1 === '275.0',
+        };
+    });
+    check(holdStart.layerActive && holdStart.retActive && holdStart.hasRings && holdStart.scrimOp > 0.1 && /CHUBBY · [1-9]\d*%/.test(holdStart.pct),
+        `2-finger hold renders active contact rings, scrim, and charge HUD ("${holdStart.pct}")`);
+
     await mobPage.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
     await mobPage.waitForTimeout(400);
+    await mobPage.evaluate(() => {
+        window.dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [], bubbles: true }));
+    });
 
     const mobChecks = await mobPage.evaluate(() => {
         const ov = document.getElementById('chubby-overlay');

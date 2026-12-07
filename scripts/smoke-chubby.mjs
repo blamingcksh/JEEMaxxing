@@ -14,6 +14,7 @@ import {
     validateSynthesis,
     computeSnapshotDiff,
     generateSuggestedPrompts,
+    generateLiveGreeting,
 } from '../chubby-engine.js';
 
 let pass = 0;
@@ -220,6 +221,7 @@ ok(packObj.estimatedTokens < 3500, `evidence pack token budget <= 3500 (got ~${p
 
 const hReq = buildHydrogenRequest('why am I slow?', packObj, { thinkingLevel: 'MEDIUM' });
 ok(hReq.generationConfig.thinkingConfig.thinkingLevel === 'MEDIUM', 'Hydrogen uses thinkingLevel (never thinking_budget)');
+ok(hReq.generationConfig.temperature === undefined, 'Hydrogen payload omits custom temperature');
 
 const val = validateSynthesis(
     'You lost time on [jee-phys-rot-q1] due to calc friction, unlike [jee-phys-fake-q999] or jee-phys-hallucinated-q7.',
@@ -240,6 +242,22 @@ const diff = computeSnapshotDiff({ aggregates: resTop.aggregates }, freshTop);
 ok(diff.avgTimeDeltaSecs === -90, `re-ask diff detects -90s avg improvement (got ${diff.avgTimeDeltaSecs})`);
 const probes = generateSuggestedPrompts(snapshot);
 ok(probes.length === 4, 'generates 4 live-data-aware suggested probes');
+
+const gLowClock = generateLiveGreeting({
+    questions: [],
+    vitals: { reservoirHours: 3.4, weakestSubject: 'Maths', mesocycle: { isDeload: false } },
+});
+ok(gLowClock.includes('3.4h') && gLowClock.includes('Maths'), 'live greeting warns on <6h Heartbeat clock');
+const gDue = generateLiveGreeting(snapshot);
+ok(gDue.includes('revisions due') && gDue.length <= 95, 'live greeting highlights due revisions under 95 chars');
+const futureIso = new Date(NOW + 10 * 86400000).toISOString();
+const gTopChap = generateLiveGreeting({
+    ...snapshot,
+    questions: fixtureQuestions.map(q => ({ ...q, nextReviewAt: futureIso })),
+});
+ok(gTopChap.includes('Rotational Mechanics') && gTopChap.length <= 95, 'live greeting highlights top timed chapter under 95 chars');
+const gEmpty = generateLiveGreeting({ questions: [] });
+ok(gEmpty.length > 10 && gEmpty.length <= 95, 'live greeting falls back cleanly on empty bank');
 
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
