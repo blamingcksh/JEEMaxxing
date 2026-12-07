@@ -657,11 +657,6 @@ body.immersive-active #sr-practice-overlay.pq-stage:has(.pq-qa-grid) {
   will-change: auto !important;
 }
 
-#practice-modal.pq-stage[data-pq-density="long"] .pq-body,
-#sr-practice-overlay.pq-stage[data-pq-density="long"] .sr-practice-drawer.pq-body {
-  margin: 0 !important;
-}
-
 #practice-modal.pq-stage #practice-modal-content {
   padding: 0 !important;
   margin: 0 !important;
@@ -2674,13 +2669,13 @@ body.immersive-active #sr-practice-overlay.pq-stage[data-pq-density="long"]:has(
   #sr-practice-overlay.pq-stage[data-pq-density="long"] .pq-qa-grid {
     grid-template-columns: 1.32fr 0.68fr;
     gap: 36px;
-    align-items: start;
+    align-items: center;
   }
   #practice-modal.pq-stage .pq-qa-media,
   #sr-practice-overlay.pq-stage .pq-qa-media {
     position: sticky;
     top: calc(68px + var(--sat, 0px));
-    align-self: start;
+    align-self: center;
   }
 }
 
@@ -2717,7 +2712,7 @@ body.immersive-active #sr-practice-overlay.pq-stage[data-pq-density="long"]:has(
 #practice-modal.pq-stage .pq-subpart,
 #sr-practice-overlay.pq-stage .pq-subpart {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 8px;
   align-items: start;
   padding: 0;
@@ -2738,7 +2733,8 @@ body.immersive-active #sr-practice-overlay.pq-stage[data-pq-density="long"]:has(
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  min-width: 0;
+  min-width: 26px;
+  white-space: nowrap;
   height: auto;
   margin: 3px 0 0;
   padding: 0;
@@ -2798,12 +2794,13 @@ body.immersive-active #sr-practice-overlay.pq-stage[data-pq-density="long"]:has(
   transition: none !important;
 }
 
-/* Seamless Parchment diagram blend (borderless) + Roast cream plate */
+/* Seamless Parchment diagram blend (borderless, no Safari clip isolation) + Roast cream plate */
 body:not(.immersive-active) #practice-modal.pq-stage .pq-qa-media,
 body:not(.immersive-active) #sr-practice-overlay.pq-stage .pq-qa-media {
   background: transparent !important;
   border: 0 !important;
-  border-radius: 4px !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
   padding: 0;
   box-sizing: border-box;
   mix-blend-mode: multiply !important;

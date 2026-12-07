@@ -126,6 +126,14 @@ try {
                 extractedText: 'Two capacitors of capacitance $C$ each are connected in parallel. Find the equivalent capacitance.'
             },
             {
+                id: 'cap_roman_heat',
+                subject: 'physics',
+                chapter: 'Capacitance',
+                type: 'text',
+                status: 'unsolved',
+                extractedText: '100 g of ice at -40 C is supplied heat using a heater for 5 minutes until it reaches equilibrium. (i) Find $t_1$ and $t_2$ (ii) Find final temperature of the sample when the heater is switched off. (iii) Compute total heat.'
+            },
+            {
                 id: 'cap_long_practice',
                 subject: 'physics',
                 chapter: 'Capacitance',
@@ -167,7 +175,9 @@ try {
         const holdRect = document.getElementById('sr-hold-hint')?.getBoundingClientRect();
         const topMetaRect = document.getElementById('sr-top-meta')?.getBoundingClientRect();
         const textRect = overlay.querySelector('.pq-qa-text')?.getBoundingClientRect();
+        const bodyRect = overlay.querySelector('.pq-body')?.getBoundingClientRect();
         const mediaEl = overlay.querySelector('.pq-qa-media');
+        const mediaRect = mediaEl?.getBoundingClientRect();
         const mediaStyle = mediaEl ? getComputedStyle(mediaEl) : null;
         const qtStyle = getComputedStyle(document.getElementById('sr-question-text'));
         const pseudoBefore = getComputedStyle(mediaEl, '::before').content;
@@ -194,9 +204,14 @@ try {
             holdOverlapConf: Boolean(confRect && holdRect && Math.min(confRect.bottom, holdRect.bottom) - Math.max(confRect.top, holdRect.top) > 1),
             topMetaBottom: topMetaRect ? Math.round(topMetaRect.bottom) : null,
             textTop: textRect ? Math.round(textRect.top) : null,
+            bodyTop: bodyRect ? Math.round(bodyRect.top) : null,
+            bodyBottom: bodyRect ? Math.round(bodyRect.bottom) : null,
+            mediaTop: mediaRect ? Math.round(mediaRect.top) : null,
+            mediaHeight: mediaRect ? Math.round(mediaRect.height) : null,
             mediaPos: mediaStyle?.position,
             mediaBg: mediaStyle?.backgroundColor,
             mediaBorder: mediaStyle?.borderTopWidth,
+            mediaOverflow: mediaStyle?.overflow,
             mediaBeforeContent: pseudoBefore,
             fontSize: parseFloat(qtStyle.fontSize),
             scrollHeight: overlay.scrollHeight,
@@ -215,10 +230,11 @@ try {
         `Subpart rows have no separator lines and labels are boxless (line=${srMetricsTop.subBorderBottom}, boxBg=${srMetricsTop.labelBg})`);
     check(srMetricsTop.fontSize >= 17 && srMetricsTop.fontSize <= 18, `Long stem font stepped cleanly (${srMetricsTop.fontSize}px)`);
     check(srMetricsTop.mediaPos === 'sticky', `Diagram column is sticky on iPad landscape (got ${srMetricsTop.mediaPos})`);
-    check(srMetricsTop.mediaBg === 'rgba(0, 0, 0, 0)' && srMetricsTop.mediaBorder === '0px',
-        `Parchment diagram container is borderless & transparent (${srMetricsTop.mediaBg}, border=${srMetricsTop.mediaBorder})`);
+    check(srMetricsTop.mediaBg === 'rgba(0, 0, 0, 0)' && srMetricsTop.mediaBorder === '0px' && srMetricsTop.mediaOverflow === 'visible',
+        `Parchment diagram container is borderless, transparent & unclipped (${srMetricsTop.mediaBg}, border=${srMetricsTop.mediaBorder}, overflow=${srMetricsTop.mediaOverflow})`);
     check(srMetricsTop.mediaBeforeContent === 'none', `Chroma-wash sticker ::before disabled in Parchment (got ${srMetricsTop.mediaBeforeContent})`);
-    check(srMetricsTop.textTop >= srMetricsTop.topMetaBottom, `Initial prose starts below top bar (textTop=${srMetricsTop.textTop} >= topMetaBottom=${srMetricsTop.topMetaBottom})`);
+    check(srMetricsTop.bodyTop > 95,
+        `Vertical centering active on iPad landscape (bodyTop=${srMetricsTop.bodyTop}, mediaTop=${srMetricsTop.mediaTop})`);
     check(srMetricsTop.hintTop !== null && srMetricsTop.confTop !== null && Math.abs(srMetricsTop.hintTop - srMetricsTop.confTop) <= 14,
         `HINT and CONF share unified pre-bar row (hintTop=${srMetricsTop.hintTop}, confTop=${srMetricsTop.confTop})`);
 
@@ -248,9 +264,9 @@ try {
     await page.evaluate(() => document.activeElement?.blur && document.activeElement.blur());
     await page.waitForTimeout(200);
 
-    // Expand HINT and test scrolled view on compact landscape height (620px) so overlay actually scrolls and sticky diagram + top/bottom veils trigger
+    // Expand HINT and test scrolled view on compact height (440px) so overlay genuinely overflows, hits sticky stop, and exercises top/bottom veils
     await page.click('#sr-hint-toggle');
-    await page.setViewportSize({ width: 1180, height: 600 });
+    await page.setViewportSize({ width: 1180, height: 440 });
     await page.waitForTimeout(200);
     const srScrolled = await page.evaluate(() => {
         const overlay = document.getElementById('sr-practice-overlay');
@@ -272,7 +288,7 @@ try {
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'long-q-ipad-scrolled.png') });
 
-    check(srScrolled.scrollTop > 20, `Compact height exercised true scroll (scrollTop=${srScrolled.scrollTop}px)`);
+    check(srScrolled.scrollTop > 100, `Compact height exercised deep scroll (scrollTop=${srScrolled.scrollTop}px)`);
     check(!srScrolled.overlapConfHold && !srScrolled.overlapHintHold,
         `At bottom scroll (${srScrolled.scrollTop}px), CONF/HINT sit cleanly above hold hint band (confB=${srScrolled.confBottom}, holdT=${srScrolled.holdHintTop})`);
     check(srScrolled.mediaTop !== null && srScrolled.mediaTop >= 55 && srScrolled.mediaTop <= 95,
@@ -344,6 +360,28 @@ try {
     check(pqLong.subpartCount === 3, `Practice modal renders 3 clean subparts (got ${pqLong.subpartCount})`);
     check(pqLong.kickerCount === 0 && pqLong.zoomTagCount === 0, 'Practice modal renders zero clutter labels');
     check(pqLong.mediaPos === 'sticky', `Practice modal diagram column is sticky (${pqLong.mediaPos})`);
+
+    // Verify Roman subpart (i)/(ii)/(iii) never wraps onto 2 lines in Practice stage
+    await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        let romanQ = storage.AppState.questionBank.find(q => q.id === 'cap_roman_heat');
+        if (!romanQ) {
+            romanQ = {
+                id: 'cap_roman_heat', subject: 'physics', chapter: 'Capacitance', type: 'text', status: 'unsolved',
+                extractedText: '100 g of ice at -40 C is supplied heat using a heater for 5 minutes until it reaches equilibrium. (i) Find $t_1$ and $t_2$ (ii) Find final temperature of the sample when the heater is switched off. (iii) Compute total heat.'
+            };
+        }
+        if (window.closePracticeModal) window.closePracticeModal();
+        if (window.startPracticeWithQuestion) window.startPracticeWithQuestion([romanQ], 0);
+    });
+    await page.waitForSelector('#practice-modal.active .pq-subpart', { timeout: 6000 });
+    await page.waitForTimeout(200);
+    const romanStats = await page.evaluate(() => {
+        const labels = Array.from(document.querySelectorAll('#practice-modal .pq-sub-label'));
+        return labels.map(el => ({ text: el.textContent.trim(), height: Math.round(el.getBoundingClientRect().height) }));
+    });
+    check(romanStats.length === 3 && romanStats.every(x => x.height > 0 && x.height < 30),
+        `Roman subparts (i)/(ii)/(iii) stay single-line (${JSON.stringify(romanStats)})`);
 
     // Navigate to short question #2 and confirm data-pq-density="normal" stays 21px
     await page.evaluate(async () => {
