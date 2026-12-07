@@ -382,7 +382,7 @@ body.immersive-active .pq-qa-media {
 
 /* Parchment light mode diagram backing so multiply blends directly against its parent */
 body:not(.immersive-active) .pq-qa-media {
-  background-color: var(--pq-bg);
+  background: transparent;
 }
 
 /* Diagram blend: mix-blend-mode multiply + contrast boost + 4px inner crop */

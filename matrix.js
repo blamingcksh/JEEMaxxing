@@ -920,7 +920,7 @@ function _srBindHold(overlay) {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (_drawerState.resultLocked) return;
 
-        const interactive = e.target.closest('button, input, textarea, select, a, .sr-mcq-option, .sr-conf-btn, .sr-friction-pill, .sr-toggle-btn, .pq-corner, .sr-top-meta, .sr-meta-toggle-btn, .sr-meta-drawer, .sr-self-btn, .pq-peep-btn, .sr-top-time-btn, .sr-hint-toggle, .sr-tagedit-x, .sr-tagedit-sugg');
+        const interactive = e.target.closest('button, input, textarea, select, a, .sr-mcq-option, .pq-sub-label, .sr-conf-btn, .sr-friction-pill, .sr-toggle-btn, .pq-corner, .sr-top-meta, .sr-meta-toggle-btn, .sr-meta-drawer, .sr-self-btn, .pq-peep-btn, .sr-top-time-btn, .sr-hint-toggle, .sr-tagedit-x, .sr-tagedit-sugg');
         const cb = document.getElementById('sr-confirm-btn') || document.getElementById('sr-reveal-answer-btn');
         const isConfirmBtn = cb && (cb === e.target || cb.contains(e.target));
         if (interactive && !isConfirmBtn) return;
@@ -1186,6 +1186,10 @@ export function openPracticeDrawer(qId, opts) {
     overlay.setAttribute('data-pq-state', 'solving');
     overlay.setAttribute('data-pq-phase', 'pre-reveal');
     overlay.setAttribute('data-pq-type', (q && q.type) ? String(q.type) : 'text');
+    const _srDensity = (typeof window !== 'undefined' && typeof window._pqComputeDensity === 'function')
+        ? window._pqComputeDensity(q && q.extractedText ? q.extractedText : '')
+        : ((q && q.extractedText && q.extractedText.trim().length >= 340) ? 'long' : 'normal');
+    overlay.setAttribute('data-pq-density', _srDensity);
 
     // Own the user's attention while a review is on stage (P0-1 gate).
     SessionFocus.acquire('vault-drawer');
@@ -1197,13 +1201,21 @@ export function openPracticeDrawer(qId, opts) {
     try { if (_wasOpen && window.ChromaWash && window.ChromaWash.notifyQuestionStep) window.ChromaWash.notifyQuestionStep('vault-' + qId); } catch (_) {}
     const isRoast = typeof document !== 'undefined' && document.body.classList.contains('immersive-active');
 
+    const usePreBar = isFreeResponse && _hasLoadedAnswer(q);
     const mediaHtml = _renderQuestionMedia(q);
     const textHtml = q.extractedText
         ? `<div class="latex sr-question-text" id="sr-question-text">${_decorateVaultQuestionText(q.extractedText)}</div>`
         : (hasImage ? '' : `<div class="sr-question-text sr-muted">No question text on file — refer to the image above.</div>`);
-    const hintHtml = q.hint ? `<div class="sr-hint-block">
+    const hintHtml = (!usePreBar && q.hint) ? `<div class="sr-hint-block">
         <button class="sr-hint-toggle" id="sr-hint-toggle" type="button" onclick="srToggleHint()">Hint</button>
         <div class="sr-hint-body" id="sr-hint-body" style="display:none;">${_esc(q.hint)}</div>
+    </div>` : '';
+    const preBarHtml = usePreBar ? `<div class="sr-hint-block sr-pre-block">
+        <div class="sr-pre-bar">
+            ${q.hint ? `<button class="sr-hint-toggle" id="sr-hint-toggle" type="button" onclick="srToggleHint()">Hint</button>` : '<span class="sr-pre-spacer" aria-hidden="true"></span>'}
+            ${_renderConfidenceSeg()}
+        </div>
+        ${q.hint ? `<div class="sr-hint-body" id="sr-hint-body" style="display:none;">${_esc(q.hint)}</div>` : ''}
     </div>` : '';
 
     overlay.innerHTML = `
@@ -1263,6 +1275,7 @@ export function openPracticeDrawer(qId, opts) {
                             <div class="pq-qa-text">
                                 ${textHtml}
                                 ${hintHtml}
+                                ${preBarHtml}
                             </div>
                             <div class="pq-qa-media">
                                 ${mediaHtml}
@@ -1272,11 +1285,12 @@ export function openPracticeDrawer(qId, opts) {
                         ${mediaHtml}
                         ${textHtml}
                         ${hintHtml}
+                        ${preBarHtml}
                     `}
 
                     <!-- Answer stage: MCQ options (selectable), numeric, or confidence+reveal -->
                     <div class="sr-answer-stage" id="sr-answer-stage">
-                        ${_renderAnswerStage(q)}
+                        ${_renderAnswerStage(q, { skipFreeRespConf: usePreBar })}
                     </div>
 
                     <!-- Result banner (filled once answered) -->
@@ -1713,15 +1727,14 @@ function _renderQuestionMedia(q) {
     const placeholderSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='180' viewBox='0 0 300 180'><rect width='300' height='180' rx='10' fill='#090B11'/><path d='M14 28V14h14M272 14h14v14M14 152v14h14M272 166h14v-14' fill='none' stroke='#E5C07B' stroke-opacity='0.45' stroke-width='1.4' stroke-linecap='round'/><circle cx='150' cy='80' r='28' fill='none' stroke='#E5C07B' stroke-opacity='0.28' stroke-width='1' stroke-dasharray='3 4'/><circle cx='150' cy='80' r='10' fill='none' stroke='#7DD3FC' stroke-opacity='0.35' stroke-width='1'/><path d='M150 46v68M116 80h68' stroke='#E5C07B' stroke-opacity='0.18' stroke-width='0.9'/><circle cx='150' cy='80' r='2.5' fill='#E5C07B' fill-opacity='0.7'/><text x='150' y='138' fill='#B89B62' font-family='monospace' font-size='10' letter-spacing='1.5' text-anchor='middle'>ACQUIRING PLATE…</text></svg>`)}`;
     let imgHtml = '';
     if (q.imageDataUrl && q.imageDataUrl.length > 100) {
-        imgHtml = `<img class="sr-question-img" id="sr-question-img" src="${_safeImgSrc(q.imageDataUrl)}" alt="Question image">`;
+        imgHtml = `<img class="sr-question-img" id="sr-question-img" src="${_safeImgSrc(q.imageDataUrl)}" alt="Question image" onclick="event.stopPropagation();window.openLightbox&&openLightbox(this.src)">`;
     } else if (q.driveImageId) {
-        imgHtml = `<img class="sr-question-img lazy-practice-img" id="sr-question-img" data-drive-id="${_esc(q.driveImageId || '')}" data-qid="${_esc(q.id)}" src="${placeholderSrc}" alt="Question image">`;
+        imgHtml = `<img class="sr-question-img lazy-practice-img" id="sr-question-img" data-drive-id="${_esc(q.driveImageId || '')}" data-qid="${_esc(q.id)}" src="${placeholderSrc}" alt="Question image" onclick="event.stopPropagation();window.openLightbox&&openLightbox(this.src)">`;
     }
     // Gem auto-crop diagram renders beneath the question image — parity with
     // the practice modal ("📐 Diagram:" block).
     const diagramHtml = (q.diagramImageUrl && q.diagramImageUrl.length > 100)
-        ? `<div class="sr-question-diagram"><div class="sr-diagram-label">Diagram</div>` +
-          `<img class="sr-question-diagram-img" id="sr-question-diagram-img" src="${_safeImgSrc(q.diagramImageUrl)}" alt="Diagram" onclick="event.stopPropagation();window.openLightbox&&openLightbox(this.src)"></div>`
+        ? `<div class="sr-question-diagram"><img class="sr-question-diagram-img" id="sr-question-diagram-img" src="${_safeImgSrc(q.diagramImageUrl)}" alt="Diagram" onclick="event.stopPropagation();window.openLightbox&&openLightbox(this.src)"></div>`
         : '';
     if (!imgHtml && !diagramHtml) return ''; // no media to show → no hide button either
     // The hide-image button now lives in the drawer header (so it never
@@ -1751,7 +1764,6 @@ function _renderConfidenceSeg() {
         '<button class="sr-conf-btn" data-conf="' + c.key + '" type="button" onclick="srSetConfidence(\'' + c.key + '\')">' + c.label + '</button>'
     ).join('');
     return '<div class="sr-conf-seg" id="sr-conf-seg" role="group" aria-label="Confidence">' +
-        '<span class="sr-conf-label">CONF</span>' +
         '<div class="sr-conf-btns">' + btns + '</div>' +
         '</div>';
 }
@@ -1769,7 +1781,7 @@ window.srSetConfidence = function (level) {
 };
 } // end Node guard for srSetConfidence
 
-function _renderAnswerStage(q) {
+function _renderAnswerStage(q, opts) {
     if (q.type === 'mcq' && Array.isArray(q.options) && q.options.length) {
         const isMulti = _drawerIsMultiAnswer(q);
         const optsHtml = q.options.map((opt, i) => {
@@ -1814,6 +1826,12 @@ function _renderAnswerStage(q) {
     // never be visible while the user is still attempting the question).
     // srRevealAnswer() swaps in the answer + self-report buttons on demand.
     if (_hasLoadedAnswer(q)) {
+        if (opts && opts.skipFreeRespConf) {
+            return `
+            <div class="sr-self-report sr-self-report-inline">
+                <button class="pq-submit sr-confirm-btn" id="sr-reveal-answer-btn" type="button" onclick="srRevealAnswer()">Reveal Answer</button>
+            </div>`;
+        }
         return `
             <div class="sr-self-report sr-self-report-inline">
                 ${_renderConfidenceSeg()}

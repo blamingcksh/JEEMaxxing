@@ -7072,39 +7072,91 @@ function _targetKeepGoingHTML(subject) {
 }
 
 // ── Pure-Display Flow Blueprint Helpers ─────────────────────────────────────
+function _pqFindSubpartMarkers(rawText) {
+    if (!rawText || typeof rawText !== 'string') return [];
+    // Mask inline LaTeX math and editorial bracket notes like [see Figure (a) to (c)]
+    // with spaces of equal length so character indices map cleanly back to rawText.
+    const masked = rawText
+        .replace(/\$\$[\s\S]*?\$\$|\$[^$\n]*?\$|\\\[[\s\S]*?\\\]|\\\(.*?\\\)|\[[^\]\n]{1,200}\]/g, m => ' '.repeat(m.length));
+
+    const REF_WORDS_RE = /\b(?:Figure|Figures|Fig\.?|Diagram|Diagrams|Graph|Graphs|Table|Tables|Part|Parts|Plot|Plots|Curve|Curves|Step|Steps|Eqn?s?\.?|see|in|from|to|vs\.?|versus)$/i;
+    const isRefContext = (idx) => {
+        const before = masked.slice(Math.max(0, idx - 32), idx).replace(/\s+$/, '');
+        return REF_WORDS_RE.test(before);
+    };
+
+    const collectSequence = (seqTokens) => {
+        const found = [];
+        let cursor = 0;
+        for (let i = 0; i < seqTokens.length; i++) {
+            const tok = seqTokens[i];
+            const re = new RegExp(`(?:^|(?<=\\s))\\(${tok}\\)(?=\\s)`, 'gi');
+            re.lastIndex = cursor;
+            let matched = null;
+            let m;
+            while ((m = re.exec(masked)) !== null) {
+                if (isRefContext(m.index)) continue;
+                if (found.length > 0 && (m.index - found[found.length - 1].end) < 6) continue;
+                matched = {
+                    token: rawText.slice(m.index, m.index + m[0].length),
+                    index: m.index,
+                    end: m.index + m[0].length
+                };
+                break;
+            }
+            if (!matched) {
+                if (i === 0) return [];
+                break;
+            }
+            found.push(matched);
+            cursor = matched.end;
+        }
+        return found.length >= 2 ? found : [];
+    };
+
+    const letterSeq = collectSequence(['a', 'b', 'c', 'd', 'e']);
+    const romanSeq = collectSequence(['i', 'ii', 'iii', 'iv', 'v']);
+    if (letterSeq.length >= 2 && romanSeq.length >= 2) {
+        return letterSeq[0].index <= romanSeq[0].index ? letterSeq : romanSeq;
+    }
+    return letterSeq.length >= 2 ? letterSeq : romanSeq;
+}
+
+export function _pqComputeDensity(rawText) {
+    const s = typeof rawText === 'string' ? rawText.trim() : '';
+    if (!s) return 'normal';
+    const markers = _pqFindSubpartMarkers(s);
+    const lines = s.split(/\n/).length;
+    return (s.length >= 340 || markers.length >= 2 || lines >= 5) ? 'long' : 'normal';
+}
+
 export function _pqDecorateText(raw) {
     if (!raw || typeof raw !== 'string') return '';
     try {
         let bodyText = raw.trim();
         let goalText = '';
 
-        // Check for subparts sequence (a)... (b)... or (i)... (ii)...
-        const hasLetterSeq = /(?:^|\s)\(a\)(?=\s)[\s\S]*?(?:^|\s)\(b\)(?=\s)/i.test(bodyText);
-        const hasRomanSeq  = /(?:^|\s)\(i\)(?=\s)[\s\S]*?(?:^|\s)\(ii\)(?=\s)/i.test(bodyText);
-        const hasSubparts = hasLetterSeq || hasRomanSeq;
-
-        if (hasSubparts) {
-            const subMatch = bodyText.match(/(?:^|\s)(\((?:a|i)\)(?=\s))/i);
-            if (subMatch) {
-                const subStart = subMatch.index + (subMatch[0].length - subMatch[1].length);
-                const beforeSub = bodyText.slice(0, subStart).trim();
-                let splitPos = subStart;
-                if (beforeSub.length > 12) {
-                    const lastStop = Math.max(
-                        beforeSub.lastIndexOf('. '),
-                        beforeSub.lastIndexOf('.\n'),
-                        beforeSub.lastIndexOf('\n'),
-                        beforeSub.lastIndexOf(':')
-                    );
-                    if (lastStop !== -1) {
-                        const candidate = beforeSub.slice(lastStop + 1).trim();
-                        if (/^(?:Calculate|Find|Estimate|Determine|Draw|Compute)\b/i.test(candidate)) {
-                            splitPos = lastStop + 1;
-                        }
+        // Check for real monotonic subparts sequence (a)... (b)... or (i)... (ii)...
+        const bodyMarkers = _pqFindSubpartMarkers(bodyText);
+        if (bodyMarkers.length >= 2) {
+            const subStart = bodyMarkers[0].index;
+            const beforeSub = bodyText.slice(0, subStart).trim();
+            let splitPos = subStart;
+            if (beforeSub.length > 12) {
+                const lastStop = Math.max(
+                    beforeSub.lastIndexOf('. '),
+                    beforeSub.lastIndexOf('.\n'),
+                    beforeSub.lastIndexOf('\n'),
+                    beforeSub.lastIndexOf(':')
+                );
+                if (lastStop !== -1) {
+                    const candidate = beforeSub.slice(lastStop + 1).trim();
+                    if (/^(?:Calculate|Find|Estimate|Determine|Draw|Compute)\b/i.test(candidate)) {
+                        splitPos = lastStop + 1;
                     }
-                    goalText = bodyText.slice(splitPos).trim();
-                    bodyText = bodyText.slice(0, splitPos).trim();
                 }
+                goalText = bodyText.slice(splitPos).trim();
+                bodyText = bodyText.slice(0, splitPos).trim();
             }
         }
 
@@ -7214,38 +7266,32 @@ export function _pqDecorateText(raw) {
         };
 
         const decorateSection = (sectionText) => {
-            const hasL = /(?:^|\s)\(a\)(?=\s)[\s\S]*?(?:^|\s)\(b\)(?=\s)/i.test(sectionText);
-            const hasR = /(?:^|\s)\(i\)(?=\s)[\s\S]*?(?:^|\s)\(ii\)(?=\s)/i.test(sectionText);
-            if (!hasL && !hasR) return highlightPart(sectionText);
-
-            const markerRegex = /(?:^|(?<=\s))\((?:i{1,3}|iv|[a-e])\)(?=\s)/gi;
-            const matches = [];
-            let m;
-            while ((m = markerRegex.exec(sectionText)) !== null) {
-                matches.push({ index: m.index, length: m[0].length });
-            }
-            if (matches.length < 2) return highlightPart(sectionText);
+            const markers = _pqFindSubpartMarkers(sectionText);
+            if (markers.length < 2) return highlightPart(sectionText);
 
             let res = '';
-            if (matches[0].index > 0) {
-                res += highlightPart(sectionText.slice(0, matches[0].index));
+            if (markers[0].index > 0) {
+                const leadIn = sectionText.slice(0, markers[0].index).trim();
+                if (leadIn) {
+                    res += `<div class="pq-sub-lead">${highlightPart(leadIn)}</div>`;
+                }
             }
-            for (let k = 0; k < matches.length; k++) {
-                const start = matches[k].index;
-                const end = (k + 1 < matches.length) ? matches[k + 1].index : sectionText.length;
-                const block = sectionText.slice(start, end);
-                const labeled = highlightPart(block).replace(
-                    /^(\s*)\(((?:i{1,3}|iv|[a-e]))\)(?=\s)/i,
-                    '$1<span class="pq-sub-label">($2)</span>'
-                );
-                res += `<span class="pq-subpart">${labeled}</span>`;
+            for (let k = 0; k < markers.length; k++) {
+                const end = (k + 1 < markers.length) ? markers[k + 1].index : sectionText.length;
+                const partContent = sectionText.slice(markers[k].end, end).trim();
+                const partLabel = markers[k].token;
+                res += `<div class="pq-subpart">` +
+                    `<button type="button" class="pq-sub-label" aria-pressed="false" title="Mark ${escapeHtml(partLabel)} done">${escapeHtml(partLabel)}</button>` +
+                    `<div class="pq-sub-body">${highlightPart(partContent)}</div>` +
+                    `</div>`;
             }
             return res;
         };
 
         let out = decorateSection(bodyText);
         if (goalText) {
-            out += ` <div class="question-goal">${decorateSection(goalText)}</div>`;
+            const goalHasSub = _pqFindSubpartMarkers(goalText).length >= 2;
+            out += ` <div class="question-goal${goalHasSub ? ' has-subparts' : ''}">${decorateSection(goalText)}</div>`;
         }
         return out;
     } catch (_) {
@@ -7254,6 +7300,20 @@ export function _pqDecorateText(raw) {
 }
 if (typeof window !== 'undefined') {
     window._pqDecorateText = _pqDecorateText;
+    window._pqComputeDensity = _pqComputeDensity;
+    if (!window._pqSubpartToggleBound && typeof document !== 'undefined') {
+        window._pqSubpartToggleBound = true;
+        document.addEventListener('click', (e) => {
+            const btn = e.target && e.target.closest && e.target.closest('.pq-stage .pq-sub-label');
+            if (!btn) return;
+            e.stopPropagation();
+            const row = btn.closest('.pq-subpart');
+            if (!row) return;
+            const next = !row.classList.contains('is-checked');
+            row.classList.toggle('is-checked', next);
+            btn.setAttribute('aria-pressed', next ? 'true' : 'false');
+        });
+    }
 }
 
 function _pqUpdatePace() {
@@ -8511,7 +8571,7 @@ function _pqBindHold() {
         const submitBtn = document.getElementById('practice-submit-btn');
         const isSubmitBtn = submitBtn && (submitBtn === e.target || submitBtn.contains(e.target));
 
-        const interactive = e.target.closest('button, input, textarea, select, a, .mcq-option, .skip-popover, #practice-image-lightbox, .pq-corner, .flow-slider-dock');
+        const interactive = e.target.closest('button, input, textarea, select, a, .mcq-option, .pq-sub-label, .skip-popover, #practice-image-lightbox, .pq-corner, .flow-slider-dock');
         if (interactive && !isSubmitBtn && !isSingleMcqOptHold) {
             return;
         }
@@ -8624,7 +8684,7 @@ export function renderPracticeQuestionModal() {
         }
     }
     let diagramHtml = AppState.currentQ.diagramImageUrl ?
-        `<div class="pq-media-block"><img src="${_safeImgSrc(AppState.currentQ.diagramImageUrl)}" style="max-width:100%; max-height:300px; border-radius:12px;"></div>` :
+        `<div class="pq-media-block"><img src="${_safeImgSrc(AppState.currentQ.diagramImageUrl)}" onclick="event.stopPropagation();openPracticeImageLightbox(this.src)" style="max-width:100%; max-height:300px; border-radius:12px; cursor:zoom-in;"></div>` :
         '';
     // ── Side-by-side Q&A grid (100%-zoom fit): media left, text right. Only when
     // BOTH exist — text-only questions render exactly as before (zero solving
@@ -8633,8 +8693,12 @@ export function renderPracticeQuestionModal() {
     const _hasMedia = !!(questionImageHtml || diagramHtml);
     const _hasText = !!(AppState.currentQ.extractedText);
     const _splitView = !!(_hasMedia && _hasText);
+    const _density = _pqComputeDensity(AppState.currentQ.extractedText || '');
     const modalEl = document.getElementById('practice-modal');
-    if (modalEl) modalEl.classList.toggle('pq-has-media', _splitView);
+    if (modalEl) {
+        modalEl.classList.toggle('pq-has-media', _splitView);
+        modalEl.setAttribute('data-pq-density', _density);
+    }
     if (!submitted) {
         const headerSlot = document.getElementById('elo-header-slot');
         if (headerSlot) {
