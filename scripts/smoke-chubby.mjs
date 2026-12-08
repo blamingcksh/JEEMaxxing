@@ -495,5 +495,84 @@ console.log('── [10] Pass 2: Study Tag Queries, Schedule Intent, Clean Citat
         `buildHydrogenRequest prepends multi-turn conversationHistory cleanly (${reqWithHist.contents.length} turns)`);
 }
 
+console.log('── [11] Pass 3: Math-Safe Truncation, Locked Titles & Study Tag Routing/Blitz ──');
+{
+    const eng = await import('../chubby-engine.js');
+    const st = await import('../study-tags.js');
+
+    // truncateMathSafe preserves $...$, $$...$$, \(...\), \[...\] across cut boundaries
+    const latexStr = 'Find the value of $x^2 + \\frac{1}{x^2} + \\sqrt{a^2 + b^2}$ when $x = 2$.';
+    const cutInline = eng.truncateMathSafe(latexStr, 28, { inlineOnly: true });
+    ok((cutInline.match(/\$/g) || []).length % 2 === 0 && cutInline.includes('$x^2 + \\frac{1}{x^2} + \\sqrt{a^2 + b^2}$'),
+        `truncateMathSafe keeps $...$ formula intact across cutoff (got "${cutInline}")`);
+
+    const blockFlatten = eng.truncateMathSafe('Evaluate $$\\int_0^1 x^2 dx$$ quickly.', 120, { inlineOnly: true });
+    ok(!blockFlatten.includes('$$') && blockFlatten.includes('$\\int_0^1 x^2 dx$'),
+        `truncateMathSafe flattens $$...$$ -> $...$ when inlineOnly=true (got "${blockFlatten}")`);
+
+    const parenMath = eng.truncateMathSafe('Compute \\(\\lim_{x \\to 0} \\frac{\\sin x}{x}\\) carefully.', 20, { inlineOnly: true });
+    ok(parenMath.includes('\\)') || !parenMath.includes('\\('),
+        `truncateMathSafe preserves \\(...\\) delimiters safely (got "${parenMath}")`);
+
+    // formatLockedCardTitle & chapterIndex on mapQuestionRow
+    const { tags } = st.upsertStudyTag([], {
+        name: 'Trap Check',
+        questionIds: ['jee-phys-rot-q1', 'jee-phys-rot-q2', 'jee-phys-elec-q1'],
+        nowMs: NOW,
+        todayKey: '2026-12-07',
+    });
+    const snap = {
+        questions: fixtureQuestions,
+        chapters: { physics: ['Rotational Mechanics', 'Electrostatics'] },
+        studyTags: tags,
+        elo: { physics: 1250, chemistry: 1200, maths: 1200, global: 1220 },
+        mocks: [],
+        dailyHistory: [],
+        nowMs: NOW,
+        todayKey: '2026-12-07',
+    };
+    const qrRot = eng.executeQuery({ ...eng.DEFAULT_FILTERS, chapter: 'Rotational Mechanics' }, snap);
+    const lockedTitle = eng.formatLockedCardTitle({ chapterIndex: 4 });
+    ok(lockedTitle === 'Locked · Question #4' && qrRot.rows.every(r => Number.isFinite(r.chapterIndex) && r.chapterIndex >= 1),
+        `chapterIndex assigned (${qrRot.rows.map(r => r.chapterIndex).join(',')}) and formatLockedCardTitle formats clean label`);
+
+    // buildRouterPayload + parseRouterResponse with study_tag
+    const { payload: stPayload, studyTagKeyMap } = eng.buildRouterPayload('show Trap Check questions', {
+        chapters: ['Rotational Mechanics'],
+        tags: [],
+        studyTags: tags,
+    });
+    ok(Boolean(stPayload.questions.study_tag) && Object.values(studyTagKeyMap).includes('Trap Check'),
+        'buildRouterPayload includes study_tag question when studyTags exist');
+    const parsedSt = eng.parseRouterResponse({
+        answers: {
+            intent: { choice: 'find_questions', confidence: 0.9 },
+            subject: { choice: 'any' },
+            chapter: { choice: 'any' },
+            metric: { choice: 'total_time' },
+            sort: { choice: 'desc' },
+            range: { choice: 'all' },
+            result_filter: { choice: 'any' },
+            question_type: { choice: 'any' },
+            tier_filter: { choice: 'any' },
+            mistake_tag: { choice: 'any' },
+            study_tag: { choice: 'stag_0' },
+        },
+    }, { studyTagKeyMap });
+    ok(parsedSt.filters.studyTag === 'Trap Check', `parseRouterResponse resolves study_tag via studyTagKeyMap (got "${parsedSt.filters.studyTag}")`);
+
+    // routeLocally + executeQuery for study_tags_status
+    const rListTags = eng.routeLocally('show my study tags', { chapters: ['Rotational Mechanics'], studyTags: tags });
+    ok(rListTags.filters.intent === 'study_tags_status', `routeLocally maps "show my study tags" -> study_tags_status (got "${rListTags.filters.intent}")`);
+    const qrListTags = eng.executeQuery(rListTags.filters, snap);
+    ok(Array.isArray(qrListTags.studyTagsView) && qrListTags.studyTagsView.length === 1 && qrListTags.headline.includes('STUDY TAG'),
+        `executeQuery study_tags_status builds studyTagsView & headline ("${qrListTags.headline}")`);
+
+    // parseBlitzCommand directly from a Study Tag
+    const stBlitz = eng.parseBlitzCommand('blitz 2 questions from Trap Check in 8 min', null, snap);
+    ok(stBlitz && stBlitz.questions.length === 2 && stBlitz.durationSecs === 480,
+        `parseBlitzCommand parses Study Tag Blitz cleanly (count=${stBlitz?.questions?.length}, dur=${stBlitz?.durationSecs})`);
+}
+
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v186 — Chubby Obsidian Workbench, Universal Study Tags & Void Schedule Calendar
-const VERSION = 'jeemax-v186';
+// v187 — Chubby Locked Cards, KaTeX Preview Fix, Auto-Deselect, Sleek Blitz Deck & Study Tag Routing
+const VERSION = 'jeemax-v187';
 
 const SHELL = [
   './',

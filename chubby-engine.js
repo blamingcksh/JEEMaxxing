@@ -48,6 +48,7 @@ export const CHUBBY_INTENTS = [
     'bounty_status',
     'chubby_practice_summary',
     'schedule_status',
+    'study_tags_status',
     'explain',
     'plan',
     'compare',
@@ -142,6 +143,76 @@ export function isQuestionSolvedOrLogged(q) {
     if (Array.isArray(q.historyLogs) && q.historyLogs.length > 0) return true;
     if (q.lastSolvedAt || q.lastReviewedAt || q.errorReason) return true;
     return false;
+}
+
+/**
+ * Truncate text containing KaTeX / LaTeX ($...$, $$...$$, \(...\), \[...\]) without
+ * ever slicing through an open math delimiter or command.
+ */
+export function truncateMathSafe(raw, maxChars = 180, { inlineOnly = false } = {}) {
+    let text = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    if (inlineOnly) {
+        text = text
+            .replace(/\$\$([\s\S]+?)\$\$/g, (_m, inner) => `$${String(inner).trim()}$`)
+            .replace(/\\\[([\s\S]+?)\\\]/g, (_m, inner) => `$${String(inner).trim()}$`);
+    }
+    if (text.length <= maxChars) return text;
+
+    const rx = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$(?!\s)[^$]+?(?<!\s)\$|\\\([\s\S]+?\\\)/g;
+    const spans = [];
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+        spans.push({ start: m.index, end: m.index + m[0].length });
+    }
+
+    let cut = maxChars;
+    const inside = spans.find(s => cut > s.start && cut < s.end);
+    if (inside) {
+        if (inside.end <= maxChars + 90 || (inside.start === 0 && inside.end <= maxChars + 180)) {
+            cut = inside.end;
+        } else {
+            cut = inside.start;
+        }
+    } else {
+        // Avoid cutting in the middle of a LaTeX command like "\frac" or trailing backslash
+        let prefix = text.slice(0, cut);
+        const cmdTail = prefix.match(/\\[a-zA-Z]*$/);
+        if (cmdTail && cmdTail.index != null) {
+            cut = cmdTail.index;
+            prefix = text.slice(0, cut);
+        }
+        // Check for an unclosed single `$` outside matched spans
+        let dollarCount = 0;
+        let lastDollarIdx = -1;
+        for (let i = 0; i < cut; i++) {
+            const insideMatched = spans.some(s => i >= s.start && i < s.end);
+            if (!insideMatched && text[i] === '$') {
+                dollarCount++;
+                lastDollarIdx = i;
+            }
+        }
+        if (dollarCount % 2 === 1 && lastDollarIdx >= 0) {
+            cut = lastDollarIdx;
+        } else if (cut < text.length && !/\s/.test(text[cut])) {
+            const lastSpace = prefix.lastIndexOf(' ');
+            const insideOrEdge = spans.some(s => lastSpace > s.start && lastSpace < s.end);
+            if (lastSpace > Math.floor(maxChars * 0.45) && !insideOrEdge) {
+                cut = lastSpace;
+            }
+        }
+    }
+
+    const clipped = text.slice(0, Math.max(0, cut)).replace(/\\+$/, '').trimEnd();
+    return clipped ? `${clipped}…` : '…';
+}
+
+/**
+ * Non-spoiler card title for unsolved questions so anti-cheat never prints raw UUIDs.
+ */
+export function formatLockedCardTitle(qOrRow) {
+    const idx = Number(qOrRow && qOrRow.chapterIndex);
+    return Number.isFinite(idx) && idx > 0 ? `Locked · Question #${idx}` : 'Locked · Question';
 }
 
 export function getTierCode(q) {
@@ -364,6 +435,22 @@ export function buildRouterPayload(prompt, opts = {}) {
         tagCriteria[key] = `Mistake or topic tag: ${t}`;
     }
 
+    const studyTagKeyMap = {};
+    const studyTagCriteria = {
+        any: 'No specific personal Study Tag filter requested.',
+    };
+    const rawStudyTags = Array.isArray(opts.studyTags) ? opts.studyTags : [];
+    rawStudyTags
+        .filter(t => t && t.name)
+        .slice(0, 240)
+        .forEach((st, idx) => {
+            const key = `stag_${idx}`;
+            studyTagKeyMap[key] = st.name;
+            studyTagCriteria[key] = st.dueDate
+                ? `Personal Study Tag: ${st.name} (due ${st.dueDate})`
+                : `Personal Study Tag: ${st.name}`;
+        });
+
     const inputText = prev
         ? `User prompt: "${cleanPrompt}"\nPrevious active filters: ${JSON.stringify(prev)}`
         : `User prompt: "${cleanPrompt}"`;
@@ -390,6 +477,7 @@ export function buildRouterPayload(prompt, opts = {}) {
                     bounty_status: 'User asks about today\'s Daily Bounty boss question or bounty status.',
                     chubby_practice_summary: 'User asks about summary stats of their Chubby Blitz sessions.',
                     schedule_status: 'User asks what questions are scheduled on their calendar / Study Tags today, tomorrow, or overdue.',
+                    study_tags_status: 'User asks to list, inspect, or count their personal Study Tags.',
                     explain: 'User asks WHY something is happening or asks to explain a pattern/mistake.',
                     plan: 'User asks for a study plan, schedule, or priority strategy.',
                     compare: 'User asks to compare two time windows, subjects, or chapters with reasoning.',
@@ -499,6 +587,13 @@ export function buildRouterPayload(prompt, opts = {}) {
                 instructions: 'Specific mistake tag or friction type filter.',
                 criteria: tagCriteria,
             },
+            ...(Object.keys(studyTagKeyMap).length > 0 ? {
+                study_tag: {
+                    type: 'choice',
+                    instructions: 'Personal Study Tag (custom folder or scheduled tag) filter.',
+                    criteria: studyTagCriteria,
+                },
+            } : {}),
             needs_reasoning: {
                 type: 'noul',
                 instructions: 'Does answering require free-form explanation, comparison prose, or a custom study plan (true) rather than deterministic stats/question lookup (false)?',
@@ -510,7 +605,7 @@ export function buildRouterPayload(prompt, opts = {}) {
         },
     };
 
-    return { payload, chapterKeyMap, tagKeyMap };
+    return { payload, chapterKeyMap, tagKeyMap, studyTagKeyMap };
 }
 
 function getChoiceProb(ans, key) {
@@ -525,6 +620,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
     const answers = (apiResponse && apiResponse.answers) || {};
     const chapterKeyMap = opts.chapterKeyMap || {};
     const tagKeyMap = opts.tagKeyMap || {};
+    const studyTagKeyMap = opts.studyTagKeyMap || {};
     const prev = opts.prevFilters || null;
 
     const intentAns = answers.intent || {};
@@ -537,6 +633,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
     const qTypeAns = answers.question_type || {};
     const tierAns = answers.tier_filter || {};
     const tagAns = answers.mistake_tag || {};
+    const studyTagAns = answers.study_tag || {};
     const reasonAns = answers.needs_reasoning || {};
     const refineAns = answers.refines_previous || {};
 
@@ -545,6 +642,9 @@ export function parseRouterResponse(apiResponse, opts = {}) {
 
     let rawTag = tagAns.choice || 'any';
     if (tagKeyMap[rawTag]) rawTag = tagKeyMap[rawTag];
+
+    let rawStudyTag = studyTagAns.choice || 'any';
+    if (studyTagKeyMap[rawStudyTag]) rawStudyTag = studyTagKeyMap[rawStudyTag];
 
     const picked = {
         intent: CHUBBY_INTENTS.includes(intentAns.choice) ? intentAns.choice : 'find_questions',
@@ -557,7 +657,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
         questionType: qTypeAns.choice || 'any',
         tierFilter: tierAns.choice || 'any',
         mistakeTag: rawTag,
-        studyTag: 'any',
+        studyTag: rawStudyTag,
     };
 
     const refinesPrev = Boolean(
@@ -797,9 +897,14 @@ export function routeLocally(prompt, opts = {}) {
         || /\bexplain\s+(?:this|that|my)\s+(?:question|mistake|problem)\b/i.test(low);
     const isScheduleRead = /\b(on\s+my\s+schedule|my\s+schedule|calendar|scheduled)\b/i.test(low)
         || (/\b(due|complete\s+by)\b/i.test(low) && /\b(today|tomorrow|weekend|overdue)\b/i.test(low));
-    const wantsReasoning = !isScheduleRead && /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
+    const isStudyTagList = filters.studyTag === 'any'
+        && !/\bquestions?\b/i.test(low)
+        && /\b(?:my\s+(?:study\s+)?tags?|list\s+(?:my\s+)?(?:study\s+)?tags?|show\s+(?:my\s+)?(?:study\s+)?tags?|all\s+(?:study\s+)?tags?|what\s+(?:study\s+)?tags?\s+do\s+i\s+have)\b/i.test(low);
+    const wantsReasoning = !isScheduleRead && !isStudyTagList && /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
     if (hasCompoundAction || isDissectAsk) {
         filters.intent = 'agent_action';
+    } else if (isStudyTagList) {
+        filters.intent = 'study_tags_status';
     } else if (isScheduleRead) {
         filters.intent = 'schedule_status';
     } else if (wantsReasoning) {
@@ -1002,7 +1107,7 @@ function questionSortValue(q, metric, chapterAvgMap, weightMaps = {}, nowMs = Da
     return tt;
 }
 
-function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now(), studyTagMap = null) {
+function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now(), studyTagMap = null, chapterIndexMap = null) {
     const subj = normSubjKey(q.subject);
     const ch = (q.chapter && String(q.chapter).trim()) || 'Uncategorized';
     const chAvgSecs = chapterAvgMap.get(`${subj}::${ch}`) || 0;
@@ -1011,12 +1116,13 @@ function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now(), s
     const timeRatio = (timeTaken > 0 && chAvgSecs > 0) ? Number((timeTaken / chAvgSecs).toFixed(2)) : null;
     const due = getDueStatus(q);
     const solved = isQuestionSolvedOrLogged(q);
-    const rawSnippet = solved ? String(q.extractedText || '').replace(/\s+/g, ' ').trim() : '';
-    const snippet = rawSnippet.length > 140 ? rawSnippet.slice(0, 137) + '...' : rawSnippet;
+    const snippet = solved ? truncateMathSafe(q.extractedText || '', 180, { inlineOnly: true }) : '';
     const wrongLogs = Array.isArray(q.historyLogs) ? q.historyLogs.filter(l => l && l.result === 'incorrect').length : 0;
     const stags = studyTagMap instanceof Map ? (studyTagMap.get(String(q.id)) || []) : [];
+    const chapterIndex = chapterIndexMap instanceof Map ? (chapterIndexMap.get(String(q.id)) || null) : null;
     return {
         id: String(q.id),
+        chapterIndex,
         subject: subj,
         chapter: ch,
         status: q.status || 'unsolved',
@@ -1164,6 +1270,16 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     const targetStudyTagNeedle = (filters.studyTag && filters.studyTag !== 'any')
         ? String(filters.studyTag).toLowerCase().trim()
         : null;
+
+    // Build 1-based chapter index map across non-mock questions for non-spoiler "Locked · Question #N" labels
+    const chapterIndexMap = new Map();
+    const chapCounters = new Map();
+    for (const q of nonMockQuestions) {
+        const key = `${normSubjKey(q.subject)}::${(q.chapter && String(q.chapter).trim()) || 'Uncategorized'}`;
+        const nextIdx = (chapCounters.get(key) || 0) + 1;
+        chapCounters.set(key, nextIdx);
+        chapterIndexMap.set(String(q.id), nextIdx);
+    }
 
     // 1. Base scope: subject + range + tier + mistakeTag + questionType + studyTag
     const scopedQuestions = allQuestions.filter(q => {
@@ -1357,8 +1473,37 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         }
     }
 
+    const bankById = new Map(rawQuestions.map(x => [String(x.id), x]));
+    const studyTagsView = [...studyTags]
+        .filter(t => t && t.name)
+        .sort((a, b) => {
+            if (a.dueDate && !b.dueDate) return -1;
+            if (!a.dueDate && b.dueDate) return 1;
+            if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+            return (b.updatedAt || 0) - (a.updatedAt || 0);
+        })
+        .map(t => {
+            const qids = Array.isArray(t.questionIds) ? t.questionIds.map(String) : [];
+            const liveQs = qids.map(id => bankById.get(id)).filter(Boolean);
+            let doneCount = 0;
+            if (t.dueDate) {
+                for (const q of liveQs) {
+                    const thr = Number(t.addedAtByQid?.[String(q.id)]) || t.createdAt || 0;
+                    if (isQuestionSolvedOrLogged(q) && getQuestionTimestampMs(q) >= thr) doneCount++;
+                }
+            }
+            return {
+                id: t.id,
+                name: t.name,
+                count: liveQs.length,
+                doneCount,
+                dueDate: t.dueDate || null,
+                dueLabel: t.dueDate ? formatShortDateLabel(t.dueDate) : null,
+            };
+        });
+
     // 8. Build headline & subtitle
-    const rows = effectiveRowsPool.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap, weightMaps, nowMs, studyTagMap));
+    const rows = effectiveRowsPool.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap, weightMaps, nowMs, studyTagMap, chapterIndexMap));
     const { headline, subtitle } = buildReadoutTitles(filters, {
         resolvedChapter,
         resolvedChapterSummary,
@@ -1374,6 +1519,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         bountyView,
         practiceSummaryView,
         scheduleView,
+        studyTagsView,
     });
 
     const resultSnapshot = rows.slice(0, 25).map(r => ({
@@ -1409,6 +1555,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         bountyView,
         practiceSummaryView,
         scheduleView,
+        studyTagsView,
         resultSnapshot,
         rawCandidateQuestions: effectiveRowsPool,
     };
@@ -1512,6 +1659,18 @@ function buildReadoutTitles(filters, ctx) {
             subtitle: sv.overdueCount > 0
                 ? `${sv.overdueCount} overdue · Focus ${sv.focusDateLabel}`
                 : `0 overdue · Focus ${sv.focusDateLabel}`,
+        };
+    }
+    if (filters.intent === 'study_tags_status') {
+        const list = Array.isArray(ctx.studyTagsView) ? ctx.studyTagsView : [];
+        if (list.length === 0) {
+            return { headline: 'NO STUDY TAGS YET', subtitle: 'Hold any question card to tag or schedule it.' };
+        }
+        const totalTagged = list.reduce((s, t) => s + (t.count || 0), 0);
+        const schedCount = list.filter(t => t.dueDate).length;
+        return {
+            headline: `${list.length} STUDY TAG${list.length === 1 ? '' : 'S'} · ${totalTagged} TAGGED`,
+            subtitle: schedCount > 0 ? `${schedCount} scheduled on Void Calendar · tap any tag to filter` : 'Tap any tag below to inspect its questions or launch a Blitz.',
         };
     }
     if (filters.intent === 'chubby_practice_summary') {
@@ -1693,6 +1852,11 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
         vitals: queryResult.vitalsView || null,
         mistakeSignals: mistakeReport ? mistakeReport.signals : [],
         topMistakeTags: mistakeReport ? mistakeReport.tagRows.slice(0, 6) : [],
+        studyTagsSummary: (Array.isArray(dataSnapshot.studyTags) ? dataSnapshot.studyTags : []).slice(0, 25).map(t => ({
+            name: t.name,
+            count: Array.isArray(t.questionIds) ? t.questionIds.length : 0,
+            dueDate: t.dueDate || null,
+        })),
         questions: evidenceRows,
     };
 
@@ -2043,8 +2207,10 @@ export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) 
     const wsIds = (workingSet && Array.isArray(workingSet.questionIds)) ? workingSet.questionIds.map(String) : [];
     const refersToPrevious = /\b(them|these|those|above|that\s+list|out\s+of\s+them|from\s+them|from\s+these)\b/i.test(clean);
     const meta = collectBankMeta(allQuestions, dataSnapshot.chapters);
-    const localRoute = routeLocally(clean, { chapters: meta.chapters, tags: meta.tags });
-    const hasExplicitScope = localRoute.filters.chapter !== 'any' || localRoute.filters.subject !== 'any';
+    const localRoute = routeLocally(clean, { chapters: meta.chapters, tags: meta.tags, studyTags: dataSnapshot.studyTags });
+    const hasExplicitScope = localRoute.filters.chapter !== 'any'
+        || localRoute.filters.subject !== 'any'
+        || localRoute.filters.studyTag !== 'any';
     const useWorkingSet = wsIds.length > 0 && (refersToPrevious || !hasExplicitScope);
 
     let pool = [];
@@ -2057,7 +2223,7 @@ export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) 
             if (q) pool.push(q);
             else missingCount++;
         }
-        resolvedLabel = (workingSet && (workingSet.resolvedChapter || (workingSet.filters && workingSet.filters.subject !== 'any' ? workingSet.filters.subject : ''))) || 'Selected';
+        resolvedLabel = (workingSet && (workingSet.resolvedChapter || (workingSet.filters && workingSet.filters.studyTag !== 'any' ? workingSet.filters.studyTag : '') || (workingSet.filters && workingSet.filters.subject !== 'any' ? workingSet.filters.subject : ''))) || 'Selected';
     } else {
         const filters = {
             ...localRoute.filters,
@@ -2069,7 +2235,9 @@ export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) 
             questions: Array.from(liveById.values()),
         });
         pool = Array.isArray(qr.rawCandidateQuestions) ? qr.rawCandidateQuestions : [];
-        resolvedLabel = qr.resolvedChapter || (filters.subject !== 'any' ? filters.subject : 'Custom');
+        resolvedLabel = (filters.studyTag && filters.studyTag !== 'any')
+            ? filters.studyTag
+            : (qr.resolvedChapter || (filters.subject !== 'any' ? filters.subject : 'Custom'));
     }
 
     if (selectionMode === 'wrong_only') {

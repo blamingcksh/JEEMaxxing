@@ -110,6 +110,9 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
     }
     const chapters = Array.isArray(opts.chapters) ? opts.chapters.slice(0, 180) : [];
     const tags = Array.isArray(opts.tags) ? opts.tags.slice(0, 80) : [];
+    const studyTagNames = Array.isArray(opts.studyTags)
+        ? opts.studyTags.filter(t => t && t.name).map(t => t.name).slice(0, 80)
+        : [];
     const prev = opts.prevFilters ? JSON.stringify(opts.prevFilters) : 'none';
 
     const routerPrompt = [
@@ -124,6 +127,7 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
         'Allowed resultFilter: any, wrong, correct, incubating, due, slow_2x, unsolved, attempted, overdue, mastered, low_recall, high_lapse, fast_wrong, has_image, mock_wrong',
         'Allowed tierFilter: any, T1_T2, T3_T4, T5_PLUS, T6_T7',
         `Allowed mistakeTag: any or one of: ${tags.join(' | ')}`,
+        `Allowed studyTag: any or one of: ${studyTagNames.join(' | ')}`,
         'Also include boolean fields: needsReasoning, refinesPrevious.',
         `Previous filters: ${prev}`,
         `User prompt: "${String(prompt || '').trim()}"`,
@@ -165,6 +169,7 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
             questionType: parsed.questionType || 'any',
             tierFilter: parsed.tierFilter || 'any',
             mistakeTag: parsed.mistakeTag || 'any',
+            studyTag: parsed.studyTag || 'any',
         };
         const lane = (intent === 'unsupported')
             ? 'exact'
@@ -187,17 +192,42 @@ export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
  * Decision-1 -> Flash-Lite JSON fallback -> deterministic local router.
  * Never throws for Lane A; reports exact routerEngine used.
  */
+function applyStudyTagPostPass(parsed, prompt, ctx = {}) {
+    if (!parsed || !parsed.filters) return parsed;
+    const low = String(prompt || '').trim().toLowerCase();
+    const studyTags = Array.isArray(ctx.studyTags) ? ctx.studyTags : [];
+    if ((!parsed.filters.studyTag || parsed.filters.studyTag === 'any') && studyTags.length > 0) {
+        const sortedSt = [...studyTags].filter(t => t && t.name).sort((a, b) => b.name.length - a.name.length);
+        for (const st of sortedSt) {
+            const sn = String(st.name).toLowerCase();
+            if (sn.length >= 3 && low.includes(sn)) {
+                parsed.filters.studyTag = st.name;
+                break;
+            }
+        }
+    }
+    const isStudyTagList = (!parsed.filters.studyTag || parsed.filters.studyTag === 'any')
+        && !/\bquestions?\b/i.test(low)
+        && /\b(?:my\s+(?:study\s+)?tags?|list\s+(?:my\s+)?(?:study\s+)?tags?|show\s+(?:my\s+)?(?:study\s+)?tags?|all\s+(?:study\s+)?tags?|what\s+(?:study\s+)?tags?\s+do\s+i\s+have)\b/i.test(low);
+    if (isStudyTagList) {
+        parsed.filters.intent = 'study_tags_status';
+        parsed.lane = 'exact';
+    }
+    return parsed;
+}
+
 export async function routePromptWithApi(apiKey, prompt, ctx = {}) {
     const t0 = performance.now();
     if (apiKey && isOnline()) {
         try {
-            const { payload, chapterKeyMap, tagKeyMap } = buildRouterPayload(prompt, ctx);
+            const { payload, chapterKeyMap, tagKeyMap, studyTagKeyMap } = buildRouterPayload(prompt, ctx);
             const { data, latencyMs } = await callDecisionApi(apiKey, payload, { signal: ctx.signal });
-            const parsed = parseRouterResponse(data, {
+            const parsed = applyStudyTagPostPass(parseRouterResponse(data, {
                 chapterKeyMap,
                 tagKeyMap,
+                studyTagKeyMap,
                 prevFilters: ctx.prevFilters,
-            });
+            }), prompt, ctx);
             return {
                 ...parsed,
                 routerEngine: 'DECISION-1',
@@ -208,7 +238,7 @@ export async function routePromptWithApi(apiKey, prompt, ctx = {}) {
             if (ctx.signal && ctx.signal.aborted) throw err;
             // Try Flash-Lite structured fallback before local deterministic router
             try {
-                const fl = await callFlashLiteRouterFallback(apiKey, prompt, ctx);
+                const fl = applyStudyTagPostPass(await callFlashLiteRouterFallback(apiKey, prompt, ctx), prompt, ctx);
                 return {
                     ...fl,
                     routerEngine: 'FLASH-LITE',

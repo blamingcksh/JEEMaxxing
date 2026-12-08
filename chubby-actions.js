@@ -43,6 +43,7 @@ export const CHUBBY_TOOL_DECLARATIONS = [
                 resultFilter: { type: 'STRING', description: 'any, unsolved, attempted, wrong, correct, due, overdue, mastered, low_recall, high_lapse, fast_wrong, has_image, slow_2x, incubating' },
                 questionType: { type: 'STRING', description: 'any, mcq, multi_mcq, numeric, text' },
                 tierFilter: { type: 'STRING', description: 'any, T1_T2, T3_T4, T5_PLUS, T6_T7' },
+                studyTag: { type: 'STRING', description: 'Optional exact Study Tag name or any' },
                 metric: { type: 'STRING', description: 'total_time, avg_time, accuracy, wrong_count, qelo, retrievability, lapses, chapter_weight, cortex_priority, recency, unsolved_count' },
                 sort: { type: 'STRING', description: 'desc or asc' },
                 limit: { type: 'INTEGER', description: 'Max number of questions to return (default 15, max 30)' },
@@ -51,11 +52,11 @@ export const CHUBBY_TOOL_DECLARATIONS = [
     },
     {
         name: 'get_telemetry',
-        description: 'Read live telemetry across Heartbeat, ELO, CNS Load, Cortex leaks, Mocks, Focus Pact ledger, Daily Bounty, or Chubby Blitz history.',
+        description: 'Read live telemetry across Heartbeat, ELO, CNS Load, Cortex leaks, Mocks, Focus Pact ledger, Daily Bounty, Chubby Blitz history, Void Schedule, or Study Tags.',
         parameters: {
             type: 'OBJECT',
             properties: {
-                domain: { type: 'STRING', description: 'heartbeat, elo, cns, cortex, mocks, focus, bounty, practices' },
+                domain: { type: 'STRING', description: 'heartbeat, elo, cns, cortex, mocks, focus, bounty, practices, schedule, study_tags' },
             },
             required: ['domain'],
         },

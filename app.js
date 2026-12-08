@@ -62,6 +62,7 @@ import { Heartbeat } from './heartbeat.js';
 import { SessionRecap } from './mario-recap.js';
 import { ChapterGalaxy } from './chapter-galaxy.js';
 import { buildQuestionTagMap, formatShortDateLabel } from './study-tags.js';
+import { truncateMathSafe } from './chubby-engine.js';
 // Flow intensity dial — pure math + the pixel-room slider component.
 import {
     FLOW_SLIDER_DEFAULT,
@@ -2965,6 +2966,10 @@ export function closeCropModal() {
                 showPreviewModal();
             } else if (typeof openModal === 'function') {
                 openModal('preview-modal');
+    try {
+        container.removeAttribute('data-math-rendered');
+        processElementMath(container);
+    } catch (_) {}
             }
         } catch (_e) { /* preview modal unmounted — ignore */ }
     }
@@ -4385,7 +4390,7 @@ export function showPreviewModal(scrollToIdx = null) {
         let processedTextHtml = '';
         
         if (fullTextContent) {
-            let textToDisplay = q.imageDataUrl ? (fullTextContent.substring(0, 120) + (fullTextContent.length > 120 ? '…' : '')) : fullTextContent;
+            let textToDisplay = q.imageDataUrl ? truncateMathSafe(fullTextContent, 140, { inlineOnly: true }) : fullTextContent;
             processedTextHtml = `<p style="font-size:14px; color:#cbd5e1; line-height:1.4; margin-bottom:6px;">${escapeHtml(textToDisplay)}</p>`;
         } else {
             processedTextHtml = `<p style="font-size:12px; color:#64748b; font-style:italic;">No text extracted yet — run "Extract Text" for multicrop items.</p>`;
@@ -4527,6 +4532,10 @@ export function showPreviewModal(scrollToIdx = null) {
     }
 
     openModal('preview-modal');
+    try {
+        container.removeAttribute('data-math-rendered');
+        processElementMath(container);
+    } catch (_) {}
 
     if (Number.isInteger(scrollToIdx)) {
         requestAnimationFrame(() => {

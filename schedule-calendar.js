@@ -22,6 +22,11 @@ import {
     formatScheduleDayHeading,
     parseDayKeyToNoonDate,
 } from './study-tags.js';
+import {
+    isQuestionSolvedOrLogged,
+    truncateMathSafe,
+    formatLockedCardTitle,
+} from './chubby-engine.js';
 
 const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
 
@@ -183,12 +188,14 @@ function renderQuestionCardsHtml(entries, tagMap) {
     if (!entries || entries.length === 0) {
         return `<div class="vsched-empty">No questions scheduled for this day yet. Hold-select cards in Chubby, Chapter Bank, or Vault and tag them with e.g. "complete by tomorrow".</div>`;
     }
-    return `<div class="sched-q-grid">${entries.map((entry) => {
+    return `<div class="sched-q-grid">${entries.map((entry, idx) => {
         const q = entry.question;
         const qid = entry.qid;
         const subj = normSubjKey(q.subject);
-        const snip = String(q.extractedText || q.mistakeNote || '').replace(/\s+/g, ' ').trim().slice(0, 110)
-            || `${q.chapter || 'Question'} · ${qid}`;
+        const solved = isQuestionSolvedOrLogged(q);
+        const snip = solved
+            ? (truncateMathSafe(q.extractedText || q.mistakeNote || '', 160, { inlineOnly: true }) || `${q.chapter || 'Question'} · #${idx + 1}`)
+            : formatLockedCardTitle({ chapterIndex: idx + 1 });
         const stags = tagMap.get(qid) || [];
         const chipsHtml = stags.slice(0, 3).map(t => {
             const schedCls = t.dueDate ? ' is-scheduled' : '';
@@ -255,6 +262,10 @@ function renderInspector(idx) {
         ${tagsHtml}
         ${renderQuestionCardsHtml(entries, tagMap)}
     `;
+    try {
+        insp.removeAttribute('data-math-rendered');
+        if (typeof window !== 'undefined' && typeof window.processElementMath === 'function') window.processElementMath(insp);
+    } catch (_) {}
     try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
 }
 

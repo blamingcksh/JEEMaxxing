@@ -688,6 +688,7 @@ body.chubby-open .hb-void {
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
+    padding-right: 8px;
 }
 
 .chubby-headline {
@@ -798,9 +799,24 @@ body.chubby-open .hb-void {
     line-height: 1.42;
     color: rgba(238, 244, 255, 0.92);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.chubby-q-card-title.is-locked,
+.chubby-q-title.is-locked {
+    color: rgba(182, 208, 240, 0.62);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+}
+
+.chubby-q-card-title .katex,
+.chubby-blitz-item .katex {
+    font-size: 0.94em;
+    line-height: 1.2;
 }
 
 .chubby-q-card-tags {
@@ -1056,17 +1072,96 @@ body.chubby-open .hb-void {
     color: rgba(182, 208, 240, 0.56);
 }
 
-.chubby-blitz-controls {
+.chubby-blitz-head {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-right: 8px;
+}
+
+.chubby-blitz-head-left {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.chubby-blitz-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    background: rgba(8, 13, 24, 0.45);
 }
 
 .chubby-blitz-ctrl-group {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.chubby-blitz-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.chubby-blitz-num-input {
+    width: 42px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 2px;
+    color: #eef4ff;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    text-align: center;
+    padding: 3px 4px;
+    outline: none;
+    -moz-appearance: textfield;
+}
+
+.chubby-blitz-num-input::-webkit-inner-spin-button,
+.chubby-blitz-num-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.chubby-blitz-num-input:focus {
+    border-color: rgba(75, 226, 255, 0.55);
+}
+
+.chubby-blitz-mins-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.chubby-blitz-mins-unit {
+    font-size: 9.5px;
+    color: rgba(182, 208, 240, 0.56);
+}
+
+.chubby-hb-tag-btn {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+}
+
+.chubby-hb-tag-btn em {
+    font-style: normal;
+    color: rgba(75, 226, 255, 0.85);
 }
 
 .chubby-ctrl-lbl {
@@ -1087,6 +1182,11 @@ body.chubby-open .hb-void {
     cursor: pointer;
 }
 
+.chubby-ctrl-pill:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
 .chubby-ctrl-pill.is-active {
     background: rgba(230, 244, 255, 0.92);
     border-color: transparent;
@@ -1098,6 +1198,9 @@ body.chubby-open .hb-void {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding-right: 2px;
 }
 
 .chubby-blitz-item {

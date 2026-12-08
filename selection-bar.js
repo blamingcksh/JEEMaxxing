@@ -237,6 +237,7 @@ async function applyNewTagName(rawName) {
     if (input) input.value = '';
     updateSmartPreview();
     await persistStudyTags(nextTags);
+    clearSelection();
 }
 
 function clearHoldTimer() {
@@ -366,6 +367,7 @@ function bindDockEvents() {
                 if (tagId && _selectedIds.size > 0) {
                     const nextTags = toggleQuestionsInTag(AppState.studyTags, tagId, Array.from(_selectedIds), null, Date.now());
                     await persistStudyTags(nextTags);
+                    clearSelection();
                 }
             }
         });

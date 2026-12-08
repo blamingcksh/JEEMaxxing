@@ -107,6 +107,8 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
         }
 
         const isWhy = input.includes('why');
+        const isHighestUnsolved = input.includes('highest elo') && input.includes('havent practiced');
+        const isStudyTagList = input.includes('show my study tags');
         const answers = isWhy
             ? {
                 intent: { choice: 'explain', confidence: 0.94 },
@@ -120,6 +122,34 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
                 mistake_tag: { choice: 'any', confidence: 0.95 },
                 needs_reasoning: { noul: 0.96 },
                 refines_previous: { noul: 0.04 },
+            }
+            : isHighestUnsolved
+            ? {
+                intent: { choice: 'find_questions', confidence: 0.96 },
+                subject: { choice: 'physics', confidence: 0.96 },
+                chapter: { choice: 'any', confidence: 0.92 },
+                metric: { choice: 'qelo', confidence: 0.95 },
+                sort: { choice: 'desc', confidence: 0.96 },
+                range: { choice: 'all', confidence: 0.96 },
+                result_filter: { choice: 'unsolved', confidence: 0.95 },
+                tier_filter: { choice: 'any', confidence: 0.96 },
+                mistake_tag: { choice: 'any', confidence: 0.95 },
+                needs_reasoning: { noul: 0.02 },
+                refines_previous: { noul: 0.02 },
+            }
+            : isStudyTagList
+            ? {
+                intent: { choice: 'study_tags_status', confidence: 0.95 },
+                subject: { choice: 'any', confidence: 0.95 },
+                chapter: { choice: 'any', confidence: 0.95 },
+                metric: { choice: 'total_time', confidence: 0.9 },
+                sort: { choice: 'desc', confidence: 0.9 },
+                range: { choice: 'all', confidence: 0.95 },
+                result_filter: { choice: 'any', confidence: 0.95 },
+                tier_filter: { choice: 'any', confidence: 0.95 },
+                mistake_tag: { choice: 'any', confidence: 0.95 },
+                needs_reasoning: { noul: 0.02 },
+                refines_previous: { noul: 0.02 },
             }
             : {
                 intent: { choice: 'find_questions', confidence: 0.93 },
@@ -135,8 +165,8 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
                 refines_previous: { noul: 0.02 },
             };
 
-        // Also map Rotational Mechanics if present in criteria
-        if (isWhy && parsed.questions?.chapter?.criteria) {
+        // Also map Rotational Mechanics if explicitly asked (or on why)
+        if ((isWhy || input.includes('"show rotational mechanics questions"')) && parsed.questions?.chapter?.criteria) {
             for (const [k, desc] of Object.entries(parsed.questions.chapter.criteria)) {
                 if (String(desc).toLowerCase().includes('rotational mechanics')) {
                     answers.chapter = { choice: k, confidence: 0.92 };
@@ -423,8 +453,13 @@ try {
 
     await page.click('.jmax-tag-pop-apply');
     await page.waitForTimeout(200);
-    await page.click('#jmax-sel-clear-btn');
-    await page.waitForTimeout(120);
+    const afterTagConfirm = await page.evaluate(() => ({
+        dockHidden: document.getElementById('jmax-selection-dock')?.hidden === true,
+        popHidden: document.getElementById('jmax-tag-popover')?.hidden === true,
+        selActive: window.SelectionBar ? window.SelectionBar.isActive() : null,
+    }));
+    check(afterTagConfirm.dockHidden && afterTagConfirm.popHidden && afterTagConfirm.selActive === false,
+        'Confirming a Study Tag auto-deselects selected cards and closes dock');
 
     const tagPersist = await page.evaluate(async () => {
         const storage = await import('./storage.js');
@@ -758,6 +793,110 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
     check(await page.evaluate(() => !window.Chubby.isMiniOpen()), 'Escape closes mini modal cleanly');
+
+    console.log('── [5c] Locked Cards, KaTeX Hydration, Study Tag Discovery & Sleek Blitz Deck ──');
+    await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const q2 = storage.AppState.questionBank.find(x => x.id === 'jee-phys-rot-q2');
+        if (q2) q2.extractedText = 'Conservation of angular momentum with $\\frac{1}{2} I \\omega^2$ kinetic energy.';
+        if (!storage.AppState.questionBank.some(x => x.id === '7e1d7fcc-a010-48de-b05e-483b441dd2c3')) {
+            storage.AppState.questionBank.push({
+                id: '7e1d7fcc-a010-48de-b05e-483b441dd2c3',
+                subject: 'physics',
+                chapter: 'Electrostatics',
+                type: 'mcq',
+                status: 'unsolved',
+                qElo: 2050,
+                extractedText: 'Secret unsolved question text should stay redacted.',
+            });
+        }
+    });
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    await page.click('#chubby-tab-ask');
+
+    // 1. Locked card hides UUID + removes duplicate "unsolved UNSOLVED" + shows 2050 ELO
+    await page.fill('#chubby-input', 'highest elo questions of physics i havent practiced');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="7e1d7fcc-a010-48de-b05e-483b441dd2c3"]', { timeout: 5000 });
+    const lockedCardCheck = await page.evaluate(() => {
+        const card = document.querySelector('#chubby-result-slot .chubby-q-card[data-open-qid="7e1d7fcc-a010-48de-b05e-483b441dd2c3"]');
+        const title = card?.querySelector('.chubby-q-card-title')?.textContent?.trim() || '';
+        const footLeft = card?.querySelector('.chubby-q-card-foot > span:first-child')?.textContent?.trim() || '';
+        const footMetric = card?.querySelector('.chubby-q-time')?.textContent?.trim() || '';
+        return { title, footLeft, footMetric, text: card?.textContent || '' };
+    });
+    check(
+        lockedCardCheck.title.startsWith('Locked · Question #')
+        && !lockedCardCheck.text.includes('7e1d7fcc')
+        && !lockedCardCheck.text.includes('Secret unsolved')
+        && lockedCardCheck.footLeft === 'UNSOLVED'
+        && lockedCardCheck.footMetric === '2050 ELO',
+        `Locked unsolved card renders "${lockedCardCheck.title}" without UUID or duplicate badge (${lockedCardCheck.footLeft}, ${lockedCardCheck.footMetric})`
+    );
+
+    // 2. Solved card hydrates KaTeX cleanly in grid
+    await page.fill('#chubby-input', 'show rotational mechanics questions');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="jee-phys-rot-q2"]', { timeout: 5000 });
+    await page.waitForTimeout(100);
+    const cardKatexCount = await page.evaluate(() =>
+        document.querySelectorAll('#chubby-result-slot .chubby-q-card[data-open-qid="jee-phys-rot-q2"] .chubby-q-card-title .katex').length
+    );
+    check(cardKatexCount >= 1, `KaTeX renders inside solved Chubby card preview (.katex count=${cardKatexCount})`);
+
+    // 3. "show my study tags" lists tags and drills on click
+    await page.fill('#chubby-input', 'show my study tags');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('#chubby-result-slot .chubby-hb-tag-btn', { timeout: 5000 });
+    const tagListOk = await page.evaluate(() => document.querySelector('#chubby-result-slot .chubby-hb-tag-btn')?.textContent?.includes('Complete by Dec 9'));
+    check(tagListOk, '"show my study tags" lists user Study Tags');
+    await page.click('#chubby-result-slot .chubby-hb-tag-btn');
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card', { timeout: 5000 });
+
+    // 4. Sleek Blitz deck controls: stepper, shuffle, custom minutes input without losing focus
+    await page.fill('#chubby-input', 'blitz 3 physics questions');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-blitz-bar', { timeout: 5000 });
+    await page.click('[data-blitz-count-step="-1"]');
+    await page.waitForTimeout(80);
+    await page.fill('#chubby-blitz-mins-input', '12');
+    await page.waitForTimeout(80);
+    const blitzDeckCheck = await page.evaluate(() => ({
+        items: document.querySelectorAll('.chubby-blitz-item').length,
+        headMeta: document.querySelector('.chubby-blitz-preview .chubby-head-meta')?.textContent || '',
+        hasShuffle: Boolean(document.getElementById('chubby-blitz-shuffle-btn')),
+        hasStepper: Boolean(document.getElementById('chubby-blitz-count-input')),
+        minsStillFocused: document.activeElement?.id === 'chubby-blitz-mins-input',
+    }));
+    check(
+        blitzDeckCheck.items === 2 && blitzDeckCheck.headMeta.includes('12:00')
+        && blitzDeckCheck.hasShuffle && blitzDeckCheck.hasStepper && blitzDeckCheck.minsStillFocused,
+        `Sleek Blitz deck updates count=${blitzDeckCheck.items}, live mins=12:00 without blurring input`
+    );
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+
+    // 5. Upload showPreviewModal hydrates KaTeX even with imageDataUrl + truncation
+    const uploadPrevCheck = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        storage.AppState.extractedItems = [{
+            type: 'mcq',
+            extractedText: 'Compute the integral $\\int_0^1 x^2 dx + \\frac{a}{b}$ for a uniform rod of length $L$ where ' + 'word '.repeat(25) + '$x=1$.',
+            imageDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+            options: ['$\\frac{1}{3}$', '$\\frac{1}{2}$'],
+            correctAnswer: 'A',
+        }];
+        window.showPreviewModal();
+        await new Promise(r => setTimeout(r, 80));
+        const list = document.getElementById('extracted-questions-list');
+        const katexCount = list ? list.querySelectorAll('.katex').length : 0;
+        const ok = katexCount >= 2;
+        window.forceHideModal?.('preview-modal');
+        return { katexCount, ok };
+    });
+    check(uploadPrevCheck.ok, `Upload showPreviewModal hydrates KaTeX cleanly with math-safe truncation (.katex=${uploadPrevCheck.katexCount})`);
 
     console.log('── [6] Active Timer Lockout & Flatline Wipe ──');
     const blockTest = await page.evaluate(async () => {

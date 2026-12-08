@@ -35,6 +35,9 @@ import {
     parseBlitzCommand,
     buildBlitzAutopsySummary,
     matchWakePhrase,
+    truncateMathSafe,
+    formatLockedCardTitle,
+    isQuestionSolvedOrLogged,
 } from './chubby-engine.js';
 import {
     routePromptWithApi,
@@ -1124,6 +1127,16 @@ function renderStudyTagsStripHtml(stags) {
     return `<div class="chubby-q-card-tags">${chips}${extra}</div>`;
 }
 
+function hydrateChubbyMath(el) {
+    if (!el || typeof window === 'undefined') return;
+    try {
+        el.removeAttribute('data-math-rendered');
+        if (typeof window.processElementMath === 'function') {
+            window.processElementMath(el);
+        }
+    } catch (_) {}
+}
+
 /**
  * Render hold-selectable 2–3 column Question Card Grid using O(1) studyTagMap.
  */
@@ -1146,9 +1159,12 @@ function buildQuestionGridHtml(rows, metric, studyTagMapOverride = null) {
             deltaStr = ` (${sign}${formatDurationCompact(Math.abs(r.timeDeltaSecs))})`;
         }
         const isWrong = r.status === 'wrong' || r.status === 'error' || r.firstResult === 'incorrect';
+        const isLocked = !r.isSolved && !isWrong;
         const statusCls = isWrong ? 'chubby-q-status-wrong' : (r.status === 'solved' ? 'chubby-q-status-solved' : '');
         const statusTxt = r.errorReason || (r.status === 'solved' ? 'solved' : (r.status || 'unsolved'));
-        const unsolvedTag = (!r.isSolved && !isWrong) ? `<span class="chubby-unsolved-tag">UNSOLVED</span>` : '';
+        const statusHtml = isLocked
+            ? `<span class="chubby-unsolved-tag">UNSOLVED</span>`
+            : `<span class="${statusCls}">${escapeHtml(statusTxt)}</span>`;
         const metricKey = _activeRowMetric;
         let metricStr = `${timeStr}${deltaStr}`;
         if (metricKey === 'qelo' && r.qElo != null) metricStr = `${r.qElo} ELO`;
@@ -1156,7 +1172,17 @@ function buildQuestionGridHtml(rows, metric, studyTagMapOverride = null) {
         else if (metricKey === 'lapses') metricStr = `${r.lapses || 0} lapses`;
         else if (metricKey === 'chapter_weight') metricStr = `${r.chapterWeight} wt`;
 
-        const titleTxt = r.snippet || `${r.chapter || 'Question'} · ${qid}`;
+        const typeBadge = r.hasImage
+            ? 'IMG'
+            : (r.questionType === 'mcq' ? 'MCQ' : (r.questionType === 'multi_mcq' ? 'MULTI' : ((r.questionType === 'numeric' || r.questionType === 'integer') ? 'NUM' : '')));
+        const tierTxt = (r.tier && r.tier !== 'Unrated') ? r.tier : '';
+        const topMeta = isLocked
+            ? [typeBadge, tierTxt].filter(Boolean).join(' · ')
+            : tierTxt;
+
+        const titleTxt = isLocked
+            ? formatLockedCardTitle(r)
+            : (r.snippet || (r.chapterIndex ? `Question #${r.chapterIndex}` : `${r.chapter || 'Question'} · ${qid.slice(0, 8)}`));
         const stags = tagMap.get(qid) || r.studyTags || [];
         const tagsHtml = renderStudyTagsStripHtml(stags);
 
@@ -1167,12 +1193,12 @@ function buildQuestionGridHtml(rows, metric, studyTagMapOverride = null) {
                     <span class="chubby-subj-dot is-${escapeHtml(r.subject || 'physics')}" aria-hidden="true"></span>
                     <span>${escapeHtml(r.chapter || 'General')}</span>
                 </span>
-                <span>${escapeHtml(r.tier || '')}</span>
+                <span>${escapeHtml(topMeta)}</span>
             </div>
-            <div class="chubby-q-card-title">${escapeHtml(titleTxt)}</div>
+            <div class="chubby-q-card-title${isLocked ? ' is-locked' : ''}">${escapeHtml(titleTxt)}</div>
             ${tagsHtml}
             <div class="chubby-q-card-foot">
-                <span class="${statusCls}">${escapeHtml(statusTxt)} ${unsolvedTag}</span>
+                ${statusHtml}
                 <span class="chubby-q-time ${timeCls}">${escapeHtml(metricStr)}</span>
             </div>
         </button>`;
@@ -1311,6 +1337,16 @@ function buildIntentBodyHtml(res) {
             <div class="chubby-hb-row"><span>Active Time</span><strong>${escapeHtml(formatDurationCompact(pv.totalRunSecs))}</strong></div>
             <div class="chubby-hb-row"><span>Pace Delta</span><strong>${pv.timeSavedSecs >= 0 ? '−' : '+'}${escapeHtml(formatDurationCompact(Math.abs(pv.timeSavedSecs)))}</strong></div>
         </div>`;
+    }
+
+    if (q.intent === 'study_tags_status') {
+        const list = Array.isArray(q.studyTagsView) ? q.studyTagsView : [];
+        if (!list.length) return `<div class="chubby-q-sub" style="padding:8px 0;">No personal Study Tags created yet.</div>`;
+        return `<div class="chubby-hb-list">${list.map(t => `
+            <button type="button" class="chubby-hb-row chubby-hb-tag-btn" data-study-tag-filter="${escapeHtml(t.name)}">
+                <span>${escapeHtml(t.name)}${t.dueLabel ? ` · <em>${escapeHtml(t.dueLabel)}</em>` : ''}</span>
+                <strong>${t.count} Qs${t.dueDate ? ` (${t.doneCount}/${t.count})` : ''}</strong>
+            </button>`).join('')}</div>`;
     }
 
     if (q.intent === 'schedule_status') {
@@ -1511,6 +1547,7 @@ function renderActiveResult() {
             ${isPending ? `<div class="chubby-action-btns"><button type="button" class="chubby-foot-link is-uv" data-action-apply="1">apply</button><button type="button" class="chubby-foot-link" data-action-dismiss="1">dismiss</button></div>` : ''}
             ${r.undoId && r.state === 'done' ? `<div class="chubby-undo-bar"><span>Applied</span><button type="button" class="chubby-foot-link is-uv" data-action-undo="${escapeHtml(r.undoId)}">undo</button></div>` : ''}
         </div>`;
+        hydrateChubbyMath(slot);
         try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
         if (_isMiniOpen) renderMiniReply();
         return;
@@ -1518,46 +1555,46 @@ function renderActiveResult() {
 
     if (r.lane === 'blitz-preview' && r.blitzPlan) {
         const bp = r.blitzPlan;
-        const poolLen = Array.isArray(bp.poolIds) ? bp.poolIds.length : bp.questions.length;
-        const countChoices = Array.from(new Set([2, 3, 5, 8, 10].filter(n => n <= poolLen)));
-        if (bp.count > 0 && !countChoices.includes(bp.count) && bp.count <= poolLen) {
-            countChoices.push(bp.count);
-            countChoices.sort((a, b) => a - b);
-        }
-        const durChoices = [
+        const poolLen = Array.isArray(bp.poolQuestions)
+            ? bp.poolQuestions.length
+            : (Array.isArray(bp.poolIds) ? bp.poolIds.length : bp.questions.length);
+        const countPresets = [5, 10, poolLen]
+            .filter((n, idx, arr) => n >= 1 && n <= poolLen && arr.indexOf(n) === idx)
+            .sort((a, b) => a - b);
+        const durPresets = [
             [300, '5m'],
             [600, '10m'],
             [900, '15m'],
-            [1200, '20m'],
-            [0, 'Untimed'],
+            [0, '∞'],
         ];
-        if (bp.durationSecs > 0 && !durChoices.some(([s]) => s === bp.durationSecs)) {
-            durChoices.unshift([bp.durationSecs, formatDurationCompact(bp.durationSecs)]);
-        }
+        const minsVal = bp.durationSecs > 0 ? Math.max(1, Math.round(bp.durationSecs / 60)) : '';
 
         const timeLabel = bp.durationSecs > 0 ? formatDurationCompact(bp.durationSecs) : 'Untimed';
         const subBits = [
-            `${bp.questions.length} ${bp.questions.length === 1 ? 'question' : 'questions'}`,
+            `${bp.questions.length}${poolLen > bp.questions.length ? `/${poolLen}` : ''} ${bp.questions.length === 1 ? 'q' : 'qs'}`,
             timeLabel,
             bp.vaultCount ? `${bp.vaultCount} vault` : null,
             bp.normalCount ? `${bp.normalCount} bank` : null,
-            bp.prevTotalSecs > 0 ? `prior pace ${formatDurationCompact(bp.prevTotalSecs)}` : null,
+            bp.prevTotalSecs > 0 ? `prior ${formatDurationCompact(bp.prevTotalSecs)}` : null,
         ].filter(Boolean).join(' · ');
 
         const rowsHtml = bp.questions.length > 0
             ? bp.questions.map((item, idx) => {
                 const qid = String(item.id);
                 const isVault = Boolean(item.errorReason || item.status === 'error' || item.status === 'wrong');
-                const snip = String(item.extractedText || '').replace(/\s+/g, ' ').trim().slice(0, 72) || `${item.chapter || 'Question'} · ${qid}`;
+                const solved = isQuestionSolvedOrLogged(item);
+                const titleStr = solved
+                    ? (truncateMathSafe(item.extractedText || '', 160, { inlineOnly: true }) || `${item.chapter || 'Question'} · #${idx + 1}`)
+                    : `Locked · Question #${idx + 1}`;
                 const tStr = Number(item.timeTaken) > 0 ? formatDurationCompact(item.timeTaken) : '—';
                 return `
                 <div class="chubby-blitz-item">
                     <div class="chubby-blitz-item-main">
-                        <div class="chubby-q-title">${idx + 1}. ${escapeHtml(snip)}</div>
+                        <div class="chubby-q-title${solved ? '' : ' is-locked'}">${idx + 1}. ${escapeHtml(titleStr)}</div>
                         <div class="chubby-q-sub">
                             <span class="chubby-subj-dot is-${escapeHtml((item.subject || 'physics').toLowerCase())}" aria-hidden="true"></span>
                             <span>${escapeHtml(item.chapter || 'General')}</span>
-                            ${isVault ? `<span class="chubby-vault-tag">VAULT</span>` : ''}
+                            ${isVault ? `<span class="chubby-vault-tag">VAULT</span>` : (!solved ? `<span class="chubby-unsolved-tag">UNSOLVED</span>` : '')}
                             <span>·</span>
                             <span>${escapeHtml(tStr)}</span>
                         </div>
@@ -1569,28 +1606,40 @@ function renderActiveResult() {
 
         slot.innerHTML = `
         <div class="chubby-result chubby-blitz-preview">
-            <div class="chubby-result-head">
-                <h3 class="chubby-headline">⚡ ${escapeHtml(bp.title)}</h3>
-                <div class="chubby-head-meta"><span>${escapeHtml(subBits)}</span></div>
+            <div class="chubby-blitz-head">
+                <div class="chubby-blitz-head-left">
+                    <h3 class="chubby-headline">⚡ ${escapeHtml(bp.title)}</h3>
+                    <div class="chubby-head-meta"><span>${escapeHtml(subBits)}</span></div>
+                </div>
+                <div class="chubby-blitz-cta-row">
+                    <button type="button" class="chubby-start-blitz-btn" id="chubby-start-blitz-btn" ${bp.questions.length === 0 ? 'disabled' : ''}>Start Blitz →</button>
+                    <button type="button" class="chubby-foot-link" id="chubby-cancel-blitz-btn">Cancel</button>
+                </div>
             </div>
             ${bp.missingCount > 0 ? `<div class="chubby-autopsy-note">${bp.missingCount} deleted question(s) skipped from original set.</div>` : ''}
-            <div class="chubby-blitz-controls">
-                ${countChoices.length > 1 ? `
+            <div class="chubby-blitz-bar">
                 <div class="chubby-blitz-ctrl-group">
-                    <span class="chubby-ctrl-lbl">COUNT</span>
-                    ${countChoices.map(n => `<button type="button" class="chubby-ctrl-pill ${bp.questions.length === n ? 'is-active' : ''}" data-blitz-count="${n}">${n}</button>`).join('')}
-                </div>` : ''}
+                    <span class="chubby-ctrl-lbl">QS</span>
+                    <div class="chubby-blitz-stepper">
+                        <button type="button" class="chubby-ctrl-pill" data-blitz-count-step="-1" ${bp.questions.length <= 1 ? 'disabled' : ''} aria-label="Fewer questions">−</button>
+                        <input type="number" id="chubby-blitz-count-input" class="chubby-blitz-num-input" min="1" max="${Math.max(1, poolLen)}" value="${bp.questions.length}" aria-label="Number of questions" />
+                        <button type="button" class="chubby-ctrl-pill" data-blitz-count-step="1" ${bp.questions.length >= poolLen ? 'disabled' : ''} aria-label="More questions">+</button>
+                    </div>
+                    ${countPresets.map(n => `<button type="button" class="chubby-ctrl-pill ${bp.questions.length === n ? 'is-active' : ''}" data-blitz-count="${n}">${(n === poolLen && poolLen > 10) ? 'ALL' : n}</button>`).join('')}
+                    ${poolLen > 1 ? `<button type="button" class="chubby-ctrl-pill" id="chubby-blitz-shuffle-btn" title="Shuffle question pool" aria-label="Shuffle pool">⇄</button>` : ''}
+                </div>
                 <div class="chubby-blitz-ctrl-group">
-                    <span class="chubby-ctrl-lbl">TIMER</span>
-                    ${durChoices.map(([sec, lbl]) => `<button type="button" class="chubby-ctrl-pill ${bp.durationSecs === sec ? 'is-active' : ''}" data-blitz-dur="${sec}">${escapeHtml(lbl)}</button>`).join('')}
+                    <span class="chubby-ctrl-lbl">TIME</span>
+                    ${durPresets.map(([sec, lbl]) => `<button type="button" class="chubby-ctrl-pill ${bp.durationSecs === sec ? 'is-active' : ''}" data-blitz-dur="${sec}">${escapeHtml(lbl)}</button>`).join('')}
+                    <label class="chubby-blitz-mins-wrap" aria-label="Custom minutes">
+                        <input type="number" id="chubby-blitz-mins-input" class="chubby-blitz-num-input" min="1" max="180" placeholder="min" value="${escapeHtml(minsVal)}" aria-label="Custom timer in minutes" />
+                        <span class="chubby-blitz-mins-unit">m</span>
+                    </label>
                 </div>
             </div>
             <div class="chubby-blitz-list">${rowsHtml}</div>
-            <div class="chubby-blitz-cta-row">
-                <button type="button" class="chubby-start-blitz-btn" id="chubby-start-blitz-btn" ${bp.questions.length === 0 ? 'disabled' : ''}>Start Blitz →</button>
-                <button type="button" class="chubby-foot-link" id="chubby-cancel-blitz-btn">Cancel</button>
-            </div>
         </div>`;
+        hydrateChubbyMath(slot);
         if (_isMiniOpen) renderMiniReply();
         return;
     }
@@ -1640,6 +1689,7 @@ function renderActiveResult() {
             </div>
             ${gridHtml}
         </div>`;
+        hydrateChubbyMath(slot);
         try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
         if (_isMiniOpen) renderMiniReply();
         return;
@@ -1666,6 +1716,7 @@ function renderActiveResult() {
             </div>
         </div>` : ''}
     </div>`;
+    hydrateChubbyMath(slot);
     try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
     if (_isMiniOpen) renderMiniReply();
 }
@@ -1688,18 +1739,24 @@ function renderTagsPane() {
             _selectedTagId = null;
         } else {
             const liveQs = (tag.questionIds || []).map(id => byId.get(String(id))).filter(Boolean);
-            const rows = liveQs.map(q => ({
-                id: String(q.id),
-                subject: (q.subject || 'physics').toLowerCase(),
-                chapter: q.chapter || 'General',
-                status: q.status || 'unsolved',
-                firstResult: q.firstAttemptResult || null,
-                timeTaken: Number(q.timeTaken) || 0,
-                tier: q.qElo ? `E${Math.round(q.qElo)}` : '',
-                errorReason: q.errorReason || null,
-                isSolved: q.status === 'solved',
-                snippet: String(q.extractedText || q.mistakeNote || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-            }));
+            const rows = liveQs.map((q, idx) => {
+                const solved = isQuestionSolvedOrLogged(q);
+                return {
+                    id: String(q.id),
+                    chapterIndex: idx + 1,
+                    subject: (q.subject || 'physics').toLowerCase(),
+                    chapter: q.chapter || 'General',
+                    questionType: String(q.type || 'text').toLowerCase(),
+                    hasImage: Boolean(q.imageDataUrl || q.driveImageId || q.diagramImageUrl),
+                    status: q.status || 'unsolved',
+                    firstResult: q.firstAttemptResult || null,
+                    timeTaken: Number(q.timeTaken) || 0,
+                    tier: q.qElo ? `E${Math.round(q.qElo)}` : '',
+                    errorReason: q.errorReason || null,
+                    isSolved: solved,
+                    snippet: solved ? truncateMathSafe(q.extractedText || q.mistakeNote || '', 180, { inlineOnly: true }) : '',
+                };
+            });
             const dueBadge = tag.dueDate
                 ? `<span class="chubby-tag-due-badge">SCHEDULED · ${escapeHtml(formatShortDateLabel(tag.dueDate))}</span>`
                 : '';
@@ -1718,6 +1775,7 @@ function renderTagsPane() {
                 </div>
                 ${buildQuestionGridHtml(rows, 'total_time', studyTagMap)}
             `;
+            hydrateChubbyMath(pane);
             try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
             return;
         }
@@ -1996,6 +2054,7 @@ async function renderLogbook() {
         </div>
         ${listHtml}
     `;
+    hydrateChubbyMath(pane);
 }
 
 // ── Query Execution Orchestrator & Rich Agent Loop ───────────────────────────
@@ -2003,7 +2062,7 @@ async function renderLogbook() {
 const TELEMETRY_DOMAIN_INTENT = {
     heartbeat: 'heartbeat_status', elo: 'elo_status', cns: 'cns_status', cortex: 'cortex_leaks',
     mocks: 'mock_status', focus: 'focus_status', bounty: 'bounty_status', practices: 'chubby_practice_summary',
-    schedule: 'schedule_status',
+    schedule: 'schedule_status', study_tags: 'study_tags_status',
 };
 let _undoTimer = null;
 
@@ -2039,6 +2098,7 @@ export async function openBlitzPreviewFromIds(ids, opts = {}) {
     }
     const cleanIds = Array.from(new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean)));
     if (!cleanIds.length) return false;
+    try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
     const snapshot = await buildDataSnapshot();
     const durSecs = Number.isFinite(Number(opts.durationSecs)) ? Number(opts.durationSecs) : Math.max(300, cleanIds.length * 120);
     const plan = buildBlitzPlanFromIds(cleanIds, opts.title || `Custom Blitz (${cleanIds.length})`, durSecs, snapshot, opts.sourcePrompt || 'Selected cards');
@@ -2094,9 +2154,17 @@ async function runAgentTurn(prompt, snapshot, signal) {
     let pendingTier2 = null;
     let surfacedRows = [];
     const vp = snapshot.viewport || {};
-    const contextNote = vp.activeTab
-        ? `User context: view=${vp.activeTab}${vp.activeChapter ? `, chapter="${vp.activeChapter}"` : ''}${vp.lastQuestionId ? `, currentQuestion=${vp.lastQuestionId}` : ''}.`
-        : '';
+    const studyTagNames = Array.isArray(snapshot.studyTags)
+        ? snapshot.studyTags.filter(t => t && t.name).slice(0, 20).map(t => t.name)
+        : [];
+    const contextBits = [];
+    if (vp.activeTab) {
+        contextBits.push(`User context: view=${vp.activeTab}${vp.activeChapter ? `, chapter="${vp.activeChapter}"` : ''}${vp.lastQuestionId ? `, currentQuestion=${vp.lastQuestionId}` : ''}.`);
+    }
+    if (studyTagNames.length > 0) {
+        contextBits.push(`Existing Study Tags: ${studyTagNames.map(n => `"${n}"`).join(', ')}.`);
+    }
+    const contextNote = contextBits.join(' ');
     const systemText = [
         'You are Chubby, the JEEMaxxing Horological Study Workbench agent.',
         'Use tools to read live bank/telemetry, inspect solved/Vault questions, tag/schedule questions, or build Blitzes.',
@@ -2142,6 +2210,7 @@ async function runAgentTurn(prompt, snapshot, signal) {
                 focus: qr.focusView,
                 bounty: qr.bountyView,
                 schedule: qr.scheduleView,
+                studyTags: qr.studyTagsView,
             };
         }
         if (name === 'prepare_blitz_preview') {
@@ -2200,6 +2269,7 @@ async function applyPendingAction() {
     const r = _activeResult;
     if (!r || r.lane !== 'action' || r.state !== 'pending') return;
     const res = await executeChubbyAction(r.action);
+    try { if (res.ok && window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
     r.state = res.ok ? 'done' : 'refused';
     r.summary = res.summary || r.summary;
     r.undoId = res.undoId || null;
@@ -2647,6 +2717,7 @@ function bindOverlayEvents(ov) {
         const blitzTagBtn = e.target.closest('[data-blitz-tag-id], #chubby-tag-blitz-btn');
         if (blitzTagBtn) {
             e.stopPropagation();
+            try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
             const tid = blitzTagBtn.getAttribute('data-blitz-tag-id') || _selectedTagId;
             const tag = (AppState.studyTags || []).find(t => t && t.id === tid);
             if (tag && tag.questionIds.length) {
@@ -2709,6 +2780,13 @@ function bindOverlayEvents(ov) {
             return;
         }
 
+        const studyTagFilterBtn = e.target.closest('[data-study-tag-filter]');
+        if (studyTagFilterBtn) {
+            const name = studyTagFilterBtn.getAttribute('data-study-tag-filter');
+            if (name) void applyLocalFilterUpdate({ intent: 'find_questions', studyTag: name });
+            return;
+        }
+
         const drillRow = e.target.closest('[data-drill-chapter]');
         if (drillRow) {
             const ch = drillRow.getAttribute('data-drill-chapter');
@@ -2718,6 +2796,7 @@ function bindOverlayEvents(ov) {
         }
 
         if (e.target.closest('#chubby-quick-blitz-btn') && _activeResult && _activeResult.queryResult) {
+            try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
             const rows = Array.isArray(_activeResult.queryResult.rawCandidateQuestions) ? _activeResult.queryResult.rawCandidateQuestions : [];
             const picked = rows.slice(0, Math.min(5, rows.length));
             if (picked.length > 0) {
@@ -2748,6 +2827,46 @@ function bindOverlayEvents(ov) {
                         normalCount: picked.length - vaultCount,
                     },
                 };
+                renderActiveResult();
+            }
+            return;
+        }
+
+        const countStepBtn = e.target.closest('[data-blitz-count-step]');
+        if (countStepBtn && _activeResult && _activeResult.blitzPlan) {
+            const step = parseInt(countStepBtn.getAttribute('data-blitz-count-step'), 10);
+            const bp = _activeResult.blitzPlan;
+            const poolLen = Array.isArray(bp.poolQuestions) ? bp.poolQuestions.length : bp.questions.length;
+            const nextN = Math.max(1, Math.min(poolLen, bp.questions.length + (Number.isFinite(step) ? step : 0)));
+            if (nextN !== bp.questions.length && Array.isArray(bp.poolQuestions)) {
+                bp.questions = bp.poolQuestions.slice(0, nextN);
+                bp.questionIds = bp.questions.map(x => String(x.id));
+                bp.count = bp.questions.length;
+                bp.prevTotalSecs = bp.questions.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+                bp.vaultCount = bp.questions.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+                bp.normalCount = bp.questions.length - bp.vaultCount;
+                bp.title = bp.title.replace(/\(\d+\)$/, `(${bp.questions.length})`);
+                renderActiveResult();
+            }
+            return;
+        }
+
+        if (e.target.closest('#chubby-blitz-shuffle-btn') && _activeResult && _activeResult.blitzPlan) {
+            const bp = _activeResult.blitzPlan;
+            if (Array.isArray(bp.poolQuestions) && bp.poolQuestions.length > 1) {
+                for (let i = bp.poolQuestions.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [bp.poolQuestions[i], bp.poolQuestions[j]] = [bp.poolQuestions[j], bp.poolQuestions[i]];
+                }
+                bp.poolIds = bp.poolQuestions.map(x => String(x.id));
+                const keepN = Math.max(1, Math.min(bp.poolQuestions.length, bp.questions.length || 5));
+                bp.questions = bp.poolQuestions.slice(0, keepN);
+                bp.questionIds = bp.questions.map(x => String(x.id));
+                bp.count = bp.questions.length;
+                bp.prevTotalSecs = bp.questions.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+                bp.vaultCount = bp.questions.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+                bp.normalCount = bp.questions.length - bp.vaultCount;
+                bp.title = bp.title.replace(/\(\d+\)$/, `(${bp.questions.length})`);
                 renderActiveResult();
             }
             return;
@@ -2796,6 +2915,7 @@ function bindOverlayEvents(ov) {
         }
 
         if (e.target.closest('#chubby-start-blitz-btn') && _activeResult && _activeResult.blitzPlan) {
+            try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
             const bp = _activeResult.blitzPlan;
             if (bp.questionIds.length > 0 && typeof window.startChubbyBlitzSession === 'function') {
                 const payload = {
@@ -3042,6 +3162,65 @@ function bindOverlayEvents(ov) {
         if (e.target && e.target.id === 'chubby-log-search') {
             _logSearch = e.target.value || '';
             void renderLogbook();
+            return;
+        }
+        if (e.target && e.target.id === 'chubby-blitz-mins-input' && _activeResult && _activeResult.blitzPlan) {
+            const mins = parseInt(e.target.value, 10);
+            if (Number.isFinite(mins) && mins >= 1 && mins <= 180) {
+                const bp = _activeResult.blitzPlan;
+                bp.durationSecs = mins * 60;
+                const poolLen = Array.isArray(bp.poolQuestions) ? bp.poolQuestions.length : bp.questions.length;
+                const metaSpan = document.querySelector('.chubby-blitz-preview .chubby-head-meta span');
+                if (metaSpan) {
+                    const bits = [
+                        `${bp.questions.length}${poolLen > bp.questions.length ? `/${poolLen}` : ''} ${bp.questions.length === 1 ? 'q' : 'qs'}`,
+                        formatDurationCompact(bp.durationSecs),
+                        bp.vaultCount ? `${bp.vaultCount} vault` : null,
+                        bp.normalCount ? `${bp.normalCount} bank` : null,
+                        bp.prevTotalSecs > 0 ? `prior ${formatDurationCompact(bp.prevTotalSecs)}` : null,
+                    ].filter(Boolean);
+                    metaSpan.textContent = bits.join(' · ');
+                }
+                document.querySelectorAll('.chubby-blitz-preview [data-blitz-dur]').forEach(btn => {
+                    btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-blitz-dur'), 10) === bp.durationSecs);
+                });
+            }
+        }
+    });
+
+    ov.addEventListener('change', (e) => {
+        if (e.target && e.target.id === 'chubby-blitz-count-input' && _activeResult && _activeResult.blitzPlan) {
+            const bp = _activeResult.blitzPlan;
+            const poolLen = Array.isArray(bp.poolQuestions) ? bp.poolQuestions.length : bp.questions.length;
+            const raw = parseInt(e.target.value, 10);
+            const n = Number.isFinite(raw) ? Math.max(1, Math.min(poolLen, raw)) : bp.questions.length;
+            if (Array.isArray(bp.poolQuestions)) {
+                bp.questions = bp.poolQuestions.slice(0, n);
+                bp.questionIds = bp.questions.map(x => String(x.id));
+                bp.count = bp.questions.length;
+                bp.prevTotalSecs = bp.questions.reduce((s, x) => s + Math.max(0, Math.round(Number(x.timeTaken) || 0)), 0);
+                bp.vaultCount = bp.questions.filter(x => x && (x.errorReason || x.status === 'error' || x.status === 'wrong')).length;
+                bp.normalCount = bp.questions.length - bp.vaultCount;
+                bp.title = bp.title.replace(/\(\d+\)$/, `(${bp.questions.length})`);
+                renderActiveResult();
+            }
+            return;
+        }
+        if (e.target && e.target.id === 'chubby-blitz-mins-input' && _activeResult && _activeResult.blitzPlan) {
+            const raw = parseInt(e.target.value, 10);
+            if (!e.target.value.trim()) {
+                _activeResult.blitzPlan.durationSecs = 0;
+            } else if (Number.isFinite(raw)) {
+                _activeResult.blitzPlan.durationSecs = Math.max(1, Math.min(180, raw)) * 60;
+            }
+            renderActiveResult();
+        }
+    });
+
+    ov.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target && (e.target.id === 'chubby-blitz-count-input' || e.target.id === 'chubby-blitz-mins-input')) {
+            e.preventDefault();
+            e.target.dispatchEvent(new Event('change', { bubbles: true }));
         }
     });
 }
