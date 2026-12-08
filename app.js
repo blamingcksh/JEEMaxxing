@@ -61,6 +61,7 @@ import {
 import { Heartbeat } from './heartbeat.js';
 import { SessionRecap } from './mario-recap.js';
 import { ChapterGalaxy } from './chapter-galaxy.js';
+import { buildQuestionTagMap, formatShortDateLabel } from './study-tags.js';
 // Flow intensity dial — pure math + the pixel-room slider component.
 import {
     FLOW_SLIDER_DEFAULT,
@@ -6318,6 +6319,19 @@ export function showQuestionList() {
     if (!container) return;
     container.innerHTML = '';
 
+    const studyTagMap = buildQuestionTagMap(AppState.studyTags);
+    const _renderStudyTagsStrip = (stags) => {
+        if (!Array.isArray(stags) || stags.length === 0) return '';
+        const shown = stags.slice(0, 3).map(t => {
+            const schedCls = t.dueDate ? ' is-scheduled' : '';
+            const shortDue = t.dueDate ? formatShortDateLabel(t.dueDate) : '';
+            const dueTxt = (shortDue && !t.name.toLowerCase().includes(shortDue.toLowerCase())) ? ` · ${escapeHtml(shortDue)}` : '';
+            return `<span class="jmax-stag-chip${schedCls}" title="${escapeHtml(t.name)}">${t.dueDate ? '<span class="jmax-stag-dot" aria-hidden="true"></span>' : ''}${escapeHtml(t.name)}${dueTxt}</span>`;
+        }).join('');
+        const extra = stags.length > 3 ? `<span class="jmax-stag-chip is-more">+${stags.length - 3}</span>` : '';
+        return shown + extra;
+    };
+
     filteredQuestions.forEach((q, idx) => {
         const statusClass = q.status === 'solved' ? 'status-solved' : (q.status === 'error' ? 'status-failed' : (q.status === 'wrong' ? 'status-wrong' : 'status-unsolved'));
         const statusText = q.status === 'solved' ? 'VERIFIED' : (q.status === 'error' ? 'FAILED' : (q.status === 'wrong' ? 'FLAGGED' : 'UNTOUCHED'));
@@ -6342,9 +6356,12 @@ export function showQuestionList() {
             imgHtml = `<div class="qb-text-preview">${escapeHtml(snippet || 'No text or visual asset saved.')}</div>`;
         }
 
+        const stags = studyTagMap.get(String(q.id)) || [];
         let card = document.createElement('div');
         card.className = 'question-card';
         card.setAttribute('data-status', q.status || 'unsolved');
+        card.setAttribute('data-qid', String(q.id));
+        card.setAttribute('data-selectable-qid', String(q.id));
         card.innerHTML = `
             <div class="qm-card-head">
                 <span class="qm-card-id-group">
@@ -6359,17 +6376,20 @@ export function showQuestionList() {
                 </span>
             </div>
             <div class="question-preview-text${_hasCardImage ? '' : ' is-text'}">${imgHtml}</div>
+            <div class="qb-card-tags" ${stags.length ? '' : 'hidden'}>${_renderStudyTagsStrip(stags)}</div>
             <div class="qb-card-foot">
                 ${timeDisplay || '<div class="q-time is-empty">UNATTEMPTED</div>'}
                 <span class="qb-open-hint" aria-hidden="true">OPEN →</span>
             </div>
         `;
         card.onclick = (e) => {
+            if (window.SelectionBar && window.SelectionBar.isActive()) return;
             if (e.target.closest('.card-close-btn, .qm-card-edit')) return;
             startPracticeWithQuestion(filteredQuestions, idx);
         };
         container.appendChild(card);
     });
+    try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
 
     // ── Filtered-empty state: chapter has questions but the active filter
     // (Untouched / Verified / Flagged / Search) matches none — show a way back. ──
@@ -6390,6 +6410,39 @@ export function showQuestionList() {
 
     showPracticeSubview('practice-question-list-view');
     initPracticeLazyLoaders();
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.__qbStudyTagListenerBound) {
+    window.__qbStudyTagListenerBound = true;
+    document.addEventListener('jmax:study-tags-changed', () => {
+        try {
+            const container = document.getElementById('questions-grid-container');
+            if (!container) return;
+            const cards = container.querySelectorAll('.question-card[data-qid]');
+            if (!cards.length) return;
+            const map = buildQuestionTagMap(AppState.studyTags);
+            cards.forEach((card) => {
+                const qid = card.getAttribute('data-qid');
+                const slot = card.querySelector('.qb-card-tags');
+                if (!qid || !slot) return;
+                const stags = map.get(String(qid)) || [];
+                if (stags.length === 0) {
+                    slot.innerHTML = '';
+                    slot.hidden = true;
+                    return;
+                }
+                const shown = stags.slice(0, 3).map(t => {
+                    const schedCls = t.dueDate ? ' is-scheduled' : '';
+                    const shortDue = t.dueDate ? formatShortDateLabel(t.dueDate) : '';
+                    const dueTxt = (shortDue && !t.name.toLowerCase().includes(shortDue.toLowerCase())) ? ` · ${escapeHtml(shortDue)}` : '';
+                    return `<span class="jmax-stag-chip${schedCls}" title="${escapeHtml(t.name)}">${t.dueDate ? '<span class="jmax-stag-dot" aria-hidden="true"></span>' : ''}${escapeHtml(t.name)}${dueTxt}</span>`;
+                }).join('');
+                const extra = stags.length > 3 ? `<span class="jmax-stag-chip is-more">+${stags.length - 3}</span>` : '';
+                slot.innerHTML = shown + extra;
+                slot.hidden = false;
+            });
+        } catch (_) {}
+    });
 }
 
 // Tiny SVG used both as the initial placeholder AND as the "unloaded" state

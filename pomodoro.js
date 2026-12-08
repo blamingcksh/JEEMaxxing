@@ -2135,12 +2135,15 @@ export function openLockinSetupModal(mode, context, onConfirmStart) {
         onConfirm: _lockinOnConfirm,
     };
 
-    // Seed the draft from the last-used config so returning users land on
-    // their habitual block length (preserving explicit 1-round runs).
+    // Seed the draft from the last-used config (or explicit Chubby override)
+    // so returning users land on their habitual block length while honoring
+    // explicit durations like "start a 50/10 physics timer".
     const cfg = readPomoConfig();
     const defRounds = (cfg && Number.isFinite(Number(cfg.sessions)) && cfg.sessions >= 1) ? cfg.sessions : 2;
-    _setInputVal('lockin-grind', _clamp(cfg ? cfg.study : 50, 5, 180));
-    _setInputVal('lockin-chill', _clamp(cfg ? cfg.break : 10, 1, 60));
+    const initStudy = Number.isFinite(Number(ctx.studyMins)) ? Number(ctx.studyMins) : (cfg ? cfg.study : 50);
+    const initBreak = Number.isFinite(Number(ctx.breakMins)) ? Number(ctx.breakMins) : (cfg ? cfg.break : 10);
+    _setInputVal('lockin-grind', _clamp(initStudy, 5, 180));
+    _setInputVal('lockin-chill', _clamp(initBreak, 1, 60));
     _setInputVal('lockin-rounds', _clamp(defRounds, 1, 8));
 
     _initDuelDraft(ctx.duelPrefs || loadLastDuelPrefs());

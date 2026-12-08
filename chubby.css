@@ -1,9 +1,10 @@
 /* ============================================================================
- * chubby.css — CHUBBY Read-Only AI Mode
- *   • Non-boxy floating observatory presence around Ferro
- *   • Bioluminescent ambient aura + luminous spotlight command beam
- *   • Multi-sensory 2-finger hold charge layer (scrim + contact rings + tether + reticle)
- *   • Coarse-pointer WebGL budget (no backdrop-filter on mobile/iPad)
+ * chubby.css — CHUBBY Obsidian Horological Workbench
+ *   • Sketch-faithful layout: Left Rail (Tags / History) + Idle -> Active Morph
+ *   • Idle: Centered Ferro + Hairline Ask Bar
+ *   • Active: Top Ask Bar + Docked Top-Right Ferro + 2–3 Col Question Card Grid
+ *   • Zero AI slop: sharp 2px–4px radii, 1px hairlines, tabular mono telemetry
+ *   • Coarse-pointer WebGL budget: backdrop-filter disabled on mobile/tablet
  * ========================================================================== */
 
 :root {
@@ -18,10 +19,9 @@
     --chubby-crimson: #ff2b3d;
 }
 
-/* Dim the live Void canvas softly underneath */
 body.chubby-open .hb-void {
-    filter: brightness(0.22) saturate(0.8);
-    transition: filter 0.42s ease;
+    filter: brightness(0.46) saturate(0.95);
+    transition: filter 0.35s ease;
 }
 
 /* ── 2-Finger Hold Multi-Touch Charge HUD ────────────────────────────────── */
@@ -44,16 +44,15 @@ body.chubby-open .hb-void {
     opacity: 0;
     background:
         radial-gradient(circle at var(--hold-x, 50vw) var(--hold-y, 50vh),
-            rgba(75, 226, 255, 0.22) 0%,
-            rgba(168, 100, 255, 0.16) 28%,
-            rgba(1, 2, 6, 0.48) 72%);
+            rgba(75, 226, 255, 0.2) 0%,
+            rgba(2, 4, 9, 0.56) 68%);
 }
 
 #chubby-hold-layer.is-blocked #chubby-hold-scrim {
     background:
         radial-gradient(circle at var(--hold-x, 50vw) var(--hold-y, 50vh),
             rgba(255, 43, 61, 0.24) 0%,
-            rgba(1, 2, 6, 0.4) 65%);
+            rgba(1, 2, 6, 0.48) 65%);
 }
 
 #chubby-hold-svg {
@@ -66,27 +65,24 @@ body.chubby-open .hb-void {
 
 .chubby-hold-finger {
     fill: rgba(75, 226, 255, 0.08);
-    stroke: rgba(75, 226, 255, 0.85);
-    stroke-width: 1.8;
-    filter: drop-shadow(0 0 10px rgba(75, 226, 255, 0.65));
+    stroke: rgba(230, 244, 255, 0.86);
+    stroke-width: 1.6;
 }
 
 .chubby-hold-finger-inner {
-    fill: rgba(230, 244, 255, 0.92);
+    fill: #e6f4ff;
 }
 
 .chubby-hold-tether {
     fill: none;
-    stroke: url(#chubby-hold-grad);
-    stroke-width: 1.5;
+    stroke: rgba(75, 226, 255, 0.72);
+    stroke-width: 1.25;
     stroke-dasharray: 4 5;
-    opacity: 0.78;
 }
 
 #chubby-hold-layer.is-blocked .chubby-hold-finger {
     stroke: var(--chubby-crimson);
     fill: rgba(255, 43, 61, 0.14);
-    filter: drop-shadow(0 0 10px rgba(255, 43, 61, 0.75));
 }
 
 #chubby-hold-layer.is-blocked .chubby-hold-tether {
@@ -111,26 +107,25 @@ body.chubby-open .hb-void {
 }
 
 #chubby-hold-reticle .chubby-reticle-track {
-    fill: rgba(4, 7, 15, 0.78);
-    stroke: rgba(230, 244, 255, 0.16);
+    fill: rgba(4, 7, 15, 0.84);
+    stroke: rgba(230, 244, 255, 0.18);
     stroke-width: 1.1;
 }
 
 #chubby-hold-reticle .chubby-reticle-arc {
     fill: none;
-    stroke: url(#chubby-reticle-grad);
-    stroke-width: 2.6;
+    stroke: #7dd3fc;
+    stroke-width: 2.2;
     stroke-linecap: round;
     transform: rotate(-90deg);
     transform-origin: 56px 56px;
-    filter: drop-shadow(0 0 10px rgba(168, 100, 255, 0.85));
 }
 
 #chubby-hold-reticle .chubby-reticle-core {
     transform-origin: 56px 56px;
-    fill: rgba(16, 24, 42, 0.92);
+    fill: rgba(12, 18, 32, 0.92);
     stroke: rgba(230, 244, 255, 0.85);
-    stroke-width: 1.4;
+    stroke-width: 1.3;
 }
 
 #chubby-hold-pct {
@@ -149,7 +144,7 @@ body.chubby-open .hb-void {
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98);
 }
 
-/* ── Blocked / Locked Whisper Toast ──────────────────────────────────────── */
+/* ── Blocked Whisper Toast ───────────────────────────────────────────────── */
 #chubby-blocked-whisper {
     position: fixed;
     top: calc(18px + env(safe-area-inset-top, 0px));
@@ -160,10 +155,10 @@ body.chubby-open .hb-void {
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 14px;
-    background: rgba(6, 8, 13, 0.95);
+    padding: 7px 14px;
+    background: rgba(6, 8, 13, 0.96);
     border: 1px solid rgba(255, 43, 61, 0.48);
-    border-radius: 999px;
+    border-radius: 3px;
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.88);
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
     font-size: 10px;
@@ -181,23 +176,25 @@ body.chubby-open .hb-void {
     transform: translate(-50%, 0);
 }
 
-/* ── Main Fullscreen Floating Chamber ────────────────────────────────────── */
+/* ── Main Workbench Overlay ──────────────────────────────────────────────── */
 #chubby-overlay {
     position: fixed;
     inset: 0;
     z-index: 9500;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    background: rgba(1, 2, 5, 0.88);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    justify-content: center;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px) + var(--kb, 0px));
+    background: rgba(2, 4, 10, 0.36);
+    backdrop-filter: blur(10px) saturate(1.15);
+    -webkit-backdrop-filter: blur(10px) saturate(1.15);
     color: rgba(235, 242, 255, 0.92);
     font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     opacity: 0;
     pointer-events: none;
     overflow: hidden;
-    transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    box-sizing: border-box;
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 #chubby-overlay[hidden] {
@@ -209,166 +206,286 @@ body.chubby-open .hb-void {
     pointer-events: auto;
 }
 
-/* Spatial Opening Ring Bloom from Trigger Origin */
-#chubby-open-bloom {
-    position: fixed;
-    left: var(--chubby-ox);
-    top: var(--chubby-oy);
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(75, 226, 255, 0.55);
-    box-shadow: 0 0 36px rgba(168, 100, 255, 0.38);
-    transform: translate(-50%, -50%) scale(0.4);
-    opacity: 0;
-    pointer-events: none;
-    z-index: 0;
-}
-
-#chubby-overlay.is-open #chubby-open-bloom {
-    animation: chubby-bloom 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Living Bioluminescent AI Aura Field behind Ferro & Prompt */
-#chubby-ambient-aura {
-    position: fixed;
-    left: 50%;
-    top: 22%;
-    width: min(640px, 110vw);
-    height: 360px;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-    z-index: 0;
-    background:
-        radial-gradient(ellipse 62% 55% at 50% 42%, rgba(75, 226, 255, 0.14) 0%, transparent 72%),
-        radial-gradient(ellipse 46% 42% at 52% 58%, rgba(168, 100, 255, 0.08) 0%, transparent 74%);
-    transition: opacity 0.45s ease, transform 0.6s ease;
-    animation: chubby-aura-drift 6.5s ease-in-out infinite alternate;
-}
-
-#chubby-overlay[data-state="routing"] #chubby-ambient-aura,
-#chubby-overlay[data-state="synthesizing"] #chubby-ambient-aura,
-#chubby-overlay[data-lane="synthesis"] #chubby-ambient-aura {
-    background:
-        radial-gradient(ellipse 65% 58% at 48% 42%, rgba(168, 100, 255, 0.28) 0%, transparent 72%),
-        radial-gradient(ellipse 52% 45% at 56% 56%, rgba(75, 226, 255, 0.16) 0%, transparent 74%);
-}
-
-#chubby-overlay[data-state="exact"] #chubby-ambient-aura {
-    background:
-        radial-gradient(ellipse 60% 54% at 50% 44%, rgba(110, 231, 183, 0.15) 0%, transparent 70%),
-        radial-gradient(ellipse 48% 42% at 50% 56%, rgba(75, 226, 255, 0.11) 0%, transparent 74%);
-}
-
 .chubby-mono {
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
 }
 
-.chubby-shell {
+.chubby-workbench {
     position: relative;
-    z-index: 1;
-    width: min(610px, calc(100vw - 32px));
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    padding-top: calc(14px + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--kb, 0px));
-    box-sizing: border-box;
-    transform: translateY(10px);
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    width: min(1160px, 100%);
+    height: min(820px, 100%);
+    background: rgba(6, 10, 18, 0.56);
+    backdrop-filter: blur(22px) saturate(1.25);
+    -webkit-backdrop-filter: blur(22px) saturate(1.25);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    box-shadow: 0 32px 96px rgba(0, 0, 0, 0.94);
+    display: grid;
+    grid-template-columns: 184px 1fr;
+    overflow: hidden;
+    transform: translateY(8px);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#chubby-overlay.is-open .chubby-shell {
+#chubby-overlay.is-open .chubby-workbench {
     transform: translateY(0);
 }
 
-/* ── Quiet Top-Right Ghost Links ─────────────────────────────────────────── */
-.chubby-topbar {
+/* ── Left Rail (Tags / History) ──────────────────────────────────────────── */
+.chubby-rail {
+    background: rgba(3, 6, 13, 0.42);
+    border-right: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 16px 12px;
+    min-width: 0;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.chubby-rail-top {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.chubby-rail-brand {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 18px;
-    padding: 4px 0 4px;
-    flex-shrink: 0;
-    touch-action: pan-x;
+    justify-content: space-between;
+    padding: 0 6px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.chubby-ghost-nav {
+.chubby-rail-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.26em;
+    color: #e6f4ff;
+}
+
+.chubby-rail-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #4be2ff;
+    box-shadow: 0 0 8px rgba(75, 226, 255, 0.65);
+}
+
+#chubby-overlay[data-state="routing"] .chubby-rail-dot,
+#chubby-overlay[data-state="synthesizing"] .chubby-rail-dot {
+    background: #a864ff;
+    box-shadow: 0 0 10px rgba(168, 100, 255, 0.85);
+}
+
+#chubby-overlay[data-offline="1"] .chubby-rail-dot {
+    background: #ffc65c;
+    box-shadow: 0 0 8px rgba(255, 198, 92, 0.7);
+}
+
+.chubby-rail-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.chubby-rail-btn {
     appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 10px;
     background: transparent;
-    border: none;
-    padding: 4px 2px;
-    color: rgba(200, 218, 245, 0.56);
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    border: 1px solid transparent;
+    border-left: 2px solid transparent;
+    border-radius: 2px;
+    color: rgba(182, 208, 240, 0.64);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
     text-transform: uppercase;
     cursor: pointer;
-    transition: color 0.16s ease;
+    transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
-.chubby-ghost-nav.is-active {
+.chubby-rail-btn.is-active {
     color: #ffffff;
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.08);
+    border-left-color: #e6f4ff;
 }
 
-/* ── Scrollable Body ─────────────────────────────────────────────────────── */
-.chubby-body {
-    flex: 1 1 auto;
+.chubby-rail-count {
+    font-size: 9.5px;
+    color: rgba(182, 208, 240, 0.52);
+    font-variant-numeric: tabular-nums;
+}
+
+.chubby-rail-btn.is-active .chubby-rail-count {
+    color: #7dd3fc;
+}
+
+.chubby-rail-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.chubby-rail-util {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 6px 8px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 2px;
+    color: rgba(182, 208, 240, 0.7);
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.chubby-rail-util.is-active {
+    border-color: rgba(75, 226, 255, 0.4);
+    color: #7dd3fc;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chubby-rail-btn:hover,
+    .chubby-rail-util:hover {
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.26);
+    }
+}
+
+/* ── Main Workbench Stage ────────────────────────────────────────────────── */
+.chubby-main {
+    position: relative;
+    min-width: 0;
     min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 2px 2px 30px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: linear-gradient(180deg, rgba(16, 28, 48, 0.16) 0%, rgba(4, 8, 16, 0.20) 100%);
 }
 
-/* ── Ferro Mascot Stage & Shimmering AI Trace ────────────────────────────── */
-.chubby-stage {
+#chubby-ask-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 26px;
+    overflow: hidden;
+}
+
+#chubby-ask-pane[hidden] {
+    display: none !important;
+}
+
+/* IDLE MODE (Centered Ferro + Hairline Ask Bar) */
+#chubby-ask-pane[data-stage-mode="idle"] {
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+}
+
+#chubby-ask-pane[data-stage-mode="idle"] .chubby-stage-header {
+    width: min(580px, 100%);
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 18px;
+}
+
+#chubby-ask-pane[data-stage-mode="idle"] .chubby-stage-ferro {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 0 0 6px;
+    gap: 6px;
+}
+
+#chubby-ask-pane[data-stage-mode="idle"] #chubby-bot-canvas {
+    width: 112px;
+    height: 112px;
+}
+
+#chubby-ask-pane[data-stage-mode="idle"] .chubby-prompt-wrap {
+    width: 100%;
+}
+
+/* ACTIVE MODE (Top Ask Bar + Docked Top-Right Ferro + Card Grid) */
+#chubby-ask-pane[data-stage-mode="active"] {
+    justify-content: flex-start;
+    gap: 14px;
+}
+
+#chubby-ask-pane[data-stage-mode="active"] .chubby-stage-header {
+    width: 100%;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#chubby-ask-pane[data-stage-mode="active"] .chubby-prompt-wrap {
+    flex: 1;
+    min-width: 0;
+}
+
+#chubby-ask-pane[data-stage-mode="active"] .chubby-stage-ferro {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+#chubby-ask-pane[data-stage-mode="active"] #chubby-bot-canvas {
+    width: 44px;
+    height: 44px;
 }
 
 #chubby-bot-canvas {
-    width: 178px;
-    height: 178px;
     display: block;
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+    transition: width 0.24s ease, height 0.24s ease;
 }
 
 .chubby-stage-whisper {
-    min-height: 18px;
-    margin-top: -6px;
-    margin-bottom: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    color: rgba(182, 208, 240, 0.7);
-    text-align: center;
-    transition: opacity 0.2s ease, color 0.2s ease;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(182, 208, 240, 0.65);
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .chubby-stage-whisper:empty {
-    opacity: 0;
-    margin-bottom: 2px;
+    display: none;
 }
 
-.chubby-stage-whisper.is-thinking .chubby-thinking-text {
-    background: linear-gradient(90deg, rgba(200, 220, 255, 0.55) 0%, #ffffff 45%, #c4b5fd 70%, rgba(200, 220, 255, 0.55) 100%);
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: chubby-shimmer 1.8s linear infinite;
+.chubby-stage-whisper.is-thinking {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #c8b6ff;
 }
 
 .chubby-pulse-dots {
@@ -378,149 +495,143 @@ body.chubby-open .hb-void {
 }
 
 .chubby-pulse-dots i {
-    width: 4px;
-    height: 4px;
+    display: block;
+    width: 3px;
+    height: 3px;
     border-radius: 50%;
-    background: #c084fc;
+    background: #a864ff;
     animation: chubby-dot-pulse 1.1s ease-in-out infinite;
 }
-.chubby-pulse-dots i:nth-child(2) { animation-delay: 0.18s; background: #7dd3fc; }
+
+.chubby-pulse-dots i:nth-child(2) { animation-delay: 0.18s; }
 .chubby-pulse-dots i:nth-child(3) { animation-delay: 0.36s; }
 
-/* ── Live AI Greeting Line ───────────────────────────────────────────────── */
-.chubby-live-greeting {
-    text-align: center;
+/* ── Sharp Hairline Ask Input ────────────────────────────────────────────── */
+.chubby-prompt-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px 5px 12px;
+    background: rgba(4, 8, 16, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chubby-prompt-form:focus-within {
+    border-color: rgba(230, 244, 255, 0.45);
+    box-shadow: 0 0 0 1px rgba(75, 226, 255, 0.14);
+}
+
+.chubby-prompt-prefix {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    color: rgba(125, 211, 252, 0.72);
+    user-select: none;
+}
+
+#chubby-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none !important;
+    box-shadow: none !important;
+    color: #ffffff;
+    font-family: inherit;
     font-size: 13.5px;
-    line-height: 1.5;
-    color: rgba(214, 232, 255, 0.72);
-    margin: 0 auto 14px;
-    max-width: 460px;
+    padding: 5px 0;
+}
+
+#chubby-input:focus,
+#chubby-input:focus-visible,
+#chubby-mini-input:focus,
+#chubby-mini-input:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+#chubby-input::placeholder {
+    color: rgba(182, 208, 240, 0.42);
+}
+
+.chubby-mic-btn,
+.chubby-ask-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.chubby-mic-btn {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: rgba(182, 208, 240, 0.65);
+    padding: 0 8px;
+}
+
+.chubby-mic-btn.is-live {
+    border-color: rgba(75, 226, 255, 0.55);
+    color: #4be2ff;
+}
+
+.chubby-ask-btn {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(232, 240, 255, 0.85);
+}
+
+.chubby-prompt-form.has-text .chubby-ask-btn {
+    background: rgba(230, 244, 255, 0.92);
+    border-color: transparent;
+    color: #04070e;
+}
+
+#chubby-hydrogen-bar {
+    height: 1.5px;
+    margin-top: 4px;
+    background: linear-gradient(90deg, transparent, rgba(75, 226, 255, 0.85), rgba(168, 100, 255, 0.85), transparent);
+    background-size: 200% 100%;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+#chubby-overlay[data-lane="synthesis"][data-state="synthesizing"] #chubby-hydrogen-bar,
+#chubby-overlay[data-lane="synthesis"][data-state="routing"] #chubby-hydrogen-bar,
+#chubby-overlay[data-lane="synthesis"][data-state="synthesized"] #chubby-hydrogen-bar {
+    opacity: 0.85;
+    animation: chubby-shimmer 2s linear infinite;
+}
+
+/* ── Idle Whispers & Suggestions ─────────────────────────────────────────── */
+.chubby-live-greeting {
+    margin: 0;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: rgba(182, 208, 240, 0.72);
+    text-align: center;
 }
 
 .chubby-live-greeting[hidden] {
     display: none;
 }
 
-/* ── Luminous Spotlight AI Command Beam (Airy Pill, No Heavy Box) ────────── */
-.chubby-prompt-wrap {
-    margin-bottom: 14px;
-}
-
-.chubby-prompt-form {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 7px 8px 7px 15px;
-    background: rgba(12, 17, 30, 0.62);
-    border: 1px solid rgba(230, 244, 255, 0.15);
-    border-radius: 999px;
-    box-shadow: 0 12px 36px -14px rgba(0, 0, 0, 0.72), 0 0 28px -14px rgba(75, 226, 255, 0.18);
-    transition: border-color 0.22s ease, box-shadow 0.25s ease, background 0.22s ease;
-}
-
-.chubby-prompt-form:focus-within {
-    background: rgba(15, 21, 36, 0.78);
-    border-color: rgba(125, 226, 255, 0.45);
-    box-shadow: 0 14px 40px -12px rgba(0, 0, 0, 0.8), 0 0 34px -10px rgba(75, 226, 255, 0.28);
-}
-
-#chubby-overlay[data-lane="synthesis"] .chubby-prompt-form,
-#chubby-overlay[data-state="routing"] .chubby-prompt-form {
-    border-color: rgba(168, 100, 255, 0.52);
-    box-shadow: 0 14px 44px -12px rgba(0, 0, 0, 0.8), 0 0 36px -8px rgba(168, 100, 255, 0.34);
-}
-
-.chubby-beam-spark {
-    font-size: 14px;
-    line-height: 1;
-    color: rgba(125, 226, 255, 0.88);
-    flex-shrink: 0;
-    user-select: none;
-    transition: color 0.25s ease, transform 0.3s ease;
-}
-
-#chubby-overlay[data-lane="synthesis"] .chubby-beam-spark {
-    color: #c084fc;
-}
-
-#chubby-overlay[data-state="routing"] .chubby-beam-spark,
-#chubby-overlay[data-state="synthesizing"] .chubby-beam-spark {
-    animation: chubby-spark-spin 2.4s linear infinite;
-}
-
-#chubby-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: #ffffff;
-    font-family: inherit;
-    font-size: 15.5px;
-    line-height: 1.4;
-    padding: 4px 0;
-}
-
-#chubby-input::placeholder {
-    color: rgba(200, 218, 245, 0.4);
-}
-
-.chubby-ask-btn {
-    appearance: none;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(230, 244, 255, 0.1);
-    border: 1px solid rgba(230, 244, 255, 0.16);
-    color: rgba(230, 244, 255, 0.9);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease, opacity 0.18s ease;
-}
-
-.chubby-prompt-form.has-text .chubby-ask-btn {
-    background: rgba(214, 238, 255, 0.92);
-    border-color: transparent;
-    color: #03060c;
-}
-
-.chubby-ask-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
-}
-
-/* Delicate Hydrogen Shimmer Thread directly beneath Command Beam */
-#chubby-hydrogen-bar {
-    height: 1.5px;
-    width: calc(100% - 36px);
-    margin: 4px auto 0;
-    background: linear-gradient(90deg, transparent 0%, #a864ff 35%, #4be2ff 65%, transparent 100%);
-    background-size: 200% 100%;
-    animation: chubby-shimmer 1.9s linear infinite;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-    pointer-events: none;
-}
-
-#chubby-overlay[data-lane="synthesis"] #chubby-hydrogen-bar {
-    opacity: 1;
-}
-
-/* ── Sleek Translucent Contextual Micro-Pills ────────────────────────────── */
 .chubby-whispers {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
     gap: 8px;
-    padding: 4px 0 12px;
+    max-width: 620px;
 }
 
 .chubby-whispers[hidden] {
@@ -529,40 +640,46 @@ body.chubby-open .hb-void {
 
 .chubby-whisper-link {
     appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(255, 255, 255, 0.025);
     border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 999px;
-    padding: 5px 12px;
-    color: rgba(205, 224, 248, 0.78);
-    font-family: inherit;
-    font-size: 12px;
+    border-radius: 2px;
+    padding: 5px 10px;
+    color: rgba(214, 228, 250, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
     cursor: pointer;
-    transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease, transform 0.15s ease;
-}
-
-.chubby-whisper-link.is-synth {
-    border-color: rgba(168, 100, 255, 0.28);
-    color: rgba(226, 202, 255, 0.88);
+    transition: border-color 0.16s ease, color 0.16s ease;
 }
 
 .chubby-whisper-link.is-lens {
     border-color: rgba(255, 198, 92, 0.3);
-    color: rgba(255, 222, 152, 0.9);
+    color: #ffd992;
 }
 
-/* ── Borderless Result Container ─────────────────────────────────────────── */
+@media (hover: hover) and (pointer: fine) {
+    .chubby-whisper-link:hover {
+        border-color: rgba(255, 255, 255, 0.36);
+        color: #ffffff;
+    }
+}
+
+/* ── Scrollable Result Slot & Question Card Grid ─────────────────────────── */
+#chubby-result-slot {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+#chubby-ask-pane[data-stage-mode="idle"] #chubby-result-slot {
+    display: none;
+}
+
 .chubby-result {
-    padding-top: 6px;
-    animation: chubby-fade-up 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.chubby-result.is-synthesis {
-    padding-left: 16px;
-    border-left: 2px solid transparent;
-    border-image: linear-gradient(180deg, #a864ff 0%, #4be2ff 100%) 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
 .chubby-result-head {
@@ -570,285 +687,220 @@ body.chubby-open .hb-void {
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 6px 14px;
-    padding-bottom: 10px;
+    gap: 10px;
 }
 
 .chubby-headline {
     margin: 0;
-    font-size: 15.5px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 13px;
     font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     color: #ffffff;
-    line-height: 1.35;
 }
 
 .chubby-head-meta {
     display: inline-flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.68);
     font-variant-numeric: tabular-nums;
-    font-size: 11.5px;
-    color: rgba(182, 208, 240, 0.64);
 }
 
 .chubby-inline-toggle {
     appearance: none;
     background: transparent;
-    border: none;
-    border-bottom: 1px dashed rgba(75, 226, 255, 0.45);
-    padding: 0 1px;
-    color: rgba(125, 226, 255, 0.92);
+    border: 1px solid rgba(75, 226, 255, 0.32);
+    border-radius: 2px;
+    color: #7dd3fc;
     font-family: inherit;
-    font-size: 11px;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    padding: 2px 7px;
     cursor: pointer;
 }
 
-/* Hairline Question List with Staggered Entrance */
-.chubby-q-list {
-    display: flex;
-    flex-direction: column;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+.chubby-hold-tip {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(182, 208, 240, 0.45);
 }
 
-.chubby-q-row {
+/* 2–3 Column Question Card Grid (Sketch Right) */
+.chubby-q-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 10px;
+}
+
+.chubby-q-card {
     appearance: none;
-    width: 100%;
     text-align: left;
+    background: rgba(8, 13, 24, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 9px;
+    color: rgba(235, 242, 255, 0.92);
+    cursor: pointer;
+    min-height: 106px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chubby-q-card:hover {
+        border-color: rgba(255, 255, 255, 0.28);
+        background: rgba(14, 22, 38, 0.68);
+    }
+}
+
+.chubby-q-card-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
-    padding: 10px 4px;
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    color: inherit;
-    font-family: inherit;
-    cursor: pointer;
-    transition: background 0.14s ease;
-    animation: chubby-row-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-    animation-delay: calc(var(--i, 0) * 32ms);
+    gap: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    color: rgba(182, 208, 240, 0.65);
 }
 
-.chubby-q-main {
+.chubby-q-card-chap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
-    flex: 1 1 auto;
-}
-
-.chubby-q-title {
-    font-size: 13.5px;
-    color: rgba(242, 247, 255, 0.92);
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin-bottom: 3px;
-}
-
-.chubby-q-sub {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 11px;
-    color: rgba(182, 208, 240, 0.56);
+    white-space: nowrap;
 }
 
 .chubby-subj-dot {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     flex-shrink: 0;
 }
+
 .chubby-subj-dot.is-physics { background: var(--chubby-phys); }
 .chubby-subj-dot.is-chemistry { background: var(--chubby-chem); }
 .chubby-subj-dot.is-maths { background: var(--chubby-math); }
 
-.chubby-q-status-wrong { color: #ff8e98; }
-.chubby-q-status-solved { color: var(--chubby-emerald); }
-
-.chubby-q-metrics {
-    text-align: right;
-    flex-shrink: 0;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-}
-
-.chubby-q-time {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: #ffffff;
-}
-.chubby-q-time.is-slow { color: #ffb37c; }
-.chubby-q-time.is-fast { color: var(--chubby-emerald); }
-
-.chubby-q-delta {
-    font-size: 10.5px;
-    color: rgba(182, 208, 240, 0.52);
-    margin-top: 1px;
-}
-
-/* Hairline Chapter Ranking Table */
-.chubby-table-wrap {
-    overflow-x: auto;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.chubby-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 12px;
-}
-
-.chubby-table th {
-    text-align: left;
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: rgba(182, 208, 240, 0.5);
-    padding: 8px 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.chubby-table td {
-    padding: 9px 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    color: rgba(232, 240, 255, 0.88);
-}
-
-.chubby-table tr.is-clickable {
-    cursor: pointer;
-}
-
-/* Minimal PCM Trend Bars */
-.chubby-trend-bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 6px;
-    height: 110px;
-    padding: 12px 4px 4px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.chubby-trend-col {
-    flex: 1 1 0;
-    min-width: 16px;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 5px;
-}
-
-.chubby-trend-stack {
-    width: 100%;
-    max-width: 22px;
-    display: flex;
-    flex-direction: column-reverse;
-    border-radius: 2px 2px 0 0;
+.chubby-q-card-title {
+    font-size: 12.5px;
+    line-height: 1.42;
+    color: rgba(238, 244, 255, 0.92);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
 }
 
-.chubby-trend-seg.is-physics { background: var(--chubby-phys); }
-.chubby-trend-seg.is-chemistry { background: var(--chubby-chem); }
-.chubby-trend-seg.is-maths { background: var(--chubby-math); }
-
-.chubby-trend-lbl {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    color: rgba(182, 208, 240, 0.5);
-}
-
-/* Compact Heartbeat Lines */
-.chubby-hb-list {
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.chubby-hb-row {
+.chubby-q-card-tags {
     display: flex;
-    justify-content: space-between;
-    padding: 9px 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-    font-size: 13px;
-}
-.chubby-hb-row strong {
-    font-family: 'JetBrains Mono', monospace;
-    font-variant-numeric: tabular-nums;
-    color: #ffffff;
+    flex-wrap: wrap;
+    gap: 4px;
 }
 
-/* Synthesis Prose, Live Stream Cursor & Aurora Citation Links */
+.chubby-q-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.chubby-q-status-wrong { color: #ff8e98; }
+.chubby-q-status-solved { color: var(--chubby-emerald); }
+.chubby-q-time.is-slow { color: var(--chubby-math); }
+.chubby-q-time.is-fast { color: var(--chubby-emerald); }
+
+.chubby-unsolved-tag,
+.chubby-vault-tag {
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    padding: 1px 5px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: rgba(206, 224, 248, 0.8);
+}
+
+.chubby-vault-tag {
+    border-color: rgba(255, 198, 92, 0.4);
+    color: #ffd992;
+}
+
+/* ── Synthesis & Agent Prose Block ───────────────────────────────────────── */
+.chubby-synth-panel {
+    border-left: 2px solid rgba(168, 100, 255, 0.65);
+    padding: 4px 0 4px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
 .chubby-synth-body {
-    font-size: 14.5px;
-    line-height: 1.66;
-    color: rgba(235, 242, 255, 0.94);
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: rgba(236, 243, 255, 0.92);
 }
 
 .chubby-synth-body h4 {
-    margin: 14px 0 6px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: rgba(235, 244, 255, 0.98);
+    margin: 10px 0 4px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #ffffff;
 }
 
-.chubby-synth-body h4:first-child {
-    margin-top: 0;
-}
-
-.chubby-synth-body p {
-    margin: 0 0 10px;
-}
-
+.chubby-synth-body p { margin: 0 0 8px; }
 .chubby-synth-body ul,
-.chubby-synth-body ol {
-    margin: 0 0 10px;
-    padding-left: 20px;
-}
-
-.chubby-synth-body li {
-    margin-bottom: 6px;
-}
-
+.chubby-synth-body ol { margin: 4px 0 8px; padding-left: 18px; }
+.chubby-synth-body li { margin-bottom: 4px; }
 .chubby-synth-body code {
-    padding: 1px 5px;
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 3px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12.5px;
-}
-
-.chubby-stream-cursor {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    margin-left: 6px;
-    vertical-align: middle;
-    background: #c084fc;
-    box-shadow: 0 0 10px rgba(192, 132, 252, 0.9);
-    animation: chubby-dot-pulse 0.8s ease-in-out infinite;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11.5px;
+    padding: 1px 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 2px;
 }
 
 .chubby-cite-chip {
     appearance: none;
-    background: rgba(168, 100, 255, 0.12);
-    border: none;
-    border-bottom: 1px solid rgba(192, 132, 252, 0.6);
-    border-radius: 3px 3px 0 0;
-    padding: 0 4px;
-    margin: 0 1px;
-    color: #e9d5ff;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    margin: 0 2px;
+    background: rgba(75, 226, 255, 0.08);
+    border: 1px solid rgba(75, 226, 255, 0.3);
+    border-radius: 2px;
+    color: #bdeeff;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
     cursor: pointer;
-    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.chubby-stream-cursor {
+    display: inline-block;
+    width: 6px;
+    height: 13px;
+    background: #7dd3fc;
+    margin-left: 3px;
+    vertical-align: text-bottom;
+    animation: chubby-blink 0.8s steps(2) infinite;
 }
 
 .chubby-result-foot {
@@ -857,213 +909,195 @@ body.chubby-open .hb-void {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding-top: 12px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .chubby-foot-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 10px;
 }
 
 .chubby-foot-link {
     appearance: none;
     background: transparent;
-    border: none;
-    padding: 2px 0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 2px;
+    padding: 4px 9px;
+    color: rgba(206, 224, 248, 0.8);
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    color: rgba(182, 208, 240, 0.58);
+    font-size: 10px;
+    letter-spacing: 0.12em;
     cursor: pointer;
-    transition: color 0.16s ease;
 }
 
 .chubby-foot-link.is-uv {
-    color: rgba(216, 180, 254, 0.88);
+    border-color: rgba(168, 100, 255, 0.42);
+    color: #d7baff;
 }
 
 .chubby-foot-link.is-active {
-    color: var(--chubby-math);
+    border-color: rgba(255, 198, 92, 0.48);
+    color: #ffd992;
 }
 
 .chubby-evidence-drawer {
-    margin-top: 10px;
-    padding-left: 12px;
-    border-left: 1px solid rgba(168, 100, 255, 0.35);
-    font-size: 12px;
-    color: rgba(182, 208, 240, 0.74);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
+    padding: 9px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 3px;
+    background: rgba(4, 8, 16, 0.56);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.78);
 }
 
 .chubby-evidence-drawer[hidden] {
     display: none;
 }
 
-.chubby-diff-banner {
-    margin-bottom: 12px;
-    padding-left: 10px;
-    border-left: 2px solid var(--chubby-emerald);
-    font-family: 'JetBrains Mono', monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 12px;
-    color: #b7f7dc;
+/* ── Telemetry Tables, Trends, Heartbeat & Blitz Preview ─────────────────── */
+.chubby-hb-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 8px;
 }
 
-/* ── Borderless History Logbook ──────────────────────────────────────────── */
-.chubby-logbook-controls {
+.chubby-hb-row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px 14px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    margin-bottom: 14px;
-}
-
-.chubby-log-filters {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.chubby-log-filter-btn {
-    appearance: none;
-    background: transparent;
-    border: none;
-    padding: 2px 0;
-    font-family: 'JetBrains Mono', monospace;
+    padding: 9px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    background: rgba(8, 13, 24, 0.52);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
     font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: rgba(182, 208, 240, 0.48);
-    cursor: pointer;
 }
 
-.chubby-log-filter-btn.is-active {
+.chubby-hb-row span {
+    color: rgba(182, 208, 240, 0.68);
+}
+
+.chubby-hb-row strong {
     color: #ffffff;
+    font-weight: 600;
 }
 
-.chubby-log-search {
-    flex: 1 1 160px;
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-    padding: 4px 0;
-    color: #ffffff;
-    font-family: inherit;
-    font-size: 13px;
-    outline: none;
+.chubby-table-wrap {
+    overflow-x: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
 }
 
-.chubby-log-search::placeholder {
-    color: rgba(182, 208, 240, 0.36);
+.chubby-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
 }
 
-.chubby-log-day-lbl {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10.5px;
+.chubby-table th {
+    text-align: left;
+    padding: 8px 10px;
+    font-size: 9.5px;
     letter-spacing: 0.16em;
-    color: rgba(182, 208, 240, 0.42);
-    margin: 14px 0 6px;
+    color: rgba(182, 208, 240, 0.56);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.chubby-log-entry {
-    padding: 10px 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+.chubby-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.chubby-log-entry-top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-}
-
-.chubby-log-prompt {
-    font-size: 13.5px;
-    font-weight: 500;
-    color: #ffffff;
+.chubby-table tr.is-clickable {
     cursor: pointer;
 }
 
-.chubby-log-time {
-    font-family: 'JetBrains Mono', monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    color: rgba(182, 208, 240, 0.48);
-    flex-shrink: 0;
-}
-
-.chubby-log-sub {
-    margin-top: 3px;
-    font-size: 12px;
-    color: rgba(182, 208, 240, 0.6);
-}
-
-.chubby-log-actions {
-    margin-top: 6px;
+.chubby-trend-bars {
     display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
+    align-items: flex-end;
+    gap: 8px;
+    height: 110px;
+    padding: 12px 10px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 3px;
+    overflow-x: auto;
 }
 
-/* ── Blitz 1-Tap Preview Card, Practice HUD & Autopsy ───────────────────── */
-.chubby-blitz-preview {
-    padding-left: 12px;
-    border-left: 2px solid var(--chubby-accent);
+.chubby-trend-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    min-width: 24px;
+}
+
+.chubby-trend-stack {
+    display: flex;
+    flex-direction: column-reverse;
+    width: 12px;
+    gap: 1px;
+}
+
+.chubby-trend-seg.is-physics { background: var(--chubby-phys); }
+.chubby-trend-seg.is-chemistry { background: var(--chubby-chem); }
+.chubby-trend-seg.is-maths { background: var(--chubby-math); }
+
+.chubby-trend-lbl {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    color: rgba(182, 208, 240, 0.56);
 }
 
 .chubby-blitz-controls {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px 18px;
-    margin: 10px 0 12px;
+    gap: 14px;
 }
 
 .chubby-blitz-ctrl-group {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
 }
 
 .chubby-ctrl-lbl {
-    font-family: 'JetBrains Mono', monospace;
     font-size: 9.5px;
-    letter-spacing: 0.14em;
-    color: rgba(182, 208, 240, 0.48);
-    margin-right: 2px;
+    letter-spacing: 0.16em;
+    color: rgba(182, 208, 240, 0.56);
 }
 
 .chubby-ctrl-pill {
     appearance: none;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(230, 244, 255, 0.14);
-    border-radius: 999px;
-    padding: 3px 9px;
-    font-family: 'JetBrains Mono', monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 10.5px;
-    color: rgba(210, 226, 248, 0.78);
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 2px;
+    color: rgba(214, 228, 250, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    padding: 4px 8px;
     cursor: pointer;
-    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 
 .chubby-ctrl-pill.is-active {
-    background: rgba(75, 226, 255, 0.14);
-    border-color: rgba(75, 226, 255, 0.52);
-    color: #ffffff;
+    background: rgba(230, 244, 255, 0.92);
+    border-color: transparent;
+    color: #04070e;
+    font-weight: 700;
 }
 
 .chubby-blitz-list {
     display: flex;
     flex-direction: column;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    gap: 6px;
 }
 
 .chubby-blitz-item {
@@ -1071,156 +1105,365 @@ body.chubby-open .hb-void {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 8px 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 3px;
+    background: rgba(8, 13, 24, 0.52);
 }
 
-.chubby-blitz-item-main {
-    min-width: 0;
-    flex: 1 1 auto;
+.chubby-q-title {
+    font-size: 12.5px;
+    color: #eef4ff;
 }
 
-.chubby-vault-tag {
-    display: inline-block;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(255, 198, 92, 0.16);
-    color: #fcd34d;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9.5px;
-    letter-spacing: 0.08em;
+.chubby-q-sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.64);
+    margin-top: 2px;
 }
 
 .chubby-blitz-drop {
     appearance: none;
     background: transparent;
     border: none;
-    width: 24px;
-    height: 24px;
-    color: rgba(182, 208, 240, 0.5);
+    color: rgba(182, 208, 240, 0.6);
     font-size: 16px;
-    line-height: 1;
     cursor: pointer;
-    flex-shrink: 0;
+    padding: 2px 6px;
 }
 
 .chubby-blitz-cta-row {
     display: flex;
     align-items: center;
-    gap: 14px;
-    margin-top: 12px;
+    gap: 10px;
 }
 
 .chubby-start-blitz-btn {
     appearance: none;
-    padding: 8px 16px;
-    border-radius: 999px;
-    border: 1px solid rgba(75, 226, 255, 0.45);
-    background: linear-gradient(135deg, rgba(75, 226, 255, 0.2), rgba(168, 100, 255, 0.2));
-    color: #ffffff;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    background: rgba(255, 198, 92, 0.14);
+    border: 1px solid rgba(255, 198, 92, 0.55);
+    border-radius: 2px;
+    color: #ffd992;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    padding: 8px 14px;
     cursor: pointer;
-    transition: transform 0.16s ease, border-color 0.16s ease;
 }
 
-.chubby-start-blitz-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
+.chubby-diff-banner {
+    padding: 7px 10px;
+    border: 1px solid rgba(75, 226, 255, 0.28);
+    border-radius: 2px;
+    background: rgba(75, 226, 255, 0.06);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: #bfefff;
 }
 
-/* Practice Modal Top-Left Blitz Countdown HUD */
-.pq-blitz-hud {
-    display: inline-flex;
+.chubby-action-btns,
+.chubby-undo-bar {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: rgba(10, 14, 24, 0.86);
-    border: 1px solid rgba(75, 226, 255, 0.4);
-    color: #e6f4ff;
-    font-family: 'JetBrains Mono', monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 11px;
-    letter-spacing: 0.08em;
+    gap: 8px;
 }
 
-.pq-blitz-hud[hidden] {
+/* ── TAGS Pane & HISTORY (Queries | Blitzes) Pane ────────────────────────── */
+#chubby-tags-pane,
+#chubby-logbook-pane {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+#chubby-tags-pane[hidden],
+#chubby-logbook-pane[hidden] {
     display: none;
 }
 
-.pq-blitz-hud.is-warn {
-    border-color: rgba(255, 198, 92, 0.68);
-    color: #fde68a;
+.chubby-pane-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 }
 
-.pq-blitz-hud.is-crit {
-    border-color: rgba(255, 72, 92, 0.85);
-    color: #fecdd3;
+.chubby-pane-title {
+    margin: 0;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #ffffff;
 }
 
-/* Practice History Tab & Autopsy Details */
+.chubby-tag-create-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.chubby-tag-create-form input {
+    width: 240px;
+    background: rgba(4, 8, 16, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    color: #ffffff;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    padding: 6px 9px;
+    outline: none;
+}
+
+.chubby-tag-list-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.chubby-tag-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 3px;
+    background: rgba(8, 13, 24, 0.52);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chubby-tag-bar:hover {
+        border-color: rgba(255, 255, 255, 0.3);
+        background: rgba(14, 22, 38, 0.68);
+    }
+}
+
+.chubby-tag-bar-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.chubby-tag-bar-name {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: #ffffff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chubby-tag-due-badge {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    padding: 2px 7px;
+    border-radius: 2px;
+    border: 1px solid rgba(75, 226, 255, 0.36);
+    color: #7dd3fc;
+    white-space: nowrap;
+}
+
+.chubby-tag-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.chubby-tag-count {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.65);
+}
+
+/* Segmented History Mode Toggle (QUERIES | BLITZES) */
+.chubby-seg-track {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 3px;
+    background: rgba(3, 6, 13, 0.55);
+    gap: 2px;
+}
+
+.chubby-seg-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    padding: 4px 10px;
+    color: rgba(182, 208, 240, 0.65);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    cursor: pointer;
+}
+
+.chubby-seg-btn.is-active {
+    background: rgba(230, 244, 255, 0.92);
+    color: #04070e;
+    font-weight: 700;
+}
+
+.chubby-logbook-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.chubby-log-filters {
+    display: flex;
+    gap: 6px;
+}
+
+.chubby-log-filter-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 2px;
+    padding: 4px 8px;
+    color: rgba(182, 208, 240, 0.66);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.chubby-log-filter-btn.is-active {
+    border-color: rgba(230, 244, 255, 0.48);
+    color: #ffffff;
+}
+
+.chubby-log-search {
+    flex: 1;
+    min-width: 140px;
+    background: rgba(4, 8, 16, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 2px;
+    color: #ffffff;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    padding: 5px 9px;
+    outline: none;
+}
+
+.chubby-log-day-lbl {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.2em;
+    color: rgba(182, 208, 240, 0.48);
+    margin-top: 4px;
+}
+
+.chubby-log-entry,
 .chubby-practice-entry {
-    padding: 11px 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 3px;
+    background: rgba(8, 13, 24, 0.52);
+}
+
+.chubby-log-entry-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.chubby-log-prompt {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #ffffff;
+    cursor: pointer;
+}
+
+.chubby-log-time {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.56);
+    white-space: nowrap;
+}
+
+.chubby-log-sub {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.68);
+}
+
+.chubby-log-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
 }
 
 .chubby-practice-pill {
-    display: inline-block;
-    margin-left: 6px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.14em;
     padding: 1px 6px;
-    border-radius: 999px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 9.5px;
-    letter-spacing: 0.1em;
-    vertical-align: middle;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    margin-left: 6px;
 }
 
-.chubby-practice-pill.is-done {
-    background: rgba(110, 231, 183, 0.14);
-    color: #b7f7dc;
-}
-
-.chubby-practice-pill.is-timeout {
-    background: rgba(255, 198, 92, 0.16);
-    color: #fde68a;
-}
-
-.chubby-practice-pill.is-aborted {
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(200, 218, 245, 0.64);
-}
-
-.chubby-practice-pill.is-live {
-    background: rgba(75, 226, 255, 0.18);
-    color: #7dd3fc;
-}
+.chubby-practice-pill.is-done { border-color: rgba(110, 231, 183, 0.45); color: #6ee7b7; }
+.chubby-practice-pill.is-aborted { color: rgba(182, 208, 240, 0.6); }
 
 .chubby-autopsy-card {
-    margin-top: 10px;
-    padding: 10px 0 4px 12px;
-    border-left: 2px solid rgba(168, 100, 255, 0.55);
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
 .chubby-autopsy-note {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10.5px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
     color: rgba(182, 208, 240, 0.65);
-    margin: 6px 0 8px;
 }
 
 .chubby-autopsy-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-top: 8px;
+    gap: 6px;
 }
 
 .chubby-autopsy-item {
-    padding-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 2px;
+    background: rgba(4, 8, 16, 0.56);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 
 .chubby-autopsy-item-top {
@@ -1233,660 +1476,382 @@ body.chubby-open .hb-void {
 
 .chubby-autopsy-item-id,
 .chubby-autopsy-item-metrics {
-    display: inline-flex;
-    flex-wrap: wrap;
+    display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
 }
 
 .chubby-friction-row {
-    margin-top: 6px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 10px;
-}
-
-.chubby-friction-lbl {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    color: rgba(253, 186, 116, 0.85);
-}
-
-.chubby-friction-pills {
-    display: inline-flex;
-    flex-wrap: wrap;
     gap: 6px;
 }
 
-/* ── Desktop Hover Gate ──────────────────────────────────────────────────── */
-@media (hover: hover) and (pointer: fine) {
-    .chubby-ghost-nav:hover,
-    .chubby-foot-link:hover,
-    .chubby-log-filter-btn:hover {
-        color: #ffffff;
-    }
-    .chubby-whisper-link:hover {
-        border-color: rgba(230, 244, 255, 0.34);
-        background: rgba(255, 255, 255, 0.07);
-        color: #ffffff;
-    }
-    .chubby-cite-chip:hover {
-        background: rgba(168, 100, 255, 0.24);
-        color: #ffffff;
-    }
-    .chubby-ask-btn:hover:not(:disabled) {
-        transform: scale(1.06);
-        border-color: rgba(230, 244, 255, 0.42);
-    }
-    .chubby-q-row:hover {
-        background: rgba(255, 255, 255, 0.03);
-    }
-    .chubby-table tr.is-clickable:hover td {
-        background: rgba(255, 255, 255, 0.03);
-    }
+.chubby-friction-lbl {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    color: rgba(182, 208, 240, 0.62);
 }
 
-/* ── Coarse Pointer WebGL Budget (iPad / Touch) ──────────────────────────── */
-@media (pointer: coarse) {
-    #chubby-overlay {
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-        background: rgba(2, 3, 7, 0.96);
-    }
+.chubby-friction-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
 }
 
-@media (max-width: 600px) {
-    .chubby-shell {
-        width: calc(100vw - 24px);
-    }
-    #chubby-bot-canvas {
-        width: 152px;
-        height: 152px;
-    }
-    .chubby-result-head {
-        flex-direction: column;
-        gap: 4px;
-    }
-}
-
-/* ── Keyframes ───────────────────────────────────────────────────────────── */
-@keyframes chubby-shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-}
-
-@keyframes chubby-fade-up {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes chubby-row-in {
-    from { opacity: 0; transform: translateY(5px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes chubby-bloom {
-    0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.78; }
-    100% { transform: translate(-50%, -50%) scale(22); opacity: 0; }
-}
-
-@keyframes chubby-aura-drift {
-    0% { transform: translate(-50%, -50%) scale(0.96); opacity: 0.85; }
-    100% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
-}
-
-@keyframes chubby-spark-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-@keyframes chubby-dot-pulse {
-    0%, 100% { opacity: 0.35; transform: scale(0.8); }
-    50% { opacity: 1; transform: scale(1.18); }
-}
-
-/* ── Reduced Motion & FX Off ─────────────────────────────────────────────── */
-@media (prefers-reduced-motion: reduce) {
-    .chubby-shell,
-    .chubby-result,
-    .chubby-q-row {
-        transition: opacity 0.18s ease !important;
-        transform: none !important;
-        animation: none !important;
-    }
-    #chubby-hydrogen-bar,
-    #chubby-open-bloom,
-    #chubby-ambient-aura,
-    .chubby-beam-spark,
-    .chubby-pulse-dots i,
-    .chubby-stream-cursor,
-    .chubby-stage-whisper.is-thinking .chubby-thinking-text {
-        animation: none !important;
-    }
-    .chubby-stage-whisper.is-thinking .chubby-thinking-text {
-        color: #d8b4fe;
-    }
-}
-
-html.fx-effects-off .chubby-shell,
-html.fx-effects-off .chubby-result,
-html.fx-effects-off .chubby-q-row {
-    transition: opacity 0.18s ease !important;
-    transform: none !important;
-    animation: none !important;
-}
-html.fx-effects-off #chubby-hydrogen-bar,
-html.fx-effects-off #chubby-open-bloom,
-html.fx-effects-off #chubby-ambient-aura,
-html.fx-effects-off .chubby-beam-spark,
-html.fx-effects-off .chubby-pulse-dots i,
-html.fx-effects-off .chubby-stream-cursor,
-html.fx-effects-off .chubby-stage-whisper.is-thinking .chubby-thinking-text {
-    animation: none !important;
-}
-html.fx-effects-off .chubby-stage-whisper.is-thinking .chubby-thinking-text {
-    color: #d8b4fe;
-}
-
-/* ── Chubby Complete: actions, undo, metric chips, mic ── */
-.chubby-action-card { border: 0; background: transparent; padding: 4px 0; }
-.chubby-action-card.is-refused .chubby-headline { color: #ff6b6b; }
-.chubby-action-btns { display: flex; gap: 14px; padding-top: 8px; }
-.chubby-undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 12px; opacity: .85; }
-.chubby-unsolved-tag { font-size: 9px; letter-spacing: .12em; opacity: .7; margin-left: 6px; }
-.chubby-metric-elo { color: #f5c842; }
-.chubby-mic-btn { background: transparent; border: 0; color: inherit; opacity: .55; width: 32px; height: 32px; font-size: 14px; cursor: pointer; }
-.chubby-mic-btn.is-live { color: #ff6b6b; opacity: 1; }
-@media (pointer: coarse) { .chubby-action-card, .chubby-undo-bar { backdrop-filter: none; -webkit-backdrop-filter: none; } }
-
-/* ── Subtle Hands-Free "Hey Chubby" Wake Pill ────────────────────────────── */
+/* ── Wake Pill & Sharp Obsidian Quick Mini Modal ─────────────────────────── */
 .chubby-wake-pill {
     position: fixed;
-    right: calc(18px + env(safe-area-inset-right, 0px));
+    left: 20px;
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-    z-index: 8400;
+    z-index: 45;
     appearance: none;
     display: inline-flex;
     align-items: center;
     gap: 7px;
     padding: 6px 10px;
+    background: rgba(5, 8, 14, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 3px;
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    background: rgba(5, 8, 14, 0.62);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    color: rgba(232, 240, 255, 0.78);
+    color: rgba(206, 224, 248, 0.75);
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
     font-size: 9.5px;
     font-weight: 500;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
+    letter-spacing: 0.16em;
     cursor: pointer;
-    user-select: none;
-    transition: opacity 0.22s ease, border-color 0.22s ease, color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
 }
 
-.chubby-wake-pill[hidden] {
-    display: none;
-}
+.chubby-wake-pill[hidden] { display: none; }
 
 .chubby-wake-dot {
     width: 5px;
     height: 5px;
     border-radius: 50%;
     background: rgba(182, 208, 240, 0.45);
-    flex-shrink: 0;
-    transition: background 0.2s ease, box-shadow 0.2s ease;
-}
-
-.chubby-wake-pill[data-wake-state="standby"] {
-    border-color: rgba(190, 232, 255, 0.25);
-    color: rgba(230, 244, 255, 0.88);
-}
-
-.chubby-wake-pill[data-wake-state="standby"] .chubby-wake-dot {
-    background: #bce4ff;
-}
-
-.chubby-wake-pill[data-wake-state="listening"] {
-    border-color: rgba(75, 226, 255, 0.42);
-    color: #e6f4ff;
-    box-shadow: 0 0 18px -6px rgba(75, 226, 255, 0.35);
 }
 
 .chubby-wake-pill[data-wake-state="listening"] .chubby-wake-dot {
     background: #4be2ff;
-    box-shadow: 0 0 8px rgba(75, 226, 255, 0.9);
-    animation: chubby-dot-pulse 1.5s ease-in-out infinite;
+    box-shadow: 0 0 8px #4be2ff;
 }
 
-.chubby-wake-pill[data-wake-state="denied"] {
-    border-color: rgba(255, 43, 61, 0.45);
-    color: #ffd1d6;
-}
-
-.chubby-wake-pill[data-wake-state="denied"] .chubby-wake-dot {
-    background: #ff2b3d;
-}
-
-body.chubby-open .chubby-wake-pill,
-body.chubby-mini-open .chubby-wake-pill,
-body.pq-active .chubby-wake-pill,
-body.mock-running .chubby-wake-pill,
-body.hb-booting .chubby-wake-pill {
-    opacity: 0;
-    pointer-events: none;
-}
-
-/* ── Compact Translucent "Hey Chubby" Modal ──────────────────────────────── */
 #chubby-mini-modal {
     position: fixed;
     inset: 0;
     z-index: 9520;
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     padding: 16px;
-    background: rgba(1, 2, 6, 0.26);
+    background: rgba(1, 2, 6, 0.34);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 0.2s ease;
 }
 
-#chubby-mini-modal[hidden] {
-    display: none;
-}
-
-#chubby-mini-modal.is-open {
-    opacity: 1;
-    pointer-events: auto;
-}
+#chubby-mini-modal[hidden] { display: none; }
+#chubby-mini-modal.is-open { opacity: 1; pointer-events: auto; }
 
 .chubby-mini-card {
-    position: relative;
-    width: min(392px, calc(100vw - 28px));
-    max-height: min(540px, calc(100vh - 36px - var(--kb, 0px)));
+    width: min(460px, 100%);
+    background: rgba(6, 10, 18, 0.62);
+    backdrop-filter: blur(20px) saturate(1.25);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.92);
+    padding: 14px;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    border-radius: 6px;
-    background: linear-gradient(165deg, rgba(12, 19, 34, 0.44) 0%, rgba(5, 8, 16, 0.58) 100%);
-    backdrop-filter: blur(26px) saturate(145%);
-    -webkit-backdrop-filter: blur(26px) saturate(145%);
-    border: 1px solid rgba(210, 236, 255, 0.22);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.22),
-        inset 0 -1px 0 rgba(75, 226, 255, 0.14),
-        inset 1px 0 0 rgba(255, 255, 255, 0.09),
-        inset -1px 0 0 rgba(255, 255, 255, 0.09),
-        0 28px 80px rgba(0, 0, 0, 0.72),
-        0 0 46px -14px rgba(75, 226, 255, 0.26);
-    color: rgba(235, 242, 255, 0.92);
-    font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    transform: translateY(10px) scale(0.96);
-    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.24s ease;
-}
-
-#chubby-mini-modal.is-open .chubby-mini-card {
-    transform: none;
-}
-
-#chubby-mini-modal[data-state="listening"] .chubby-mini-card {
-    border-color: rgba(75, 226, 255, 0.42);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.24),
-        inset 0 -1px 0 rgba(75, 226, 255, 0.22),
-        0 28px 80px rgba(0, 0, 0, 0.72),
-        0 0 54px -12px rgba(75, 226, 255, 0.34);
-}
-
-#chubby-mini-modal[data-state="routing"] .chubby-mini-card,
-#chubby-mini-modal[data-state="synthesizing"] .chubby-mini-card {
-    border-color: rgba(168, 100, 255, 0.44);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.22),
-        inset 0 -1px 0 rgba(168, 100, 255, 0.22),
-        0 28px 80px rgba(0, 0, 0, 0.72),
-        0 0 54px -12px rgba(168, 100, 255, 0.32);
-}
-
-#chubby-mini-modal[data-state="exact"] .chubby-mini-card,
-#chubby-mini-modal[data-state="synthesized"] .chubby-mini-card {
-    border-color: rgba(110, 231, 183, 0.36);
-}
-
-.chubby-mini-walls {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background:
-        radial-gradient(ellipse 80% 48% at 50% 0%, rgba(190, 232, 255, 0.12) 0%, transparent 65%),
-        radial-gradient(ellipse 65% 45% at 50% 100%, rgba(75, 226, 255, 0.08) 0%, transparent 70%);
+    gap: 10px;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
 }
 
 .chubby-mini-head {
-    position: relative;
-    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px 4px;
 }
 
 .chubby-mini-badge {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 9.5px;
-    font-weight: 500;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: rgba(210, 232, 255, 0.76);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    color: #e6f4ff;
 }
 
 .chubby-mini-dot {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: #4be2ff;
-    box-shadow: 0 0 8px rgba(75, 226, 255, 0.8);
-}
-
-#chubby-mini-modal[data-state="routing"] .chubby-mini-dot,
-#chubby-mini-modal[data-state="synthesizing"] .chubby-mini-dot {
-    background: #a864ff;
-    box-shadow: 0 0 8px rgba(168, 100, 255, 0.85);
 }
 
 .chubby-mini-head-actions {
-    display: inline-flex;
-    align-items: center;
+    display: flex;
     gap: 6px;
 }
 
 .chubby-mini-icon-btn {
     appearance: none;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 3px;
-    padding: 4px 8px;
-    color: rgba(220, 234, 255, 0.78);
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 2px;
+    color: rgba(206, 224, 248, 0.8);
+    font-family: inherit;
     font-size: 9.5px;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.12em;
+    padding: 4px 8px;
     cursor: pointer;
-    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 }
 
 .chubby-mini-stage {
-    position: relative;
-    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    padding: 6px 14px 8px;
-    flex-shrink: 0;
+    gap: 4px;
 }
 
 #chubby-mini-canvas {
-    width: 154px;
-    height: 154px;
-    display: block;
-    cursor: pointer;
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
+    width: 72px;
+    height: 72px;
 }
 
 .chubby-mini-whisper {
-    min-height: 16px;
-    margin-top: -4px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    color: rgba(190, 220, 250, 0.78);
-    text-align: center;
-}
-
-.chubby-mini-whisper.is-thinking .chubby-thinking-text {
-    background: linear-gradient(90deg, rgba(200, 220, 255, 0.55) 0%, #ffffff 45%, #c4b5fd 70%, rgba(200, 220, 255, 0.55) 100%);
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: chubby-shimmer 1.8s linear infinite;
+    font-size: 9.5px;
+    color: rgba(182, 208, 240, 0.65);
 }
 
 .chubby-mini-reply {
-    position: relative;
-    z-index: 1;
+    max-height: 240px;
     overflow-y: auto;
-    max-height: 176px;
-    padding: 10px 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.09);
-    background: rgba(3, 6, 13, 0.34);
-    font-size: 12.5px;
-    line-height: 1.5;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 10px;
 }
 
-.chubby-mini-reply[hidden] {
-    display: none;
+.chubby-mini-reply[hidden] { display: none; }
+
+.chubby-mini-res {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
 }
 
 .chubby-mini-head-line {
-    font-size: 13px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #ffffff;
-    margin-bottom: 3px;
 }
 
-.chubby-mini-res.is-refused .chubby-mini-head-line {
-    color: #ff6b6b;
-}
-
-.chubby-mini-meta {
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 10.5px;
-    color: rgba(182, 208, 240, 0.68);
-    margin-bottom: 6px;
-}
-
+.chubby-mini-meta,
 .chubby-mini-sub {
-    color: rgba(214, 230, 250, 0.8);
-    font-size: 12px;
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.72);
 }
-
-.chubby-mini-synth-body p { margin: 0 0 6px; }
-.chubby-mini-synth-body p:last-child { margin-bottom: 0; }
-.chubby-mini-synth-body ul,
-.chubby-mini-synth-body ol { margin: 4px 0 6px 16px; padding: 0; }
-.chubby-mini-synth-body h4 { margin: 6px 0 3px; font-size: 12px; color: #e6f4ff; }
 
 .chubby-mini-rows {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    margin-top: 4px;
 }
 
 .chubby-mini-row,
 .chubby-mini-q-btn {
+    appearance: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     width: 100%;
     text-align: left;
-    padding: 5px 8px;
-    border-radius: 3px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 8px;
     background: rgba(255, 255, 255, 0.03);
-    color: rgba(228, 238, 255, 0.9);
-    font-size: 11.5px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 2px;
+    color: #e6f4ff;
+    font-family: inherit;
+    font-size: 10.5px;
     cursor: pointer;
 }
-
-.chubby-mini-row { cursor: default; }
 
 .chubby-mini-q-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    min-width: 0;
-    flex: 1 1 auto;
 }
 
 .chubby-mini-q-meta {
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
-    font-size: 10px;
-    color: rgba(182, 208, 240, 0.66);
+    color: rgba(182, 208, 240, 0.65);
     flex-shrink: 0;
 }
 
 .chubby-mini-actions {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 8px;
+    gap: 8px;
 }
 
 .chubby-mini-form {
-    position: relative;
-    z-index: 1;
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 10px 12px 12px;
-    padding: 6px 6px 6px 13px;
-    border-radius: 999px;
-    background: rgba(8, 13, 24, 0.56);
-    border: 1px solid rgba(230, 244, 255, 0.16);
-}
-
-.chubby-mini-form:focus-within {
-    border-color: rgba(125, 226, 255, 0.45);
+    padding: 4px 5px 4px 10px;
+    background: rgba(4, 8, 16, 0.64);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
 }
 
 #chubby-mini-input {
-    flex: 1 1 auto;
+    flex: 1;
     min-width: 0;
-    border: 0;
     background: transparent;
-    color: #ffffff;
-    font-size: 13px;
+    border: none;
     outline: none;
+    color: #ffffff;
+    font-family: 'Inter', sans-serif;
+    font-size: 12.5px;
 }
 
-#chubby-mini-input::placeholder {
-    color: rgba(182, 208, 240, 0.48);
-}
-
-.chubby-mini-mic-btn {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    color: rgba(220, 234, 255, 0.62);
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    font-size: 13px;
-    cursor: pointer;
-    flex-shrink: 0;
-}
-
-.chubby-mini-mic-btn[hidden] {
-    display: none;
-}
-
-.chubby-mini-mic-btn.is-live {
-    color: #4be2ff;
-    text-shadow: 0 0 10px rgba(75, 226, 255, 0.85);
-}
-
+.chubby-mini-mic-btn,
 .chubby-mini-send-btn {
     appearance: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    border: 1px solid rgba(230, 244, 255, 0.2);
-    background: rgba(255, 255, 255, 0.08);
-    color: #ffffff;
-    font-size: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    color: #e6f4ff;
+    font-family: inherit;
+    font-size: 10px;
+    padding: 5px 9px;
     cursor: pointer;
-    flex-shrink: 0;
-    transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
-    .chubby-wake-pill:hover {
-        border-color: rgba(230, 244, 255, 0.36);
-        color: #ffffff;
+/* ── Mobile & Coarse Pointer Hardening ───────────────────────────────────── */
+@media (max-width: 860px) {
+    #chubby-overlay {
+        padding: 0;
     }
-    .chubby-mini-icon-btn:hover,
-    .chubby-mini-q-btn:hover {
-        border-color: rgba(230, 244, 255, 0.3);
-        color: #ffffff;
+    .chubby-workbench {
+        width: 100%;
+        height: 100%;
+        border: none;
+        border-radius: 0;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
     }
-    .chubby-mini-send-btn:hover:not(:disabled) {
-        border-color: rgba(75, 226, 255, 0.5);
-        background: rgba(75, 226, 255, 0.18);
-        transform: scale(1.05);
+    .chubby-rail {
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 8px;
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+        gap: 6px;
+    }
+    .chubby-rail-top {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+        width: 100%;
+    }
+    .chubby-rail-brand {
+        display: none;
+    }
+    .chubby-rail-nav {
+        flex-direction: row;
+        gap: 4px;
+        width: 100%;
+    }
+    .chubby-rail-btn {
+        flex: 1 1 0;
+        justify-content: center;
+        padding: 6px 8px;
+        font-size: 9.5px;
+        letter-spacing: 0.12em;
+        border-left: 1px solid transparent;
+        gap: 5px;
+        white-space: nowrap;
+    }
+    .chubby-rail-btn.is-active {
+        border-left-color: rgba(255, 255, 255, 0.25);
+        border-color: rgba(230, 244, 255, 0.45);
+    }
+    .chubby-rail-foot {
+        flex-direction: row;
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+        padding-top: 0;
+        border-top: none;
+        gap: 5px;
+        width: 100%;
+    }
+    .chubby-rail-util {
+        width: auto;
+        padding: 4px 8px;
+        font-size: 9px;
+        letter-spacing: 0.1em;
+    }
+    .chubby-rail-util .chubby-hide-mob {
+        display: none;
+    }
+    #chubby-ask-pane,
+    #chubby-tags-pane,
+    #chubby-logbook-pane {
+        padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    }
+    #chubby-ask-pane[data-stage-mode="active"] .chubby-stage-header {
+        gap: 8px;
+    }
+    #chubby-ask-pane[data-stage-mode="active"] #chubby-bot-canvas {
+        width: 36px;
+        height: 36px;
+    }
+    .chubby-q-grid {
+        grid-template-columns: 1fr;
     }
 }
 
 @media (pointer: coarse) {
-    .chubby-wake-pill {
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-        background: rgba(6, 9, 16, 0.90);
-    }
+    #chubby-overlay,
+    .chubby-workbench,
+    #chubby-mini-modal,
     .chubby-mini-card {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
-        background: rgba(7, 11, 22, 0.86);
     }
-}
-
-@media (max-width: 600px) {
-    #chubby-mini-canvas {
-        width: 134px;
-        height: 134px;
+    #chubby-overlay {
+        background: rgba(4, 7, 14, 0.84);
+    }
+    .chubby-mini-card {
+        background: rgba(5, 9, 17, 0.88);
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .chubby-wake-dot {
-        animation: none !important;
-    }
-    .chubby-mini-card {
+    #chubby-overlay,
+    .chubby-workbench,
+    #chubby-bot-canvas {
         transition: opacity 0.18s ease !important;
         transform: none !important;
     }
-    .chubby-mini-whisper.is-thinking .chubby-thinking-text {
-        animation: none !important;
-        color: #d8b4fe;
-    }
 }
 
-html.fx-effects-off .chubby-wake-dot {
-    animation: none !important;
+@keyframes chubby-shimmer {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
 }
-html.fx-effects-off .chubby-mini-card {
-    transition: opacity 0.18s ease !important;
-    transform: none !important;
+
+@keyframes chubby-dot-pulse {
+    0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+    40% { opacity: 1; transform: scale(1.1); }
 }
-html.fx-effects-off .chubby-mini-whisper.is-thinking .chubby-thinking-text {
-    animation: none !important;
-    color: #d8b4fe;
+
+@keyframes chubby-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
 }

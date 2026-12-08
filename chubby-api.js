@@ -577,12 +577,15 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
  * Falls back to gemini-2.5-flash (no thinkingConfig) if Hydrogen is unavailable.
  */
 export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolDeclarations, executeTool, {
-    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 4,
+    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 4, conversationHistory = [],
 } = {}) {
     if (!apiKey) throw new ChubbyApiError('Missing API key.', { code: 'NO_KEY' });
     if (!isOnline()) throw new ChubbyApiError('Offline.', { code: 'OFFLINE' });
 
-    const contents = [{ role: 'user', parts: [{ text: String(userPrompt || '') }] }];
+    const priorTurns = Array.isArray(conversationHistory)
+        ? conversationHistory.slice(-6).filter(t => t && (t.role === 'user' || t.role === 'model') && Array.isArray(t.parts) && t.parts.length > 0)
+        : [];
+    const contents = [...priorTurns, { role: 'user', parts: [{ text: String(userPrompt || '') }] }];
     let modelId = 'gemini-4-hydrogen';
     let useThinking = true;
     let text = '';
@@ -636,7 +639,7 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
                 if (modelId !== 'gemini-4-hydrogen') throw err;
                 // Different models use different signatures; restart on fallback model.
                 modelId = 'gemini-2.5-flash';
-                contents.length = 1;
+                contents.length = priorTurns.length + 1;
                 toolCalls.length = 0;
                 data = await call();
             }
@@ -650,14 +653,23 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
 
         contents.push(content); // verbatim, thoughtSignature intact
         const responseParts = [];
+        const inlineImages = [];
         for (const p of calls) {
             const { name, args } = p.functionCall;
             if (typeof onStatus === 'function') onStatus(name, args);
             let result;
             try { result = await executeTool(name, args || {}); }
             catch (e) { result = { error: String(e && e.message || e) }; }
+            if (result && result._inlineImage && result._inlineImage.mimeType && result._inlineImage.data) {
+                inlineImages.push(result._inlineImage);
+                const { _inlineImage: _omit, ...cleanResult } = result;
+                result = cleanResult;
+            }
             toolCalls.push({ name, args: args || {}, result });
             responseParts.push({ functionResponse: { name, response: { result } } });
+        }
+        for (const img of inlineImages) {
+            responseParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
         }
         contents.push({ role: 'user', parts: responseParts });
     }

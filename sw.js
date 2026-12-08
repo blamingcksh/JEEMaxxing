@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v182 â€” CHUBBY Custom Timed Blitz, Practice History Tab & Core Vault SR Parity
-const VERSION = 'jeemax-v185';
+// v186 — Chubby Obsidian Workbench, Universal Study Tags & Void Schedule Calendar
+const VERSION = 'jeemax-v186';
 
 const SHELL = [
   './',
@@ -65,6 +65,10 @@ const SHELL = [
   './chubby-engine.js',
   './chubby-api.js',
   './chubby-actions.js',
+  './study-tags.js',
+  './selection-bar.js',
+  './schedule-calendar.js',
+  './schedule-calendar.css',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',

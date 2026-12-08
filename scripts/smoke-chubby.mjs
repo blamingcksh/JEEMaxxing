@@ -344,8 +344,8 @@ console.log('── [7] Chubby Complete: unsolved/ELO queries, telemetry, action
     const nav = act.parseFastAction('open mock studio', null, snap);
     ok(nav && nav.tier === 1 && nav.kind === 'navigate_app', 'Tier 1 navigation parsed without API');
     const tag = act.parseFastAction('tag these as trap-check', { questionIds: ['u1', 'u2'] }, snap);
-    ok(tag && tag.tier === 2 && tag.kind === 'bulk_tag_questions' && tag.questionIds.length === 2, 'Tier 2 bulk tag parsed from working set');
-    ok(Array.isArray(act.CHUBBY_TOOL_DECLARATIONS) && act.CHUBBY_TOOL_DECLARATIONS.length >= 10, 'tool declarations exported');
+    ok(tag && tag.tier === 2 && tag.kind === 'tag_questions' && tag.questionIds.length === 2, 'Tier 2 study tag parsed from working set');
+    ok(Array.isArray(act.CHUBBY_TOOL_DECLARATIONS) && act.CHUBBY_TOOL_DECLARATIONS.length >= 12, 'tool declarations exported');
 
     console.log('── [8] Hey Chubby Wake Phrase Matching ──');
     const w1 = eng.matchWakePhrase('Hey Chubby');
@@ -358,6 +358,141 @@ console.log('── [7] Chubby Complete: unsolved/ELO queries, telemetry, action
     ok(w4.matched === false && w4.command === '', 'matchWakePhrase ignores unrelated speech');
     const w5 = eng.matchWakePhrase('');
     ok(w5.matched === false && w5.command === '', 'matchWakePhrase handles empty string safely');
+}
+
+console.log('── [9] Study Tags, Temporal Canonicalization & Post-Creation Schedule ──');
+{
+    const st = await import('../study-tags.js');
+    const dec8 = Date.parse('2026-12-08T14:00:00Z');
+    const dec9 = Date.parse('2026-12-09T14:00:00Z');
+
+    const pTmrw = st.parseIntelligentTagDate('complete by tomorrow', { nowMs: dec8, todayKey: '2026-12-08' });
+    ok(pTmrw.isScheduled && pTmrw.dueDate === '2026-12-09' && pTmrw.canonicalName === 'Complete by Dec 9',
+        `parseIntelligentTagDate canonicalizes tomorrow on Dec 8 -> "${pTmrw.canonicalName}" (${pTmrw.dueDate})`);
+
+    const pToday = st.parseIntelligentTagDate('revise today', { nowMs: dec8, todayKey: '2026-12-08' });
+    ok(pToday.isScheduled && pToday.dueDate === '2026-12-08' && pToday.canonicalName === 'Revise Dec 8',
+        `parseIntelligentTagDate canonicalizes today -> "${pToday.canonicalName}"`);
+
+    const pExam = st.parseIntelligentTagDate('drill before exam', { nowMs: dec8, todayKey: '2026-12-08', examDate: '2027-01-22' });
+    ok(pExam.isScheduled && pExam.dueDate === '2027-01-21', 'parseIntelligentTagDate handles "before exam"');
+
+    // Non-collision across days for "complete by tomorrow"
+    let tags = [];
+    const r1 = st.upsertStudyTag(tags, { name: 'complete by tomorrow', questionIds: ['q_hist_solved', 'q_unsolved'], nowMs: dec8, todayKey: '2026-12-08' });
+    tags = r1.tags;
+    const r2 = st.upsertStudyTag(tags, { name: 'complete by tomorrow', questionIds: ['q_unsolved'], nowMs: dec9, todayKey: '2026-12-09' });
+    tags = r2.tags;
+    ok(tags.length === 2 && r1.tag.dueDate === '2026-12-09' && r2.tag.dueDate === '2026-12-10',
+        'upsertStudyTag prevents collision between "complete by tomorrow" created on Dec 8 vs Dec 9');
+
+    // Multi-tag membership + O(1) map + zero Cortex q.tags pollution
+    const r3 = st.upsertStudyTag(tags, { name: 'Torque Traps', questionIds: ['q_hist_solved'], nowMs: dec8, todayKey: '2026-12-08' });
+    tags = r3.tags;
+    const tagMap = st.buildQuestionTagMap(tags);
+    ok(tagMap.get('q_hist_solved')?.length === 2 && tagMap.get('q_unsolved')?.length === 2,
+        'buildQuestionTagMap builds O(1) multi-tag lookup map cleanly');
+
+    // Post-creation completion semantics: historically solved BEFORE tag creation must NOT count as done!
+    const qHist = {
+        id: 'q_hist_solved',
+        subject: 'physics',
+        chapter: 'Rotational Mechanics',
+        status: 'solved',
+        lastSolvedAt: dec8 - 3600000, // solved 1 hour BEFORE tag creation
+        tags: ['Torque'],
+        historyLogs: [{ timestamp: new Date(dec8 - 3600000).toISOString(), result: 'correct' }],
+    };
+    const qUnsolved = { id: 'q_unsolved', subject: 'maths', chapter: 'Calculus', status: 'unsolved', tags: [] };
+    const idxBefore = st.buildScheduleIndex(tags, [qHist, qUnsolved], '2026-12-09', []);
+    const dec9BucketBefore = idxBefore.byDate.get('2026-12-09');
+    ok(dec9BucketBefore && dec9BucketBefore.total === 2 && dec9BucketBefore.doneCount === 0,
+        'buildScheduleIndex does NOT count pre-tag historical solve as done (0/2)');
+    ok(qHist.tags.length === 1 && qHist.tags[0] === 'Torque', 'Cortex q.tags untouched by Study Tags');
+
+    // Solving post-tag OR completing in a Blitz post-tag marks done
+    const qHistDone = { ...qHist, lastSolvedAt: dec8 + 60000 };
+    const blitzAfter = [{ sessionId: 'b1', startedAt: dec8 + 120000, endedAt: dec8 + 180000, items: [{ qid: 'q_unsolved', result: 'correct' }] }];
+    const idxAfter = st.buildScheduleIndex(tags, [qHistDone, qUnsolved], '2026-12-09', blitzAfter);
+    const dec9BucketAfter = idxAfter.byDate.get('2026-12-09');
+    ok(dec9BucketAfter && dec9BucketAfter.total === 2 && dec9BucketAfter.doneCount === 2,
+        'buildScheduleIndex marks done ONLY when solved/blitzed >= tag creation (2/2)');
+
+    // Overdue rollup when todayKey moves past 2026-12-09 and items are unfinished
+    const idxOverdue = st.buildScheduleIndex(tags, [qHist, qUnsolved], '2026-12-10', []);
+    ok(idxOverdue.overdueCount === 2 && idxOverdue.dueTodayCount === 1,
+        `buildScheduleIndex tracks overdue (${idxOverdue.overdueCount}) & dueToday (${idxOverdue.dueTodayCount}) cleanly`);
+
+    // Union merge
+    const merged = st.mergeStudyTags([r1.tag], [r2.tag, r3.tag]);
+    ok(merged.length === 3, 'mergeStudyTags combines remote and local tags without loss');
+}
+
+console.log('── [10] Pass 2: Study Tag Queries, Schedule Intent, Clean Citations & Lock-In Args ──');
+{
+    const eng = await import('../chubby-engine.js');
+    const act = await import('../chubby-actions.js');
+    const st = await import('../study-tags.js');
+
+    const { tags } = st.upsertStudyTag([], {
+        name: 'complete by tomorrow',
+        questionIds: ['jee-phys-rot-q1'],
+        nowMs: NOW,
+        todayKey: '2026-12-07',
+    });
+    const snap = {
+        questions: fixtureQuestions,
+        chapters: { physics: ['Rotational Mechanics', 'Electrostatics'] },
+        studyTags: tags,
+        elo: { physics: 1250, chemistry: 1200, maths: 1200, global: 1220 },
+        mocks: [],
+        dailyHistory: [],
+        nowMs: NOW,
+        todayKey: '2026-12-07',
+        _rawPrompt: 'what is on my schedule tomorrow?',
+    };
+    const rTag = eng.routeLocally('show questions tagged Complete by Dec 8', { chapters: ['Rotational Mechanics'], studyTags: tags });
+    ok(rTag.filters.studyTag === 'Complete by Dec 8', `local router matches studyTag (${rTag.filters.studyTag})`);
+    const qrTag = eng.executeQuery(rTag.filters, snap);
+    ok(qrTag.rows.length === 1 && qrTag.rows[0].id === 'jee-phys-rot-q1' && qrTag.rows[0].studyTags.length === 1,
+        'executeQuery filters by studyTag and attaches O(1) studyTags onto rows');
+
+    const rSched = eng.routeLocally('what is on my schedule tomorrow?', { chapters: [], studyTags: tags });
+    ok(rSched.filters.intent === 'schedule_status', 'local router classifies schedule prompt as schedule_status');
+    const qrSched = eng.executeQuery(rSched.filters, snap);
+    ok(qrSched.scheduleView && qrSched.scheduleView.totalScheduledCount === 1 && qrSched.rows.length === 1,
+        'executeQuery schedule_status returns scheduled questions for card grid');
+
+    const cleanVal = eng.validateSynthesis('Check [jee-phys-rot-q1] and skip [jee-phys-fake-q999] now.', ['jee-phys-rot-q1']);
+    ok(cleanVal.cleanText === 'Check [jee-phys-rot-q1] and skip now.' && !cleanVal.cleanText.includes('unverified ref removed'),
+        `validateSynthesis strips hallucinated IDs cleanly without ugly markers (got "${cleanVal.cleanText}")`);
+
+    // Lock-In duration forwarding check
+    let capturedCtx = null;
+    const fakeWin = {
+        POMO_API: { getLockinSession: () => null },
+        openLockinSetupModal: (_mode, ctx) => { capturedCtx = ctx; return true; },
+    };
+    const timerCmd = act.parseFastAction('start a 50m physics timer', null, snap);
+    const execRes = await act.executeChubbyAction(timerCmd, fakeWin);
+    ok(execRes.ok && capturedCtx && capturedCtx.studyMins === 50 && capturedCtx.subject === 'physics',
+        'control_pomodoro forwards explicit studyMins=50 & subject=physics to openLockinSetupModal');
+
+    // Dissect prompt routes to agent_action (for inspect_question tool)
+    const rDissect = eng.routeLocally('dissect my mistake on this question', { chapters: ['Rotational Mechanics'], studyTags: tags });
+    ok(rDissect.filters.intent === 'agent_action',
+        `routeLocally routes question dissection prompts to agent_action (got ${rDissect.filters.intent})`);
+
+    // Multi-turn Hydrogen synthesis history forwarding
+    const reqWithHist = eng.buildHydrogenRequest('why was q1 slow?', { evidenceQids: ['jee-phys-rot-q1'], pack: { questions: [] } }, {
+        thinkingLevel: 'LOW',
+        conversationHistory: [
+            { role: 'user', parts: [{ text: 'show slow rot questions' }] },
+            { role: 'model', parts: [{ text: 'Found 1 slow rotational question.' }] },
+        ],
+    });
+    ok(reqWithHist.contents.length === 3 && reqWithHist.contents[0].role === 'user' && reqWithHist.contents[1].role === 'model',
+        `buildHydrogenRequest prepends multi-turn conversationHistory cleanly (${reqWithHist.contents.length} turns)`);
 }
 
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);

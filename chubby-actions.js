@@ -14,6 +14,7 @@ import {
     isMockQuestion,
     setChapterWeightOverride,
     getDueStatus,
+    todayLocalKey,
 } from './storage.js';
 import {
     executeQuery,
@@ -22,6 +23,11 @@ import {
     formatDurationCompact,
     isQuestionSolvedOrLogged,
 } from './chubby-engine.js';
+import {
+    upsertStudyTag,
+    parseIntelligentTagDate,
+    buildQuestionTagMap,
+} from './study-tags.js';
 
 // ── Gemini 4 Hydrogen Native Function Declarations ───────────────────────────
 
@@ -158,6 +164,39 @@ export const CHUBBY_TOOL_DECLARATIONS = [
             required: ['date'],
         },
     },
+    {
+        name: 'tag_questions',
+        description: 'Tier 2 (with Undo): Create or assign a universal Study Tag (including intelligent date phrases like "complete by tomorrow" which auto-schedule onto the Void Calendar) to matching questions.',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                questionIds: { type: 'ARRAY', items: { type: 'STRING' } },
+                tag: { type: 'STRING', description: 'Study tag name or temporal schedule phrase (e.g. "Torque Traps" or "complete by tomorrow")' },
+            },
+            required: ['questionIds', 'tag'],
+        },
+    },
+    {
+        name: 'inspect_question',
+        description: 'Inspect full text, mistake notes, friction history, study tags, and diagram image for an already-attempted/Vault question. Strictly redacts unsolved questions.',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                questionId: { type: 'STRING', description: 'Question ID to inspect' },
+            },
+            required: ['questionId'],
+        },
+    },
+    {
+        name: 'open_schedule',
+        description: 'Open the Void Schedule Calendar overlay, optionally focused on a YYYY-MM-DD date.',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                date: { type: 'STRING', description: 'Optional YYYY-MM-DD date' },
+            },
+        },
+    },
 ];
 
 // ── Undo Stack (In-Memory Session Snapshots) ─────────────────────────────────
@@ -257,6 +296,10 @@ export function parseFastAction(prompt, workingSet = null, dataSnapshot = {}) {
 
     // 3. Tier 1 — Navigation & Theme
     if (/^(?:open|go\s+to|switch\s+to|show)\b/i.test(low) && !/\bquestions?\b/i.test(low)) {
+        if (/\b(schedule|calendar)\b/i.test(low)) {
+            const pDate = parseIntelligentTagDate(clean, { todayKey: todayLocalKey(), examDate: dataSnapshot.examDate || null });
+            return { tier: 1, kind: 'open_schedule', date: pDate.dueDate || null, summary: 'Opened Void Schedule Calendar.' };
+        }
         if (/\b(vault|error\s*matrix|mistakes\s*tab)\b/i.test(low)) {
             return { tier: 1, kind: 'navigate_app', target: 'errors', subject: subj, summary: 'Opened The Vault.' };
         }
@@ -343,24 +386,27 @@ export function parseFastAction(prompt, workingSet = null, dataSnapshot = {}) {
     }
 
     // 6. Tier 2 — Confirmable Mutations (with Undo)
-    const tagMatch = clean.match(/\b(?:tag|label)\s+(?:them|these|those|all|matching)\s+(?:as\s+)?["'`]?([A-Za-z0-9_.: -]{2,36})["'`]?/i)
-        || clean.match(/\badd\s+tag\s+["'`]?([A-Za-z0-9_.: -]{2,36})["'`]?\s+to\s+(?:them|these|those|all)/i);
-    if (tagMatch) {
-        const tag = tagMatch[1].trim();
-        const ids = (workingSet && Array.isArray(workingSet.questionIds)) ? workingSet.questionIds.slice(0, 20) : [];
+    const schedMatch = clean.match(/\b(?:schedule|tag|add)\s+(?:them|these|those|all|matching)\s+(?:to|as|for)\s+["'`]?([A-Za-z0-9_.: /'-]{2,54})["'`]?/i)
+        || clean.match(/\b(?:tag|label)\s+(?:them|these|those|all|matching)\s+(?:as\s+)?["'`]?([A-Za-z0-9_.: /'-]{2,54})["'`]?/i)
+        || clean.match(/\badd\s+tag\s+["'`]?([A-Za-z0-9_.: /'-]{2,54})["'`]?\s+to\s+(?:them|these|those|all)/i);
+    if (schedMatch) {
+        const tag = schedMatch[1].trim();
+        const ids = (workingSet && Array.isArray(workingSet.questionIds)) ? workingSet.questionIds.slice(0, 30) : [];
         if (ids.length === 0) {
             return {
                 tier: 3,
                 kind: 'refused',
                 title: 'NO ACTIVE SELECTION',
-                summary: 'Query a set of questions first before bulk-tagging "them".',
+                summary: 'Query or hold-select a set of questions first before tagging "them".',
             };
         }
+        const parsedDate = parseIntelligentTagDate(tag, { todayKey: todayLocalKey(), examDate: dataSnapshot.examDate || null });
+        const schedNote = parsedDate.isScheduled ? ` Scheduled for ${parsedDate.label} (${parsedDate.dueDate}).` : '';
         return {
             tier: 2,
-            kind: 'bulk_tag_questions',
-            title: `Tag ${ids.length} question${ids.length === 1 ? '' : 's'}`,
-            summary: `Add tag "${tag}" to ${ids.length} matching question(s). Undo available for 10s.`,
+            kind: 'tag_questions',
+            title: `Study Tag ${ids.length} question${ids.length === 1 ? '' : 's'}`,
+            summary: `Assign "${parsedDate.canonicalName}" to ${ids.length} question(s).${schedNote} Undo available for 10s.`,
             questionIds: ids,
             tag,
         };
@@ -484,14 +530,9 @@ export async function executeChubbyAction(action, deps = null) {
         const act = action.action;
         try {
             const lockin = w.POMO_API?.getLockinSession?.();
-            const hasClassicDom = typeof document !== 'undefined' && Boolean(document.getElementById('pomo-subject'));
             if (act === 'pause') {
                 if (lockin && lockin.active) {
                     return { ok: false, summary: 'Lock-In blocks cannot be paused mid-session.' };
-                }
-                if (hasClassicDom) {
-                    w.pauseTimer?.();
-                    return { ok: true, closeOverlay: false, summary: 'Focus timer paused.' };
                 }
                 return { ok: false, summary: 'No active timer to pause.' };
             }
@@ -500,20 +541,12 @@ export async function executeChubbyAction(action, deps = null) {
                     w.stayLockedIn?.();
                     return { ok: true, closeOverlay: true, summary: 'Resumed Lock-In block.' };
                 }
-                if (hasClassicDom) {
-                    w.resumeTimer?.();
-                    return { ok: true, closeOverlay: false, summary: 'Focus timer resumed.' };
-                }
                 return { ok: false, summary: 'No paused timer to resume.' };
             }
             if (act === 'skip_break') {
                 if (lockin && lockin.active && lockin.phase === 'BREAK') {
                     w.skipLockinRest?.();
                     return { ok: true, closeOverlay: true, summary: 'Skipped Lock-In break.' };
-                }
-                if (hasClassicDom) {
-                    w.skipBreak?.();
-                    return { ok: true, closeOverlay: false, summary: 'Skipped break.' };
                 }
                 return { ok: false, summary: 'No active break to skip.' };
             }
@@ -523,29 +556,24 @@ export async function executeChubbyAction(action, deps = null) {
                     w.addLockinRest?.(mins);
                     return { ok: true, closeOverlay: false, summary: `Added ${mins}m to break.` };
                 }
-                if (hasClassicDom) {
-                    w.addBreakTime?.(mins);
-                    return { ok: true, closeOverlay: false, summary: `Added ${mins}m to break.` };
-                }
                 return { ok: false, summary: 'No active break to extend.' };
             }
             if (act === 'start') {
                 const work = Math.max(5, Math.min(180, Number(action.workMinutes) || 25));
                 const brk = Math.max(1, Math.min(60, Number(action.breakMinutes) || 5));
                 const subj = action.subject || 'physics';
-                if (hasClassicDom) {
-                    w.popSetSubject?.(subj);
-                    w.setPomoPreset?.(work, brk);
-                    w.startTimer?.();
-                    return { ok: true, closeOverlay: false, summary: `Started ${work}/${brk} ${subj.toUpperCase()} timer.` };
-                }
                 if (typeof w.openLockinSetupModal === 'function') {
                     const onConfirm = typeof w.__launchLockinScope === 'function'
                         ? (sess) => w.__launchLockinScope(sess)
                         : undefined;
-                    const opened = w.openLockinSetupModal('flow', { subject: subj }, onConfirm);
+                    const opened = w.openLockinSetupModal('flow', {
+                        subject: subj,
+                        chapter: action.chapter || '',
+                        studyMins: work,
+                        breakMins: brk,
+                    }, onConfirm);
                     if (opened) {
-                        return { ok: true, closeOverlay: true, summary: `Opened Lock-In setup for ${subj.toUpperCase()}.` };
+                        return { ok: true, closeOverlay: true, summary: `Opened Lock-In setup (${work}/${brk} ${subj.toUpperCase()}).` };
                     }
                 }
                 return { ok: false, summary: 'Lock-In timer setup unavailable.' };
@@ -553,6 +581,86 @@ export async function executeChubbyAction(action, deps = null) {
         } catch (err) {
             return { ok: false, summary: err?.message || 'Timer command failed.' };
         }
+    }
+
+    if (kind === 'open_schedule') {
+        if (w.VoidSchedule && typeof w.VoidSchedule.open === 'function') {
+            w.VoidSchedule.open({ date: action.date || null });
+            return { ok: true, closeOverlay: true, summary: action.date ? `Opened Void Schedule (${action.date}).` : 'Opened Void Schedule Calendar.' };
+        }
+        return { ok: false, summary: 'Void Schedule Calendar unavailable.' };
+    }
+
+    if (kind === 'inspect_question') {
+        const qid = String(action.questionId || '').trim();
+        const q = (AppState.questionBank || []).find(item => item && String(item.id) === qid);
+        if (!q) return { ok: false, summary: `Question ${qid} not found.` };
+        const solved = isQuestionSolvedOrLogged(q);
+        const tagMap = buildQuestionTagMap(AppState.studyTags || []);
+        const stags = (tagMap.get(qid) || []).map(t => ({ name: t.name, dueDate: t.dueDate }));
+        if (!solved) {
+            return {
+                ok: true,
+                questionId: qid,
+                redacted: true,
+                chapter: q.chapter || 'General',
+                subject: normSubjKey(q.subject),
+                qElo: q.qElo || null,
+                studyTags: stags,
+                extractedText: '[REDACTED_UNSOLVED]',
+            };
+        }
+        let inlineImg = null;
+        const rawUrl = q.imageDataUrl || q.diagramImageUrl || '';
+        const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(rawUrl);
+        if (m) inlineImg = { mimeType: m[1], data: m[2] };
+        return {
+            ok: true,
+            questionId: qid,
+            redacted: false,
+            chapter: q.chapter || 'General',
+            subject: normSubjKey(q.subject),
+            status: q.status,
+            timeTaken: q.timeTaken || 0,
+            errorReason: q.errorReason || null,
+            mistakeNote: q.mistakeNote || null,
+            cortexTags: Array.isArray(q.tags) ? q.tags : [],
+            studyTags: stags,
+            extractedText: q.extractedText || '',
+            historyLogs: Array.isArray(q.historyLogs) ? q.historyLogs.slice(-5) : [],
+            _inlineImage: inlineImg,
+        };
+    }
+
+    if (kind === 'tag_questions') {
+        const ids = Array.from(new Set((Array.isArray(action.questionIds) ? action.questionIds : []).slice(0, 30).map(String).filter(Boolean)));
+        const tagName = String(action.tag || '').trim().slice(0, 64);
+        if (!ids.length || !tagName) return { ok: false, summary: 'Missing question IDs or study tag name.' };
+        const prevSnapshot = JSON.parse(JSON.stringify(AppState.studyTags || []));
+        const { tags: nextTags, tag } = upsertStudyTag(AppState.studyTags || [], {
+            name: tagName,
+            questionIds: ids,
+            nowMs: Date.now(),
+            todayKey: todayLocalKey(),
+            examDate: AppState.examDate || null,
+        });
+        AppState.studyTags = nextTags;
+        try { if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('jmax:study-tags-changed')); } catch (_) {}
+        const undoId = _recordUndoSnapshot(`Study Tag "${tag.name}"`, async () => {
+            AppState.studyTags = prevSnapshot;
+            try { if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('jmax:study-tags-changed')); } catch (_) {}
+            saveAllAsync().catch(() => {});
+            await flushSaves().catch(() => {});
+        });
+        saveAllAsync().catch(() => {});
+        flushSaves().catch(() => {});
+        const schedMsg = tag && tag.dueDate ? ` (scheduled ${tag.dueDate})` : '';
+        return {
+            ok: true,
+            closeOverlay: false,
+            undoId,
+            summary: `Tagged ${ids.length} question(s) under "${tag ? tag.name : tagName}"${schedMsg}.`,
+        };
     }
 
     if (kind === 'open_daily_bounty') {

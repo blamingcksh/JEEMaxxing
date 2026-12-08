@@ -26,6 +26,12 @@ import {
     cortexPriority,
 } from './cortex.js';
 import { getChapterWeight } from './chapter-weights.js';
+import {
+    buildQuestionTagMap,
+    buildScheduleIndex,
+    parseIntelligentTagDate,
+    formatShortDateLabel,
+} from './study-tags.js';
 
 export const CHUBBY_INTENTS = [
     'find_questions',
@@ -41,6 +47,7 @@ export const CHUBBY_INTENTS = [
     'focus_status',
     'bounty_status',
     'chubby_practice_summary',
+    'schedule_status',
     'explain',
     'plan',
     'compare',
@@ -62,6 +69,7 @@ export const DEFAULT_FILTERS = Object.freeze({
     questionType: 'any',
     tierFilter: 'any',
     mistakeTag: 'any',
+    studyTag: 'any',
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -381,6 +389,7 @@ export function buildRouterPayload(prompt, opts = {}) {
                     focus_status: 'User asks about today\'s Pomodoro / deep-work blocks, streaks, or forfeits.',
                     bounty_status: 'User asks about today\'s Daily Bounty boss question or bounty status.',
                     chubby_practice_summary: 'User asks about summary stats of their Chubby Blitz sessions.',
+                    schedule_status: 'User asks what questions are scheduled on their calendar / Study Tags today, tomorrow, or overdue.',
                     explain: 'User asks WHY something is happening or asks to explain a pattern/mistake.',
                     plan: 'User asks for a study plan, schedule, or priority strategy.',
                     compare: 'User asks to compare two time windows, subjects, or chapters with reasoning.',
@@ -548,6 +557,7 @@ export function parseRouterResponse(apiResponse, opts = {}) {
         questionType: qTypeAns.choice || 'any',
         tierFilter: tierAns.choice || 'any',
         mistakeTag: rawTag,
+        studyTag: 'any',
     };
 
     const refinesPrev = Boolean(
@@ -613,6 +623,7 @@ function mergeFiltersWithPrev(prev, next) {
     if (next.questionType && next.questionType !== 'any') merged.questionType = next.questionType;
     if (next.tierFilter && next.tierFilter !== 'any') merged.tierFilter = next.tierFilter;
     if (next.mistakeTag && next.mistakeTag !== 'any') merged.mistakeTag = next.mistakeTag;
+    if (next.studyTag && next.studyTag !== 'any') merged.studyTag = next.studyTag;
     if (next.sort) merged.sort = next.sort;
     return merged;
 }
@@ -714,6 +725,23 @@ export function routeLocally(prompt, opts = {}) {
         }
     }
 
+    // Study Tag detection (matches existing studyTags by name or explicit "tagged <name>")
+    const studyTags = Array.isArray(opts.studyTags) ? opts.studyTags : [];
+    if (studyTags.length > 0) {
+        const sortedSt = [...studyTags].filter(t => t && t.name).sort((a, b) => b.name.length - a.name.length);
+        for (const st of sortedSt) {
+            const sn = String(st.name).toLowerCase();
+            if (sn.length >= 3 && low.includes(sn)) {
+                filters.studyTag = st.name;
+                break;
+            }
+        }
+    }
+    if (filters.studyTag === 'any') {
+        const taggedM = text.match(/\b(?:tagged|in\s+tag|study\s+tag)\s+["'`]?([A-Za-z0-9_.: /'-]{2,48})["'`]?/i);
+        if (taggedM) filters.studyTag = taggedM[1].trim();
+    }
+
     // Chapter match
     const matchedChap = findBestChapterMatch(low, chapters);
     if (matchedChap) filters.chapter = matchedChap;
@@ -765,9 +793,15 @@ export function routeLocally(prompt, opts = {}) {
 
     // Intent classification
     const hasCompoundAction = /\b(find|pick|tag|set|build|start|run|launch|open|purge|update)\b.*\b(and|then)\b.*\b(tag|set|build|start|run|launch|open|blitz|timer|duel|mock)\b/i.test(low);
-    const wantsReasoning = /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
-    if (hasCompoundAction) {
+    const isDissectAsk = /\b(dissect|inspect|walk\s+me\s+through)\b.*\b(question|mistake|problem|diagram|this|that)\b/i.test(low)
+        || /\bexplain\s+(?:this|that|my)\s+(?:question|mistake|problem)\b/i.test(low);
+    const isScheduleRead = /\b(on\s+my\s+schedule|my\s+schedule|calendar|scheduled)\b/i.test(low)
+        || (/\b(due|complete\s+by)\b/i.test(low) && /\b(today|tomorrow|weekend|overdue)\b/i.test(low));
+    const wantsReasoning = !isScheduleRead && /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
+    if (hasCompoundAction || isDissectAsk) {
         filters.intent = 'agent_action';
+    } else if (isScheduleRead) {
+        filters.intent = 'schedule_status';
     } else if (wantsReasoning) {
         if (/\b(plan|schedule|next \d+ hour|target|strategy)\b/i.test(low)) filters.intent = 'plan';
         else if (/\b(compare|vs|versus|changed)\b/i.test(low)) filters.intent = 'compare';
@@ -968,7 +1002,7 @@ function questionSortValue(q, metric, chapterAvgMap, weightMaps = {}, nowMs = Da
     return tt;
 }
 
-function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now()) {
+function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now(), studyTagMap = null) {
     const subj = normSubjKey(q.subject);
     const ch = (q.chapter && String(q.chapter).trim()) || 'Uncategorized';
     const chAvgSecs = chapterAvgMap.get(`${subj}::${ch}`) || 0;
@@ -980,6 +1014,7 @@ function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now()) {
     const rawSnippet = solved ? String(q.extractedText || '').replace(/\s+/g, ' ').trim() : '';
     const snippet = rawSnippet.length > 140 ? rawSnippet.slice(0, 137) + '...' : rawSnippet;
     const wrongLogs = Array.isArray(q.historyLogs) ? q.historyLogs.filter(l => l && l.result === 'incorrect').length : 0;
+    const stags = studyTagMap instanceof Map ? (studyTagMap.get(String(q.id)) || []) : [];
     return {
         id: String(q.id),
         subject: subj,
@@ -995,6 +1030,7 @@ function mapQuestionRow(q, chapterAvgMap, weightMaps = {}, nowMs = Date.now()) {
         questionType: String(q.type || 'text').toLowerCase(),
         errorReason: q.errorReason || null,
         tags: Array.isArray(q.tags) ? q.tags.slice(0, 6) : [],
+        studyTags: stags.map(t => ({ id: t.id, name: t.name, dueDate: t.dueDate || null })),
         dueStatus: due.status,
         dueLabel: due.label,
         isSolved: solved,
@@ -1123,13 +1159,25 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     const nonMockQuestions = rawQuestions.filter(q => !isMockQuestion(q));
     const allQuestions = includeMocks ? rawQuestions : nonMockQuestions;
 
-    // 1. Base scope: subject + range + tier + mistakeTag + questionType
+    const studyTags = Array.isArray(dataSnapshot.studyTags) ? dataSnapshot.studyTags : [];
+    const studyTagMap = buildQuestionTagMap(studyTags);
+    const targetStudyTagNeedle = (filters.studyTag && filters.studyTag !== 'any')
+        ? String(filters.studyTag).toLowerCase().trim()
+        : null;
+
+    // 1. Base scope: subject + range + tier + mistakeTag + questionType + studyTag
     const scopedQuestions = allQuestions.filter(q => {
         if (filters.subject !== 'any' && normSubjKey(q.subject) !== filters.subject) return false;
         if (!matchesRangeFilter(q, filters.range, { todayKey, nowMs, mesocycleStartMs })) return false;
         if (!matchesTierFilter(q, filters.tierFilter)) return false;
         if (!matchesMistakeTag(q, filters.mistakeTag)) return false;
         if (!matchesQuestionType(q, filters.questionType)) return false;
+        if (targetStudyTagNeedle) {
+            const qStags = studyTagMap.get(String(q.id)) || [];
+            if (!qStags.some(t => t.name.toLowerCase() === targetStudyTagNeedle || t.name.toLowerCase().includes(targetStudyTagNeedle))) {
+                return false;
+            }
+        }
         return true;
     });
 
@@ -1275,9 +1323,42 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         timeLimitSecs: Number(rawBounty.timeLimit) || 180,
     } : null;
     const practiceSummaryView = buildPracticeSummaryView(dataSnapshot.chubbyPractices);
+    let scheduleView = null;
+    let effectiveRowsPool = sortedQuestions;
+    if (filters.intent === 'schedule_status') {
+        const schedIdx = buildScheduleIndex(studyTags, nonMockQuestions, todayKey, dataSnapshot.chubbyPractices || []);
+        const parsedTarget = parseIntelligentTagDate(String(dataSnapshot._rawPrompt || ''), {
+            nowMs,
+            todayKey,
+            examDate: dataSnapshot.examDate || null,
+        });
+        const focusKey = parsedTarget.dueDate || todayKey;
+        const focusBucket = schedIdx.byDate.get(focusKey) || null;
+        const focusEntries = focusBucket ? focusBucket.entries : [];
+        const fallbackEntries = focusEntries.length > 0
+            ? focusEntries
+            : Array.from(schedIdx.byDate.values()).flatMap(b => b.entries);
+        scheduleView = {
+            focusDateKey: focusKey,
+            focusDateLabel: formatShortDateLabel(focusKey),
+            dueTodayCount: schedIdx.dueTodayCount,
+            overdueCount: schedIdx.overdueCount,
+            totalScheduledCount: schedIdx.totalScheduledCount,
+            focusTotal: focusBucket ? focusBucket.total : 0,
+            focusDone: focusBucket ? focusBucket.doneCount : 0,
+            upcomingDays: Array.from(schedIdx.byDate.values())
+                .filter(b => b.dateKey >= todayKey)
+                .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+                .slice(0, 7)
+                .map(b => ({ dateKey: b.dateKey, label: formatShortDateLabel(b.dateKey), total: b.total, doneCount: b.doneCount })),
+        };
+        if (fallbackEntries.length > 0) {
+            effectiveRowsPool = fallbackEntries.map(e => e.question);
+        }
+    }
 
     // 8. Build headline & subtitle
-    const rows = sortedQuestions.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap, weightMaps, nowMs));
+    const rows = effectiveRowsPool.slice(0, 60).map(q => mapQuestionRow(q, chapterAvgMap, weightMaps, nowMs, studyTagMap));
     const { headline, subtitle } = buildReadoutTitles(filters, {
         resolvedChapter,
         resolvedChapterSummary,
@@ -1292,6 +1373,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         focusView,
         bountyView,
         practiceSummaryView,
+        scheduleView,
     });
 
     const resultSnapshot = rows.slice(0, 25).map(r => ({
@@ -1326,8 +1408,9 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         focusView,
         bountyView,
         practiceSummaryView,
+        scheduleView,
         resultSnapshot,
-        rawCandidateQuestions: sortedQuestions,
+        rawCandidateQuestions: effectiveRowsPool,
     };
 }
 
@@ -1420,6 +1503,15 @@ function buildReadoutTitles(filters, ctx) {
         return {
             headline: bv.done ? 'DAILY BOUNTY CLEARED' : `BOUNTY BOSS LIVE · ${bv.chapter || 'TARGET'}`,
             subtitle: `${bv.subject ? bv.subject.toUpperCase() + ' · ' : ''}Limit ${formatDurationCompact(bv.timeLimitSecs)}`,
+        };
+    }
+    if (filters.intent === 'schedule_status') {
+        const sv = ctx.scheduleView || { dueTodayCount: 0, overdueCount: 0, totalScheduledCount: 0, focusDateLabel: '' };
+        return {
+            headline: `${sv.totalScheduledCount} SCHEDULED · ${sv.dueTodayCount} DUE TODAY`,
+            subtitle: sv.overdueCount > 0
+                ? `${sv.overdueCount} overdue · Focus ${sv.focusDateLabel}`
+                : `0 overdue · Focus ${sv.focusDateLabel}`,
         };
     }
     if (filters.intent === 'chubby_practice_summary') {
@@ -1559,6 +1651,7 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
         })
         : null;
 
+    const studyTagMap = buildQuestionTagMap(dataSnapshot.studyTags || []);
     const evidenceRows = selected.map(q => {
         const solved = isQuestionSolvedOrLogged(q);
         const recentLogs = Array.isArray(q.historyLogs)
@@ -1580,6 +1673,7 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
             status: q.status || 'unsolved',
             errorReason: q.errorReason || null,
             tags: Array.isArray(q.tags) ? q.tags.slice(0, 6) : [],
+            studyTags: (studyTagMap.get(String(q.id)) || []).map(t => ({ name: t.name, dueDate: t.dueDate || null })),
             recentLogs,
             // Anti-cheat: strictly omit question text / notes for unsolved questions
             textExcerpt: solved
@@ -1637,11 +1731,23 @@ export function buildHydrogenRequest(prompt, evidencePackObj, opts = {}) {
         '5. Keep the response crisp, actionable, and structured in clean short sections or bullet points (under 280 words).',
     ].join('\n');
 
+    const rawHistory = Array.isArray(opts.conversationHistory) ? opts.conversationHistory : [];
+    const priorTurns = rawHistory
+        .slice(-6)
+        .filter(t => t && (t.role === 'user' || t.role === 'model') && Array.isArray(t.parts) && t.parts.some(p => p && typeof p.text === 'string' && p.text.trim()))
+        .map(t => ({
+            role: t.role,
+            parts: t.parts
+                .filter(p => p && typeof p.text === 'string' && p.text.trim())
+                .map(p => ({ text: p.text.slice(0, 1200) })),
+        }));
+
     return {
         systemInstruction: {
             parts: [{ text: systemText }],
         },
         contents: [
+            ...priorTurns,
             {
                 role: 'user',
                 parts: [
@@ -1679,24 +1785,28 @@ export function validateSynthesis(rawText, evidencePack) {
             verifiedSet.add(inner);
             return `[${inner}]`;
         }
-        // Only strip bracketed tokens that look like question IDs
+        // Only strip bracketed tokens that look like question IDs cleanly (no ugly marker prose)
         if (/^(jee-|q\d+|rot|calc|phys|chem|math|[a-z]+-[a-z0-9-]+q?\d+)/i.test(inner)) {
             droppedSet.add(inner);
-            return '[unverified ref removed]';
+            return '';
         }
         return full;
     });
 
     // Also catch bare unbracketed jee-... tokens
     cleanText = cleanText.replace(/\b(jee-[a-z0-9-]+)\b/gi, (full, id) => {
-        // Skip if already wrapped in brackets
         if (allowed.has(id)) {
             verifiedSet.add(id);
             return id;
         }
         droppedSet.add(id);
-        return '[unverified ref removed]';
+        return '';
     });
+
+    cleanText = cleanText
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+([,.;:!?])/g, '$1')
+        .trim();
 
     return {
         cleanText,

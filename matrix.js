@@ -47,6 +47,7 @@ import { SessionRecap } from './mario-recap.js';
 // CNS Load & Night/Junk-rep guard — pure leaf module (used for abort rollback
 // when closing an unlogged Vault solve before submitPracticeLog runs).
 import { CNSLoad } from './cns-load.js';
+import { buildQuestionTagMap, formatShortDateLabel } from './study-tags.js';
 
 // Memory Kernel v2 — canonical pure implementation (imported directly; the
 // kernel has zero dependencies so this cannot form a cycle).
@@ -1127,6 +1128,7 @@ const _SR_EYE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
 const _SR_EYE_OFF_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 18c-6.5 0-10-6-10-6a20.6 20.6 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.5 10.5 0 0 1 12 4c6.5 0 10 6 10 6a20.6 20.6 0 0 1-4.12 5.06"/><path d="m2 2 20 20"/></svg>';
 
 export function openPracticeDrawer(qId, opts) {
+    if (typeof window !== 'undefined' && window.SelectionBar && window.SelectionBar.isActive()) return;
     // Handler args arrive percent-encoded (_jsId); older callers may pass the
     // raw id — _findQByHandlerId tries both.
     const q = _findQByHandlerId(qId);
@@ -3814,6 +3816,7 @@ function _renderDailyQueueCards() {
             </div>`);
     }
     let currentSubject = null;
+    const studyTagMap = buildQuestionTagMap(AppState.studyTags);
     targets.forEach(q => {
         const subjKey = _normSubj(q.subject);
         if (subjKey !== currentSubject) {
@@ -3839,7 +3842,7 @@ function _renderDailyQueueCards() {
                 </div>
             `);
         }
-        let cardHtml = _buildErrorCardHTML(q, undefined, { showChapter: true });
+        let cardHtml = _buildErrorCardHTML(q, undefined, { showChapter: true, studyTagMap });
         if (_isCompletedToday(q)) {
             // Inject the done class directly into the HTML string
             cardHtml = cardHtml.replace('class="error-block ', 'class="error-block daily-queue-done ');
@@ -3917,6 +3920,18 @@ function _vaultMemStats(rPct, q) {
     else if (pct >= 70) { lit = 3; tier = 'good'; }
     else if (pct >= 45) { lit = 2; tier = 'warn'; }
     return { pct, lit, tier };
+}
+
+function _renderVaultStudyTagsHtml(stags) {
+    if (!Array.isArray(stags) || stags.length === 0) return '';
+    const chips = stags.slice(0, 3).map(t => {
+        const schedCls = t.dueDate ? ' is-scheduled' : '';
+        const shortDue = t.dueDate ? formatShortDateLabel(t.dueDate) : '';
+        const dueTxt = (shortDue && !t.name.toLowerCase().includes(shortDue.toLowerCase())) ? ` · ${_esc(shortDue)}` : '';
+        return `<span class="jmax-stag-chip${schedCls}" title="${_esc(t.name)}">${t.dueDate ? '<span class="jmax-stag-dot" aria-hidden="true"></span>' : ''}${_esc(t.name)}${dueTxt}</span>`;
+    }).join('');
+    const extra = stags.length > 3 ? `<span class="jmax-stag-chip is-more">+${stags.length - 3}</span>` : '';
+    return `<span class="sr-card-stags">${chips}${extra}</span>`;
 }
 
 function _buildErrorCardHTML(q, dueInfo, opts) {
@@ -4012,12 +4027,17 @@ function _buildErrorCardHTML(q, dueInfo, opts) {
     const recallDisplay = (rPct != null ? rPct : mem.pct) + '%';
     subLineParts.push(`<span class="vrow-sub-mem vrow-mem--${mem.tier}" title="${_esc(memTooltip)}">${recallDisplay} · ${ivlLabel}</span>`);
     if (subTagsHtml) subLineParts.push(`<span class="vrow-sub-tags">${subTagsHtml}</span>`);
+    const _stagMap = (opts && opts.studyTagMap instanceof Map) ? opts.studyTagMap : buildQuestionTagMap(AppState.studyTags);
+    const _stags = _stagMap.get(String(q.id)) || [];
+    const _stagsHtml = _renderVaultStudyTagsHtml(_stags);
+    if (_stagsHtml) subLineParts.push(_stagsHtml);
     if (isCurrentBounty) subLineParts.push(`<span class="vrow-sub-bounty">Bounty</span>`);
 
     return `
             <div class="error-block error-block--${typeKey} ${bountyClass}" id="err-block-${_jsId(q.id)}"
                  tabindex="-1"
                  data-qid="${_esc(q.id)}"
+                 data-selectable-qid="${_esc(q.id)}"
                  data-type="${_esc(typeKey)}"
                  data-sr-status="${_esc(due.status)}"
                  data-subject="${_esc(q.subject)}"
@@ -4329,14 +4349,16 @@ export function renderErrorMatrixFromBank() {
             return _numOr(a.q.easeFactor, 2.5) - _numOr(b.q.easeFactor, 2.5);
         });
 
+        const studyTagMap = buildQuestionTagMap(AppState.studyTags);
         if (_vaultViewMode === 'grouped') {
-            c.innerHTML = _buildChapterGroupedBoardHTML(withStatus);
+            c.innerHTML = _buildChapterGroupedBoardHTML(withStatus, studyTagMap);
         } else {
-            c.innerHTML = _buildGroupedBoardHTML(errs, withStatus, { showChapter: true });
+            c.innerHTML = _buildGroupedBoardHTML(errs, withStatus, { showChapter: true, studyTagMap });
         }
     }
 
     if (typeof initErrorLazyLoaders === 'function') initErrorLazyLoaders();
+    try { if (typeof window !== 'undefined' && window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
 
     // Restore keyboard focus highlight if target card survives re-render
     if (_kbFocusedQId) {
@@ -4347,7 +4369,7 @@ export function renderErrorMatrixFromBank() {
 }
 
 // ── Default Grouping: Borderless Chapter Sections & Flush Rows ─────────────
-function _buildChapterGroupedBoardHTML(withStatus) {
+function _buildChapterGroupedBoardHTML(withStatus, studyTagMap) {
     const subj = _normSubj(AppState.currentErrorSubject || 'physics');
     const chapCarrier = typeof document !== 'undefined' ? document.getElementById('filter-chapter') : null;
     const activeChap = chapCarrier ? chapCarrier.value.toLowerCase().trim() : '';
@@ -4393,7 +4415,7 @@ function _buildChapterGroupedBoardHTML(withStatus) {
         );
         parts.push('<div class="vault-chap-body">');
         for (const { q, due } of grp.items) {
-            parts.push(_buildErrorCardHTML(q, due, { showChapter: false }));
+            parts.push(_buildErrorCardHTML(q, due, { showChapter: false, studyTagMap }));
         }
         parts.push('</div></section>');
     }
@@ -4427,6 +4449,7 @@ function _buildGroupedBoardHTML(errs, preSorted, cardOpts) {
     withStatus.forEach(x => { countByStatus[x.st] = (countByStatus[x.st] || 0) + 1; });
 
     const opts = Object.assign({ showChapter: true }, cardOpts || {});
+    if (!(opts.studyTagMap instanceof Map)) opts.studyTagMap = buildQuestionTagMap(AppState.studyTags);
     const parts = [];
     let lastStatus = null;
     for (const { q, st, due } of withStatus) {
@@ -5852,4 +5875,37 @@ if (typeof window !== 'undefined') {
     window.toggleVaultChapter = toggleVaultChapter;
     window.practiceVaultChapter = practiceVaultChapter;
     window.startDailyFixQueue = startDailyFixQueue;
+    if (!window.__matrixStudyTagListenerBound) {
+        window.__matrixStudyTagListenerBound = true;
+        document.addEventListener('jmax:study-tags-changed', () => {
+            try {
+                const container = document.getElementById('error-list-container');
+                if (!container) return;
+                const blocks = container.querySelectorAll('.error-block[data-qid]');
+                if (!blocks.length) return;
+                const map = buildQuestionTagMap(AppState.studyTags);
+                blocks.forEach((el) => {
+                    const qid = el.getAttribute('data-qid');
+                    const line2 = el.querySelector('.sr-card-line2');
+                    if (!qid || !line2) return;
+                    const prev = line2.querySelector('.sr-card-stags');
+                    if (prev) {
+                        const prevSep = prev.previousElementSibling;
+                        if (prevSep && prevSep.classList.contains('vrow-dot-sep')) prevSep.remove();
+                        prev.remove();
+                    }
+                    const html = _renderVaultStudyTagsHtml(map.get(String(qid)) || []);
+                    if (html) {
+                        const bountyEl = line2.querySelector('.vrow-sub-bounty');
+                        const sep = '<span class="vrow-dot-sep" aria-hidden="true">·</span>';
+                        if (bountyEl) {
+                            bountyEl.insertAdjacentHTML('beforebegin', html + sep);
+                        } else {
+                            line2.insertAdjacentHTML('beforeend', sep + html);
+                        }
+                    }
+                });
+            } catch (_) {}
+        });
+    }
 }

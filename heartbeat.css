@@ -371,15 +371,19 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
         right: 10px;
         left: 10px;
         justify-content: flex-end;
-        flex-wrap: wrap;
-        gap: 6px;
+        flex-wrap: nowrap;
+        gap: 5px;
         top: calc(12px + env(safe-area-inset-top, 0px));
     }
     .hb-pill-btn {
-        padding: 6px 9px;
-        font-size: 9.5px;
-        letter-spacing: 0.14em;
-        gap: 5px;
+        padding: 5px 7px;
+        font-size: 9px;
+        letter-spacing: 0.1em;
+        gap: 4px;
+        white-space: nowrap;
+    }
+    .hb-sched-lbl {
+        letter-spacing: 0.08em;
     }
 }
 

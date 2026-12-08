@@ -82,6 +82,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
 <link rel="stylesheet" href="styles-chapter-galaxy.css">
 <link rel="stylesheet" href="styles-void-surfaces.css">
 <link rel="stylesheet" href="chubby.css">
+<link rel="stylesheet" href="schedule-calendar.css">
 <meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
 </head>
 <body class="hb-void-active">
@@ -475,6 +476,10 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <button type="button" class="hb-pill-btn hb-sleep-btn" id="hb-sleep-btn" title="Floating 8h Sleep Seal">
                             <span class="hb-sleep-icon" aria-hidden="true">☾</span>
                             <span id="hb-sleep-btn-lbl">SLEEP</span>
+                        </button>
+                        <button type="button" class="hb-pill-btn hb-schedule-btn" id="hb-schedule-btn" title="Study Schedule Calendar">
+                            <span class="hb-sched-lbl">SCHEDULE</span>
+                            <span class="hb-sched-badge" id="hb-schedule-count" hidden>0</span>
                         </button>
                         <button type="button" class="hb-pill-btn" id="hb-vitals-btn">
                             <span class="hb-vitals-ring" id="hb-vitals-ring" hidden aria-hidden="true"><img id="hb-vitals-pfp" class="hb-vitals-pfp" alt=""></span>
@@ -1509,6 +1514,8 @@ window.clearMatrixFilters = function () {
 <script type="module" src="./chroma-wash.js"></script>
 <script type="module" src="./fx.js"></script>
 <script type="module" src="./chubby.js"></script>
+<script type="module" src="./selection-bar.js"></script>
+<script type="module" src="./schedule-calendar.js"></script>
 <script src="theme.js" defer></script>
 <!-- Observatory glyph sprite (emoji → line glyphs) + atmosphere runtime (sky, plates) -->
 <script src="glyphs.js" defer></script>

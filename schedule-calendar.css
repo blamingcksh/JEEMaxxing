@@ -1,0 +1,855 @@
+/* ============================================================================
+ * schedule-calendar.css — Obsidian Horological Schedule Calendar,
+ * Universal Study Tag Micro-Chips, & Floating Hold-to-Select OPTION Dock.
+ * ========================================================================== */
+
+/* ── Touch-Hold Hygiene & Universal Card Selection States ────────────────── */
+[data-selectable-qid] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    position: relative;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
+}
+
+[data-selectable-qid].is-jmax-holding {
+    transform: scale(0.985);
+    border-color: rgba(230, 244, 255, 0.45) !important;
+    box-shadow: 0 0 0 1px rgba(75, 226, 255, 0.28) !important;
+}
+
+[data-selectable-qid].is-jmax-selected {
+    border-color: rgba(230, 244, 255, 0.88) !important;
+    box-shadow:
+        0 0 0 1px rgba(230, 244, 255, 0.55),
+        inset 0 0 0 1px rgba(75, 226, 255, 0.18) !important;
+    background-image: linear-gradient(180deg, rgba(230, 244, 255, 0.045) 0%, transparent 65%);
+}
+
+[data-selectable-qid].is-jmax-selected::after {
+    content: "";
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #e6f4ff;
+    box-shadow: 0 0 10px rgba(75, 226, 255, 0.9);
+    pointer-events: none;
+    z-index: 4;
+}
+
+/* ── Universal Study Tag Micro-Chips (Bank, Vault, Chubby, Schedule) ─────── */
+.qb-card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 4px 0 6px;
+}
+
+.qb-card-tags[hidden] {
+    display: none;
+}
+
+.sr-card-stags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.jmax-stag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(8, 12, 20, 0.78);
+    color: rgba(224, 236, 255, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.jmax-stag-chip.is-scheduled {
+    border-color: rgba(75, 226, 255, 0.34);
+    color: rgba(212, 246, 255, 0.92);
+    background: rgba(8, 20, 32, 0.85);
+}
+
+.jmax-stag-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #4be2ff;
+    box-shadow: 0 0 6px rgba(75, 226, 255, 0.75);
+    flex-shrink: 0;
+}
+
+.jmax-stag-chip.is-more {
+    color: rgba(182, 208, 240, 0.62);
+    border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* ── Floating OPTION Dock (#jmax-selection-dock) ─────────────────────────── */
+#jmax-selection-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px) + var(--kb, 0px));
+    transform: translate(-50%, 10px);
+    z-index: 9580;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#jmax-selection-dock[hidden] {
+    display: none;
+}
+
+#jmax-selection-dock.is-open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+}
+
+.jmax-dock-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    background: rgba(6, 10, 18, 0.72);
+    backdrop-filter: blur(18px) saturate(1.2);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 3px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.92);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.jmax-dock-count {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    color: #e6f4ff;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.jmax-dock-sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.jmax-dock-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    color: rgba(232, 240, 255, 0.88);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    padding: 6px 11px;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.jmax-dock-btn.is-primary {
+    border-color: rgba(75, 226, 255, 0.45);
+    color: #e6f4ff;
+    background: rgba(75, 226, 255, 0.1);
+}
+
+.jmax-dock-btn.is-blitz {
+    border-color: rgba(255, 198, 92, 0.45);
+    color: #ffd992;
+    background: rgba(255, 198, 92, 0.08);
+}
+
+.jmax-dock-btn.is-clear {
+    padding: 6px 9px;
+    border-color: transparent;
+    color: rgba(182, 208, 240, 0.65);
+    font-size: 13px;
+    line-height: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .jmax-dock-btn:hover {
+        border-color: rgba(255, 255, 255, 0.42);
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.08);
+    }
+}
+
+/* ── TAGS Popover (#jmax-tag-popover) ────────────────────────────────────── */
+#jmax-tag-popover {
+    position: fixed;
+    left: 50%;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px) + var(--kb, 0px));
+    transform: translate(-50%, 8px);
+    width: min(380px, calc(100vw - 24px));
+    z-index: 9590;
+    background: rgba(6, 10, 18, 0.78);
+    backdrop-filter: blur(20px) saturate(1.25);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.94);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+#jmax-tag-popover[hidden] {
+    display: none;
+}
+
+#jmax-tag-popover.is-open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+}
+
+.jmax-tag-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.jmax-tag-pop-title {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    color: rgba(182, 208, 240, 0.72);
+}
+
+.jmax-tag-pop-close {
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: rgba(182, 208, 240, 0.65);
+    font-size: 14px;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+.jmax-tag-pop-form {
+    display: flex;
+    gap: 6px;
+}
+
+.jmax-tag-pop-form input {
+    flex: 1;
+    min-width: 0;
+    background: #020409;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 2px;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 11.5px;
+    padding: 7px 9px;
+    outline: none;
+}
+
+.jmax-tag-pop-form input:focus {
+    border-color: rgba(75, 226, 255, 0.65);
+}
+
+.jmax-tag-pop-apply {
+    appearance: none;
+    background: rgba(230, 244, 255, 0.92);
+    color: #04070e;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    padding: 0 12px;
+    cursor: pointer;
+}
+
+.jmax-tag-smart-preview {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border: 1px solid rgba(75, 226, 255, 0.34);
+    border-radius: 2px;
+    background: rgba(75, 226, 255, 0.08);
+    color: #bfefff;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+}
+
+.jmax-tag-smart-preview[hidden] {
+    display: none;
+}
+
+.jmax-smart-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #4be2ff;
+    box-shadow: 0 0 8px #4be2ff;
+    flex-shrink: 0;
+}
+
+.jmax-tag-quick-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.jmax-tag-quick-chip {
+    appearance: none;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 2px;
+    color: rgba(206, 224, 248, 0.76);
+    font-family: inherit;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.jmax-tag-list {
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 8px;
+}
+
+.jmax-tag-empty {
+    font-size: 10.5px;
+    color: rgba(182, 208, 240, 0.54);
+    padding: 8px 2px;
+}
+
+.jmax-tag-row {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 2px;
+    padding: 6px 8px;
+    color: rgba(232, 240, 255, 0.88);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.jmax-tag-row.is-all {
+    border-color: rgba(75, 226, 255, 0.42);
+    background: rgba(75, 226, 255, 0.08);
+}
+
+.jmax-tag-check {
+    width: 14px;
+    height: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: #4be2ff;
+    flex-shrink: 0;
+}
+
+.jmax-tag-row.is-all .jmax-tag-check {
+    border-color: #4be2ff;
+    background: rgba(75, 226, 255, 0.16);
+}
+
+.jmax-tag-row-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.jmax-tag-row-due {
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    color: #7dd3fc;
+    border: 1px solid rgba(75, 226, 255, 0.28);
+    padding: 1px 5px;
+    border-radius: 2px;
+}
+
+.jmax-tag-row-count {
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.56);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── Void Schedule Pill Badge ────────────────────────────────────────────── */
+.hb-sched-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 2px;
+    background: rgba(75, 226, 255, 0.18);
+    border: 1px solid rgba(75, 226, 255, 0.45);
+    color: #bceeff;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.hb-sched-badge[hidden] {
+    display: none;
+}
+
+/* ── Void Schedule Calendar Overlay (#void-schedule-overlay) ─────────────── */
+#void-schedule-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9400;
+    background: rgba(2, 4, 10, 0.36);
+    backdrop-filter: blur(10px) saturate(1.15);
+    -webkit-backdrop-filter: blur(10px) saturate(1.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    color: rgba(235, 242, 255, 0.92);
+}
+
+#void-schedule-overlay[hidden] {
+    display: none;
+}
+
+@media (pointer: coarse) {
+    #void-schedule-overlay,
+    .vsched-shell,
+    #jmax-selection-dock .jmax-dock-bar,
+    #jmax-tag-popover {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    #void-schedule-overlay {
+        background: rgba(5, 8, 15, 0.86);
+    }
+    .vsched-shell,
+    .jmax-dock-bar,
+    #jmax-tag-popover {
+        background: rgba(6, 10, 18, 0.90);
+    }
+}
+
+.vsched-shell {
+    width: min(1100px, 100%);
+    height: min(760px, 100%);
+    background: rgba(6, 10, 18, 0.58);
+    backdrop-filter: blur(22px) saturate(1.25);
+    -webkit-backdrop-filter: blur(22px) saturate(1.25);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.92);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.vsched-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    flex-shrink: 0;
+}
+
+.vsched-title-grp {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.vsched-kicker {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    color: #e6f4ff;
+}
+
+.vsched-overdue-pill {
+    appearance: none;
+    background: rgba(255, 43, 61, 0.12);
+    border: 1px solid rgba(255, 43, 61, 0.45);
+    border-radius: 2px;
+    color: #ff9ba4;
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.vsched-overdue-pill.is-active {
+    background: rgba(255, 43, 61, 0.24);
+    color: #ffffff;
+}
+
+.vsched-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vsched-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 2px;
+    color: rgba(232, 240, 255, 0.85);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    padding: 5px 10px;
+    cursor: pointer;
+}
+
+.vsched-btn.is-primary {
+    border-color: rgba(255, 198, 92, 0.45);
+    color: #ffd992;
+    background: rgba(255, 198, 92, 0.08);
+}
+
+.vsched-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.vsched-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 420px 1fr;
+}
+
+.vsched-cal-pane {
+    background: rgba(3, 6, 13, 0.32);
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+}
+
+.vsched-month-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vsched-month-lbl {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    color: #ffffff;
+}
+
+.vsched-nav-grp {
+    display: flex;
+    gap: 6px;
+}
+
+.vsched-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    text-align: center;
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    color: rgba(182, 208, 240, 0.52);
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vsched-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+}
+
+.vsched-cell {
+    appearance: none;
+    min-height: 54px;
+    padding: 6px 5px;
+    background: rgba(10, 16, 28, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    color: rgba(232, 240, 255, 0.84);
+    font-family: inherit;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+.vsched-cell.is-out {
+    opacity: 0.28;
+}
+
+.vsched-cell.is-today {
+    border-color: rgba(75, 226, 255, 0.42);
+}
+
+.vsched-cell.is-selected {
+    border-color: #e6f4ff;
+    background: rgba(230, 244, 255, 0.09);
+}
+
+.vsched-cell.is-done {
+    border-color: rgba(110, 231, 183, 0.35);
+}
+
+.vsched-day-num {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.vsched-cell-foot {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+}
+
+.vsched-pips {
+    display: flex;
+    gap: 2px;
+}
+
+.vsched-pip {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+}
+
+.vsched-pip.is-p { background: #4be2ff; }
+.vsched-pip.is-c { background: #bd7dff; }
+.vsched-pip.is-m { background: #ffc65c; }
+
+.vsched-ratio {
+    font-size: 8.5px;
+    color: rgba(182, 208, 240, 0.72);
+}
+
+.vsched-cell.is-done .vsched-ratio {
+    color: #6ee7b7;
+}
+
+/* ── Inspector Pane ──────────────────────────────────────────────────────── */
+.vsched-inspector {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.vsched-insp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.vsched-insp-date {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: #ffffff;
+}
+
+.vsched-insp-sub {
+    font-size: 10px;
+    color: rgba(182, 208, 240, 0.62);
+    letter-spacing: 0.12em;
+    margin-top: 3px;
+}
+
+.vsched-tag-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.vsched-tag-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid rgba(75, 226, 255, 0.28);
+    border-radius: 2px;
+    background: rgba(8, 16, 26, 0.85);
+    font-size: 10px;
+    color: #d6f4ff;
+}
+
+.vsched-tag-mini-act {
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: rgba(182, 208, 240, 0.68);
+    font-family: inherit;
+    font-size: 9.5px;
+    cursor: pointer;
+    padding: 0 3px;
+}
+
+.sched-q-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.sched-q-card {
+    appearance: none;
+    text-align: left;
+    background: rgba(8, 13, 24, 0.54);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 3px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    color: rgba(235, 242, 255, 0.92);
+    cursor: pointer;
+}
+
+.sched-q-card.is-done {
+    border-color: rgba(110, 231, 183, 0.32);
+    opacity: 0.78;
+}
+
+.sched-q-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    color: rgba(182, 208, 240, 0.68);
+}
+
+.sched-q-chap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sched-q-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.sched-q-dot.is-physics { background: #4be2ff; }
+.sched-q-dot.is-chemistry { background: #bd7dff; }
+.sched-q-dot.is-maths { background: #ffc65c; }
+
+.sched-q-state {
+    font-size: 9px;
+    font-weight: 600;
+    color: #ffd992;
+}
+
+.sched-q-card.is-done .sched-q-state {
+    color: #6ee7b7;
+}
+
+.sched-q-snip {
+    font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 12px;
+    line-height: 1.42;
+    color: rgba(238, 244, 255, 0.9);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.sched-q-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.vsched-empty {
+    padding: 28px 12px;
+    text-align: center;
+    font-size: 11px;
+    color: rgba(182, 208, 240, 0.56);
+    border: 1px dashed rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+}
+
+@media (max-width: 880px) {
+    .vsched-body {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+    }
+    .vsched-cal-pane {
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        max-height: 46%;
+        padding: 12px;
+    }
+    .vsched-cell {
+        min-height: 44px;
+    }
+}

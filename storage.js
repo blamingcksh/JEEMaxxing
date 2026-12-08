@@ -24,6 +24,7 @@ import {
     clampFlowValue,
     modeForValue as flowModeForValue,
 } from './flow-slider.js';
+import { mergeStudyTags } from './study-tags.js';
 
 // ---------------------------------------------------------------------------
 //  Lazy UI-callback bridge — set from app.js during bootstrap
@@ -119,6 +120,11 @@ function _listenTabSync() {
                     const remotePractices = await idbGet('chubby_practices').catch(() => null);
                     if (Array.isArray(remotePractices)) {
                         AppState.chubbyPractices = mergeChubbyPractices(AppState.chubbyPractices, remotePractices, 200);
+                    }
+                    const remoteStudyTags = await idbGet('study_tags').catch(() => null);
+                    if (Array.isArray(remoteStudyTags)) {
+                        AppState.studyTags = mergeStudyTags(AppState.studyTags, remoteStudyTags, 300);
+                        try { document.dispatchEvent(new CustomEvent('jmax:study-tags-changed')); } catch (_) {}
                     }
                 } catch (_) {}
                 if (changed) {
@@ -382,6 +388,10 @@ async function _adoptForeignBankUpdates() {
             const remotePractices = await idbGet('chubby_practices').catch(() => null);
             if (Array.isArray(remotePractices)) {
                 AppState.chubbyPractices = mergeChubbyPractices(AppState.chubbyPractices, remotePractices, 200);
+            }
+            const remoteStudyTags = await idbGet('study_tags').catch(() => null);
+            if (Array.isArray(remoteStudyTags)) {
+                AppState.studyTags = mergeStudyTags(AppState.studyTags, remoteStudyTags, 300);
             }
         } catch (_) {}
     } catch (_) { /* never block the save path */ }
@@ -679,6 +689,7 @@ export async function wipeAllAppData() {
     AppState.mockFocus = {};
     AppState.chubbyPractices = [];
     AppState.chubbyBlitz = null;
+    AppState.studyTags = [];
     AppState.imageFetchCache = {};
     AppState.chapterWeights = {};
     AppState.userChapterWeights = {};
@@ -969,9 +980,10 @@ export const AppState = {
     mocks: [],
     mockDraftContext: null,
     mockFocus: {},
-    // ── Chubby Custom Practice History & Active Blitz Runner ──
+    // ── Chubby Custom Practice History, Study Tags & Active Blitz Runner ──
     chubbyPractices: [],
     chubbyBlitz: null,
+    studyTags: [],
 };
 
 
@@ -2271,6 +2283,7 @@ async function _doSaveAll() {
     entries.push(['jeemax_mocks', Array.isArray(AppState.mocks) ? AppState.mocks : []]);
     entries.push(['jeemax_mock_focus', _isObj(AppState.mockFocus) ? AppState.mockFocus : {}]);
     entries.push(['chubby_practices', mergeChubbyPractices(AppState.chubbyPractices, [], 200)]);
+    entries.push(['study_tags', mergeStudyTags(AppState.studyTags, [], 300)]);
     // Target exam date (YYYY-MM-DD) — validated so a corrupt value can never persist.
     entries.push(['jeemax_exam_date', (typeof AppState.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(AppState.examDate) && !isNaN(new Date(AppState.examDate).getTime())) ? AppState.examDate : null]);
     // Guarded DOM read: a missing element used to throw mid-commit and
@@ -2392,7 +2405,7 @@ export async function loadDataAsync() {
             'jeemax_elo', 'jeemax_elo_updated_at', 'jeemax_practice_mode', 'jeemax_flow_slider', 'jeemax_flow_slider_visible',
             'jeemax_calibration_log', 'jeemax_chapter_theta',
             'jeemax_chapter_weights_ai', 'jeemax_chapter_weights_user',
-            'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices',
+            'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices', 'study_tags',
             'jeemax_exam_date',
             'jeemax_username', 'jeemax_profile_pic', 'jeemax_profile_meta',
             'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key',
@@ -2560,6 +2573,7 @@ export async function loadDataAsync() {
     if (staleCleaned) {
         try { idbSet('chubby_practices', cleanedPractices).catch(() => {}); } catch (_) {}
     }
+    AppState.studyTags = mergeStudyTags([], g['study_tags'], 300);
 
     // The slider is the source of truth: a saved flow/hardcore mode is rebuilt
     // from the saved dial so the two can never disagree after a reload.

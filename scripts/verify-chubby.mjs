@@ -323,54 +323,155 @@ try {
     await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 15000 });
     await page.waitForTimeout(450);
 
-    console.log('── [2] Backtick Trigger, Ferro Canvas & Escape Close ──');
+    console.log('── [2] Backtick Trigger, Idle Ferro Canvas & Escape Close ──');
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(260);
     const botVisible = await page.evaluate(() => {
         const canvas = document.getElementById('chubby-bot-canvas');
         const greet = document.getElementById('chubby-live-greeting');
-        const aura = document.getElementById('chubby-ambient-aura');
+        const askPane = document.getElementById('chubby-ask-pane');
         const r = canvas?.getBoundingClientRect();
         if (!canvas || !r || r.width < 100 || r.height < 100) return false;
         const ctx = canvas.getContext('2d');
         const px = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
-        return px[3] > 0 && Boolean(greet && !greet.hidden && greet.textContent.trim().length > 8) && Boolean(aura);
+        return px[3] > 0 && Boolean(greet && !greet.hidden && greet.textContent.trim().length > 8) && askPane?.getAttribute('data-stage-mode') === 'idle';
     });
-    check(botVisible, 'Backtick opens Chubby with Ferro canvas, ambient aura, and live greeting');
+    check(botVisible, 'Backtick opens Chubby in Idle mode with centered Ferro canvas and live greeting');
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-idle-desktop.png') });
 
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('chubby-overlay')?.hidden === true && !window.Chubby.isOpen(), null, { timeout: 3000 });
     const closedAfterEsc = await page.evaluate(() => document.getElementById('chubby-overlay')?.hidden === true);
     check(closedAfterEsc, 'Escape closes Chubby cleanly');
 
-    console.log('── [3] Lane A Exact Query & Inline Toggle (0-API) ──');
+    console.log('── [3] Lane A Active Card Grid, Docked Ferro & Inline Toggle (0-API) ──');
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
     await page.fill('#chubby-input', 'show me questions of the chapter i spend the most time on');
     await page.click('#chubby-ask-btn');
     await page.waitForSelector('.chubby-result:not(.is-synthesis)', { timeout: 5000 });
+    await page.waitForTimeout(280);
 
     const exactState = await page.evaluate(() => {
         const headline = document.querySelector('.chubby-headline')?.textContent || '';
-        const firstRowId = document.querySelector('.chubby-q-row')?.getAttribute('data-open-qid');
+        const firstRowId = document.querySelector('.chubby-q-card')?.getAttribute('data-open-qid');
         const mood = document.getElementById('chubby-bot-canvas')?.getAttribute('data-mood');
         const lane = document.getElementById('chubby-overlay')?.getAttribute('data-lane');
-        return { headline, firstRowId, mood, lane };
+        const stageMode = document.getElementById('chubby-ask-pane')?.getAttribute('data-stage-mode');
+        const ferroRect = document.getElementById('chubby-bot-canvas')?.getBoundingClientRect();
+        const askRect = document.getElementById('chubby-prompt-form')?.getBoundingClientRect();
+        return {
+            headline,
+            firstRowId,
+            mood,
+            lane,
+            stageMode,
+            ferroDockedRight: Boolean(ferroRect && askRect && ferroRect.width <= 52 && ferroRect.left >= askRect.right),
+        };
     });
     check(decisionCalls === 1, `Lane A called Decision-1 router once (calls=${decisionCalls})`);
-    check(exactState.lane === 'exact', 'Lane A sets exact lane');
+    check(exactState.lane === 'exact' && exactState.stageMode === 'active' && exactState.ferroDockedRight,
+        'Lane A morphs to Active mode with Ask bar at top and Ferro docked top-right beside it');
     check(exactState.headline.includes('Rotational Mechanics'), `Lane A resolves top-time chapter (got "${exactState.headline}")`);
-    check(exactState.firstRowId === 'jee-phys-rot-q1', 'Slowest question jee-phys-rot-q1 listed first');
-    check(exactState.mood === 'exact', 'Ferro switches to happy "exact" mood');
+    check(exactState.firstRowId === 'jee-phys-rot-q1', 'Slowest question jee-phys-rot-q1 listed first in card grid');
+    check(exactState.mood === 'exact', 'Ferro switches to "exact" mood');
 
     await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-exact-desktop.png') });
 
-    // Click inline total ⇄ avg toggle and verify 0 extra API calls
+    // Click inline total ⇄ avg toggle and verify 0 extra API calls, then toggle back to 2-card Rotational Mechanics slice
     const callsBeforeChip = decisionCalls;
     await page.click('.chubby-inline-toggle[data-disambig-idx]');
     await page.waitForTimeout(150);
     check(decisionCalls === callsBeforeChip, 'Inline metric toggle recalculates locally with 0 extra API calls');
+    await page.click('.chubby-inline-toggle[data-disambig-idx]');
+    await page.waitForTimeout(150);
+
+    console.log('── [3b] Universal Hold-to-Select -> OPTION Dock -> Intelligent Tag -> Void Schedule ──');
+    const holdCardInfo = await page.evaluate(async () => {
+        const cards = Array.from(document.querySelectorAll('.chubby-q-card[data-selectable-qid]'));
+        const first = cards[0];
+        const second = cards[1];
+        if (!first || !second) return { ok: false };
+        const cs = getComputedStyle(first);
+        const r = first.getBoundingClientRect();
+        // Verify contextmenu is suppressed during pointer hold
+        first.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX: r.left + 20, clientY: r.top + 20 }));
+        const ctxEv = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        const ctxAllowed = first.dispatchEvent(ctxEv);
+        await new Promise(res => setTimeout(res, 410));
+        first.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 1, clientX: r.left + 20, clientY: r.top + 20 }));
+        second.click();
+        return {
+            ok: true,
+            userSelect: cs.userSelect || cs.webkitUserSelect || '',
+            ctxSuppressed: !ctxAllowed,
+            dockVisible: document.getElementById('jmax-selection-dock')?.hidden === false,
+            selCount: document.getElementById('jmax-sel-count')?.textContent || '',
+        };
+    });
+    check(holdCardInfo.ok && holdCardInfo.ctxSuppressed && holdCardInfo.dockVisible && holdCardInfo.selCount.includes('2 SELECTED'),
+        `Hold-to-select highlights cards, suppresses contextmenu, and opens OPTION dock (${holdCardInfo.selCount})`);
+
+    await page.click('#jmax-sel-tags-btn');
+    await page.waitForSelector('#jmax-tag-popover.is-open', { timeout: 3000 });
+    await page.fill('#jmax-tag-name-input', 'complete by tomorrow');
+    await page.waitForTimeout(80);
+    const smartPrev = await page.textContent('#jmax-tag-smart-preview');
+    check(smartPrev.includes('SCHEDULES'), `Tag popover shows live intelligent-date preview ("${smartPrev.trim()}")`);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-selection-desktop.png') });
+
+    await page.click('.jmax-tag-pop-apply');
+    await page.waitForTimeout(200);
+    await page.click('#jmax-sel-clear-btn');
+    await page.waitForTimeout(120);
+
+    const tagPersist = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const chipText = document.querySelector('.chubby-q-card .jmax-stag-chip')?.textContent || '';
+        const q2 = storage.AppState.questionBank.find(x => x.id === 'jee-phys-rot-q2');
+        return {
+            tagsCount: storage.AppState.studyTags.length,
+            tagName: storage.AppState.studyTags[0]?.name || '',
+            dueDate: storage.AppState.studyTags[0]?.dueDate || null,
+            chipText,
+            cortexUntouched: Array.isArray(q2?.tags) && q2.tags.length === 1 && q2.tags[0] === 'Angular Momentum',
+        };
+    });
+    check(tagPersist.tagsCount === 1 && tagPersist.dueDate && tagPersist.chipText.length > 0 && tagPersist.cortexUntouched,
+        `Study tag "${tagPersist.tagName}" (${tagPersist.dueDate}) renders on Chubby card without polluting Cortex q.tags`);
+
+    // Verify TAGS Rail -> Tag List -> Tag Detail Card Grid
+    await page.click('#chubby-tab-tags');
+    await page.waitForSelector('.chubby-tag-bar', { timeout: 3000 });
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-tags-desktop.png') });
+    await page.click('.chubby-tag-bar');
+    await page.waitForSelector('#chubby-tag-back', { timeout: 3000 });
+    const tagGridCount = await page.evaluate(() => document.querySelectorAll('#chubby-tags-pane .chubby-q-card').length);
+    check(tagGridCount === 2, `TAGS Explorer opens Tag Detail Card Grid with both tagged questions (${tagGridCount})`);
+
+    // Verify Void Schedule Calendar shows tomorrow's 0/2 post-creation count (even though q2 was historically solved!)
+    await page.click('#chubby-open-schedule-btn');
+    await page.waitForSelector('#void-schedule-overlay:not([hidden])', { timeout: 4000 });
+    const schedState = await page.evaluate((dueDate) => {
+        const cell = document.querySelector(`.vsched-cell[data-sched-date="${dueDate}"]`);
+        if (cell) cell.click();
+        return {
+            ratio: cell?.querySelector('.vsched-ratio')?.textContent || '',
+            inspSub: document.querySelector('.vsched-insp-sub')?.textContent || '',
+            cards: document.querySelectorAll('#void-schedule-overlay .sched-q-card').length,
+        };
+    }, tagPersist.dueDate);
+    check(schedState.ratio === '0/2' && schedState.cards === 2,
+        `Void Schedule Calendar enforces post-creation completion (${schedState.ratio}) & renders 2 cards`);
+    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-schedule-desktop.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+
+    // Reopen Chubby for Lane B Synthesis verification
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    await page.click('#chubby-tab-ask');
 
     console.log('── [4] Lane B Hydrogen Synthesis, Shimmer & Validator ──');
     await page.fill('#chubby-input', 'why am I slow in Rotation?');
@@ -383,7 +484,10 @@ try {
         const body = bodyEl?.textContent || '';
         const h4Text = bodyEl?.querySelector('h4')?.textContent?.trim() || '';
         const olItems = bodyEl ? bodyEl.querySelectorAll('ol li').length : 0;
-        const chips = Array.from(document.querySelectorAll('.chubby-cite-chip')).map(c => c.textContent.trim());
+        const chips = Array.from(document.querySelectorAll('.chubby-cite-chip')).map(c => ({
+            text: c.textContent.trim(),
+            qid: c.getAttribute('data-open-qid') || '',
+        }));
         const mood = document.getElementById('chubby-bot-canvas')?.getAttribute('data-mood');
         const lane = document.getElementById('chubby-overlay')?.getAttribute('data-lane');
         const barOp = getComputedStyle(document.getElementById('chubby-hydrogen-bar')).opacity;
@@ -393,9 +497,11 @@ try {
     check(synthState.h4Text === 'Focus Pattern' && synthState.olItems === 1 && !synthState.body.includes('###'),
         'Synthesis Markdown renders ### headings as <h4> and numbered lists as <ol>');
     check(!synthState.body.includes('Internal thought'), 'Internal Hydrogen thought parts are never leaked');
-    check(!synthState.body.includes('jee-phys-fake-q999'), 'Validator stripped hallucinated [jee-phys-fake-q999]');
-    check(synthState.chips.includes('jee-phys-rot-q1') && synthState.chips.includes('jee-phys-rot-q2'),
-        'Validator converted real [qid] references into clickable citation links');
+    check(!synthState.body.includes('jee-phys-fake-q999') && !synthState.body.includes('unverified ref removed'),
+        'Validator stripped hallucinated [jee-phys-fake-q999] cleanly without ugly marker text');
+    check(synthState.chips.some(c => c.qid === 'jee-phys-rot-q1' && !c.text.startsWith('jee-phys-')) &&
+        synthState.chips.some(c => c.qid === 'jee-phys-rot-q2' && !c.text.startsWith('jee-phys-')),
+        'Validator converted real [qid] references into human-readable clickable citation chips');
     check(synthState.lane === 'synthesis' && synthState.mood === 'synthesized' && Number(synthState.barOp) > 0,
         'Synthesis lane activates Hydrogen shimmer bar & Ferro synthesized mood');
 
@@ -460,8 +566,10 @@ try {
     const diffText = await page.evaluate(() => document.querySelector('.chubby-diff-banner')?.textContent || '');
     check(diffText.includes('5:00') && diffText.includes('3:30'),
         `Re-Ask Today displays snapshot improvement delta ("${diffText.trim()}")`);
+    await page.click('#chubby-new-btn');
+    await page.waitForTimeout(80);
     const lensVisible = await page.evaluate(() => document.getElementById('chubby-lenses-wrap')?.hidden === false);
-    check(lensVisible, 'Pinned query renders under quiet pinned lenses on Ask view');
+    check(lensVisible, 'Pinned query renders under quiet pinned lenses on Idle Ask view');
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
@@ -595,7 +703,7 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
 
-    console.log('── [5b] Hey Chubby Translucent Mini Modal & Wake Flow ──');
+    console.log('── [5b] Hey Chubby Quick-Bar Mini Modal & Wake Flow ──');
     const miniOpenRes = await page.evaluate(() => {
         const triggered = window.Chubby.simulateWakePhrase('Hey Chubby');
         const modal = document.getElementById('chubby-mini-modal');
@@ -603,19 +711,16 @@ try {
         const canvas = document.getElementById('chubby-mini-canvas');
         const cardRect = card?.getBoundingClientRect();
         const canvasRect = canvas?.getBoundingClientRect();
-        const cs = card ? getComputedStyle(card) : null;
-        const backdrop = cs ? (cs.backdropFilter || cs.webkitBackdropFilter || 'none') : 'none';
         const centered = Boolean(cardRect && canvasRect && Math.abs((canvasRect.left + canvasRect.width / 2) - (cardRect.left + cardRect.width / 2)) < 4);
         return {
             triggered,
             isMiniOpen: window.Chubby.isMiniOpen(),
             hasOpenClass: Boolean(modal?.classList.contains('is-open')),
-            backdrop,
             centered,
         };
     });
-    check(miniOpenRes.triggered && miniOpenRes.isMiniOpen && miniOpenRes.hasOpenClass && miniOpenRes.centered && miniOpenRes.backdrop !== 'none',
-        `Hey Chubby opens translucent mini modal with centered Ferro (backdrop=${miniOpenRes.backdrop})`);
+    check(miniOpenRes.triggered && miniOpenRes.isMiniOpen && miniOpenRes.hasOpenClass && miniOpenRes.centered,
+        'Hey Chubby opens sharp Obsidian quick-bar mini modal with centered Ferro');
 
     await page.fill('#chubby-mini-input', 'show slowest physics questions');
     await page.click('#chubby-mini-ask-btn');
@@ -667,17 +772,18 @@ try {
     check(blockTest.opened === false && blockTest.isOpen === false && blockTest.whisperText.includes('CHUBBY LOCKED'),
         'Active question timer strictly blocks Chubby and displays lock whisper');
 
-    // Flatline wipe clears chubby_history and chubby_practices from IDB and memory
+    // Flatline wipe clears chubby_history, chubby_practices, and study_tags from IDB and memory
     const postWipe = await page.evaluate(async () => {
         const storage = await import('./storage.js');
         await storage.wipeAllAppData();
         const idbVal = await storage.idbGet('chubby_history');
         const idbPr = await storage.idbGet('chubby_practices');
+        const idbTags = await storage.idbGet('study_tags');
         const memHist = await window.Chubby.getHistory();
-        return { idbVal, idbPr, memLen: memHist.length, memPrLen: storage.AppState.chubbyPractices.length };
+        return { idbVal, idbPr, idbTags, memLen: memHist.length, memPrLen: storage.AppState.chubbyPractices.length, memTagsLen: storage.AppState.studyTags.length };
     });
-    check(postWipe.idbVal === null && postWipe.idbPr === null && postWipe.memLen === 0 && postWipe.memPrLen === 0,
-        'Flatline wipeAllAppData() erases chubby_history and chubby_practices from IDB and memory');
+    check(postWipe.idbVal === null && postWipe.idbPr === null && postWipe.idbTags === null && postWipe.memLen === 0 && postWipe.memPrLen === 0 && postWipe.memTagsLen === 0,
+        'Flatline wipeAllAppData() erases chubby_history, chubby_practices, and study_tags from IDB and memory');
 
     console.log('── [7] Mobile 2-Finger Hold Feedback & Coarse-Pointer Layout (390×844) ──');
     const mobContext = await browser.newContext({
@@ -720,8 +826,11 @@ try {
     check(holdStart.layerActive && holdStart.retActive && holdStart.hasRings && holdStart.scrimOp > 0.1 && /CHUBBY · [1-9]\d*%/.test(holdStart.pct),
         `2-finger hold renders active contact rings, scrim, and charge HUD ("${holdStart.pct}")`);
 
-    await mobPage.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
-    await mobPage.waitForTimeout(400);
+    await mobPage.waitForFunction(() => {
+        const ov = document.getElementById('chubby-overlay');
+        return Boolean(ov && !ov.hidden && ov.classList.contains('is-open'));
+    }, null, { timeout: 8000 });
+    await mobPage.waitForTimeout(350);
     await mobPage.evaluate(() => {
         window.dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [], bubbles: true }));
     });
@@ -731,14 +840,19 @@ try {
         const cs = getComputedStyle(ov);
         const scrollOverflow = document.documentElement.scrollWidth > window.innerWidth;
         const askRect = document.getElementById('chubby-ask-btn')?.getBoundingClientRect();
+        const navRect = document.querySelector('.chubby-rail-top')?.getBoundingClientRect();
+        const footRect = document.querySelector('.chubby-rail-foot')?.getBoundingClientRect();
+        const railNoOverlap = Boolean(navRect && footRect && navRect.bottom <= footRect.top + 1);
         return {
             backdrop: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
             scrollOverflow,
             askInBounds: Boolean(askRect && askRect.right <= window.innerWidth),
+            railNoOverlap,
         };
     });
     check(mobChecks.backdrop === 'none', `Coarse pointer disables backdrop-filter (got "${mobChecks.backdrop}")`);
-    check(!mobChecks.scrollOverflow && mobChecks.askInBounds, 'Mobile 390×844 layout has zero horizontal overflow');
+    check(!mobChecks.scrollOverflow && mobChecks.askInBounds && mobChecks.railNoOverlap,
+        'Mobile 390×844 layout has zero horizontal overflow and zero header rail overlap');
     await mobPage.screenshot({ path: path.join(SHOT_DIR, 'chubby-mobile.png') });
     await mobContext.close();
 
