@@ -1908,12 +1908,7 @@ export function buildEvidenceScorerPayload(prompt, candidates) {
         questions[`q_${i}`] = {
             type: 'score',
             instructions: `Rate relevance of item [${i}] (${q.id}) to answering the user's question: 0=irrelevant, 1=low, 2=moderate, 3=high diagnostic signal.`,
-            legend: {
-                '0': 'Irrelevant',
-                '1': 'Low relevance',
-                '2': 'Moderate relevance',
-                '3': 'High diagnostic relevance',
-            },
+            criteria: ['Irrelevant', 'Low relevance', 'Moderate relevance', 'High diagnostic relevance'],
         };
     });
     return {
@@ -2037,7 +2032,7 @@ export function buildChapterScorerPayload(prompt, candidateChapters, opts = {}) 
         questions[`ch_${i}`] = {
             type: 'score',
             instructions: `Score priority (0=low, 1=moderate, 2=strong, 3=top priority) of "${c.chapter}" (${c.subject}) for focusGoal=${focusGoal} given prompt.`,
-            legend: { '0': 'Low', '1': 'Moderate', '2': 'Strong', '3': 'Top priority' },
+            criteria: ['Low', 'Moderate', 'Strong', 'Top priority'],
         };
     });
     return {
@@ -2061,7 +2056,7 @@ export function buildPlanQuestionScorerPayload(prompt, perSubjectCandidates, opt
         questions[`pq_${i}`] = {
             type: 'score',
             instructions: `Score usefulness (0=skip, 1=low, 2=good, 3=essential) of including question [${i}] in this study block (goal=${focusGoal}).`,
-            legend: { '0': 'Skip', '1': 'Low', '2': 'Good', '3': 'Essential' },
+            criteria: ['Skip', 'Low', 'Good', 'Essential'],
         };
     });
     return {

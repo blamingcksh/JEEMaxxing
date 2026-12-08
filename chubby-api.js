@@ -108,7 +108,7 @@ export async function callDecisionApi(apiKey, payload, { signal, timeoutMs = 120
             }
         },
         {
-            shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
+            shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE' || err.status === 400)),
             makeNoKeyError: () => new ChubbyApiError('No Gemini API key configured', { code: 'NO_KEY' }),
             makeAllFailedError: (last, total) => new ChubbyApiError(
                 `All ${total} API key(s) failed for Decision-1${last ? `: ${last.message}` : ''}`,
