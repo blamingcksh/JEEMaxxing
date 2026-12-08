@@ -72,7 +72,7 @@ function ensureDom() {
                 <span class="jmax-dock-count" id="jmax-sel-count">0 SELECTED</span>
                 <span class="jmax-dock-sep" aria-hidden="true"></span>
                 <button type="button" class="jmax-dock-btn is-primary" id="jmax-sel-tags-btn">TAGS</button>
-                <button type="button" class="jmax-dock-btn is-blitz" id="jmax-sel-blitz-btn">BLITZ</button>
+                <button type="button" class="jmax-dock-btn is-blitz" id="jmax-sel-blitz-btn">SESSION</button>
                 <button type="button" class="jmax-dock-btn is-clear" id="jmax-sel-clear-btn" aria-label="Clear selection" title="Clear selection (Esc)">×</button>
             </div>
         `;
@@ -382,7 +382,7 @@ function bindDockEvents() {
                 if (window.VoidSchedule?.isOpen?.()) window.VoidSchedule.close();
             } catch (_) {}
             if (window.Chubby && typeof window.Chubby.openBlitzPreviewFromIds === 'function') {
-                window.Chubby.openBlitzPreviewFromIds(ids, { title: `Selected Blitz (${ids.length})` });
+                window.Chubby.openBlitzPreviewFromIds(ids, { title: `Selected Session (${ids.length})` });
             } else {
                 const q = (AppState.questionBank || []).find(item => item && String(item.id) === ids[0]);
                 if (q && typeof window.startPracticeWithQuestion === 'function') {

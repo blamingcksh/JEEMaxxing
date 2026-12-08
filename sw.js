@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v188 — Chubby Planning Evidence Pack Widening & Clean Synthesis Markdown
-const VERSION = 'jeemax-v188';
+// v190 — Multi-API-Key Pool with Per-Model Failover (Hydrogen & Decision-1 only)
+const VERSION = 'jeemax-v190';
 
 const SHELL = [
   './',
@@ -36,6 +36,7 @@ const SHELL = [
   './mario-recap.css',
   './app.js',
   './storage.js',
+  './gemini-keys.js',
   './flow-slider.js',
   './slider-resident.js',
   './slider-resident.css',

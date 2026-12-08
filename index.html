@@ -699,11 +699,20 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                 <!-- Gemini API -->
                 <div class="settings-card">
                     <h3><svg class="g"><use href="#g-spark"></use></svg>Gemini API Setup</h3>
+                    <p class="box-desc">Models locked to <b>Gemini 4 Hydrogen</b> &amp; <b>Decision-1</b> (no downgrade). Add multiple keys below or upload a <code>.txt</code> / <code>.csv</code> / <code>.json</code> file — failed keys are skipped per model without looping.</p>
                     <div class="input-group">
-                        <label for="gemini-key">API Key</label>
-                        <input id="gemini-key" class="pomo-input" type="password" placeholder="AIza…" autocomplete="off">
+                        <label for="gemini-key">Add API Key(s)</label>
+                        <textarea id="gemini-key" class="pomo-input gemini-key-textarea" rows="2" placeholder="Paste 1 or more API keys (AIza…, one per line or comma-separated)…" autocomplete="off" spellcheck="false"></textarea>
                     </div>
-                    <button class="btn btn-secondary" onclick="testGeminiKey()"><svg class="g"><use href="#g-key"></use></svg> Verify Key</button>
+                    <input type="file" id="gemini-keys-file" accept=".txt,.csv,.json,text/plain,application/json" hidden onchange="handleGeminiKeysFileUpload(event)">
+                    <div class="gemini-key-actions">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="addGeminiKeysFromInput()">Add Key(s)</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('gemini-keys-file').click()">Upload File</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="testGeminiKey()"><svg class="g"><use href="#g-key"></use></svg> Verify All</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="gemini-keys-reset-btn" onclick="resetGeminiKeyFailures()" disabled>Reset Status</button>
+                    </div>
+                    <div id="gemini-keys-summary" class="gemini-keys-summary"></div>
+                    <div id="gemini-keys-list" class="gemini-keys-list"></div>
                     <div id="key-test-result" class="key-test-result"></div>
                 </div>
                 <!-- Audio & Visual FX -->

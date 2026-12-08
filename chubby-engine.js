@@ -207,12 +207,32 @@ export function truncateMathSafe(raw, maxChars = 180, { inlineOnly = false } = {
     return clipped ? `${clipped}…` : '…';
 }
 
+export function isPlaceholderChapter(name) {
+    return /^(?:dummy|test|sample|placeholder|temp|tmp|sandbox)\b/i.test(String(name || '').trim());
+}
+
 /**
  * Non-spoiler card title for unsolved questions so anti-cheat never prints raw UUIDs.
  */
 export function formatLockedCardTitle(qOrRow) {
     const idx = Number(qOrRow && qOrRow.chapterIndex);
     return Number.isFinite(idx) && idx > 0 ? `Locked · Question #${idx}` : 'Locked · Question';
+}
+
+export function extractPlanMinutes(prompt, fallbackMins = 90) {
+    const clean = String(prompt || '').trim();
+    if (!clean) return fallbackMins;
+    const hrM = clean.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b/i);
+    if (hrM) {
+        const hrs = parseFloat(hrM[1]);
+        if (Number.isFinite(hrs) && hrs > 0) return Math.max(15, Math.min(240, Math.round(hrs * 60)));
+    }
+    const minM = clean.match(/\b(\d{1,3})\s*(?:min|mins|minute|minutes|m)\b/i);
+    if (minM) {
+        const mins = parseInt(minM[1], 10);
+        if (Number.isFinite(mins) && mins >= 10) return Math.max(15, Math.min(240, mins));
+    }
+    return fallbackMins;
 }
 
 export function getTierCode(q) {
@@ -451,8 +471,20 @@ export function buildRouterPayload(prompt, opts = {}) {
                 : `Personal Study Tag: ${st.name}`;
         });
 
-    const inputText = prev
-        ? `User prompt: "${cleanPrompt}"\nPrevious active filters: ${JSON.stringify(prev)}`
+    const activeCtx = opts.activeContext || null;
+    const ctxBits = [];
+    if (activeCtx && activeCtx.hasActivePlan && Array.isArray(activeCtx.blocks)) {
+        const bStr = activeCtx.blocks.map(b => `${b.subject}:${b.chapter}(${b.minutes}m)`).join(', ');
+        ctxBits.push(`Active study plan (${activeCtx.totalMins}m): ${bStr}`);
+    }
+    if (activeCtx && activeCtx.lastPrompt) {
+        ctxBits.push(`Previous prompt: "${String(activeCtx.lastPrompt).slice(0, 120)}"`);
+    }
+    if (prev) {
+        ctxBits.push(`Previous active filters: ${JSON.stringify(prev)}`);
+    }
+    const inputText = ctxBits.length
+        ? `User prompt: "${cleanPrompt}"\n${ctxBits.join('\n')}`
         : `User prompt: "${cleanPrompt}"`;
 
     const payload = {
@@ -594,6 +626,44 @@ export function buildRouterPayload(prompt, opts = {}) {
                     criteria: studyTagCriteria,
                 },
             } : {}),
+            session_action: {
+                type: 'choice',
+                instructions: 'Does the user want to launch a session from the active plan, tweak the active plan, or ask a follow-up?',
+                criteria: {
+                    none: 'Not replying to or launching from an active study plan.',
+                    start_full_plan: 'User agrees to start the full planned session ("yes", "start it", "let\'s go", "start full session").',
+                    start_physics: 'User wants to start specifically the Physics block of the active plan ("start physics", "do block 1 physics").',
+                    start_chemistry: 'User wants to start specifically the Chemistry block of the active plan ("start chemistry", "do chem").',
+                    start_maths: 'User wants to start specifically the Maths block of the active plan ("start maths", "do math").',
+                    tweak_plan: 'User wants to adjust the current study plan (duration, subjects, swap chapter, focus filter, difficulty).',
+                    ask_followup: 'User asks a conversational follow-up question about the current answer or plan ("why that chapter", "how many Qs", "break down").',
+                },
+            },
+            focus_goal: {
+                type: 'choice',
+                instructions: 'Primary study optimization goal requested by the user.',
+                criteria: {
+                    balanced: 'Balanced mix across accuracy, due revisions, unsolved practice, and speed.',
+                    fix_weakest: 'Focus specifically on weakest ELO / lowest-accuracy chapters and top mistakes.',
+                    clear_vault_due: 'Prioritize Error Vault / spaced-repetition due & wrong review items.',
+                    clear_unsolved: 'Prioritize untouched / unsolved questions.',
+                    speed_drill: 'Focus on slow chapters/questions to improve solving speed.',
+                    high_weight_yield: 'Focus on highest JEE exam weightage chapters.',
+                },
+            },
+            target_subjects: {
+                type: 'choice',
+                instructions: 'Which subject combination is targeted (important for multi-subject plans like "Physics and Maths")?',
+                criteria: {
+                    all_three: 'All three subjects (Physics, Chemistry, Maths) or unspecified.',
+                    physics: 'Physics only.',
+                    chemistry: 'Chemistry only.',
+                    maths: 'Mathematics only.',
+                    physics_chem: 'Both Physics and Chemistry.',
+                    physics_maths: 'Both Physics and Maths.',
+                    chem_maths: 'Both Chemistry and Maths.',
+                },
+            },
             needs_reasoning: {
                 type: 'noul',
                 instructions: 'Does answering require free-form explanation, comparison prose, or a custom study plan (true) rather than deterministic stats/question lookup (false)?',
@@ -634,8 +704,15 @@ export function parseRouterResponse(apiResponse, opts = {}) {
     const tierAns = answers.tier_filter || {};
     const tagAns = answers.mistake_tag || {};
     const studyTagAns = answers.study_tag || {};
+    const sessionActAns = answers.session_action || {};
+    const focusGoalAns = answers.focus_goal || {};
+    const targetSubjAns = answers.target_subjects || {};
     const reasonAns = answers.needs_reasoning || {};
     const refineAns = answers.refines_previous || {};
+
+    const sessionAction = sessionActAns.choice || 'none';
+    const focusGoal = focusGoalAns.choice || 'balanced';
+    const targetSubjects = targetSubjAns.choice || 'all_three';
 
     let rawChapter = chapAns.choice || 'any';
     if (chapterKeyMap[rawChapter]) rawChapter = chapterKeyMap[rawChapter];
@@ -676,8 +753,16 @@ export function parseRouterResponse(apiResponse, opts = {}) {
             ? prev.intent
             : 'find_questions';
     }
+    if (sessionAction === 'tweak_plan') {
+        filters.intent = 'plan';
+    } else if (sessionAction === 'ask_followup' && prev && REASONING_INTENTS.has(prev.intent)) {
+        filters.intent = prev.intent;
+    }
 
-    const needsReasoning = Number(reasonAns.noul) >= 0.6 || REASONING_INTENTS.has(filters.intent);
+    const needsReasoning = Number(reasonAns.noul) >= 0.6
+        || REASONING_INTENTS.has(filters.intent)
+        || sessionAction === 'tweak_plan'
+        || sessionAction === 'ask_followup';
     const lane = (filters.intent === 'unsupported')
         ? 'exact'
         : (needsReasoning ? 'synthesis' : 'exact');
@@ -709,6 +794,9 @@ export function parseRouterResponse(apiResponse, opts = {}) {
         confidences,
         disambiguationChips,
         refinedFromPrev: refinesPrev,
+        sessionAction,
+        focusGoal,
+        targetSubjects,
     };
 }
 
@@ -762,10 +850,54 @@ export function routeLocally(prompt, opts = {}) {
 
     const filters = { ...DEFAULT_FILTERS };
 
+    // Multi-subject target detection
+    const hasPhysWord = /\b(physics|phys|phy)\b/i.test(low);
+    const hasChemWord = /\b(chemistry|chem|organic|inorganic|physical chem)\b/i.test(low);
+    const hasMathWord = /\b(maths|math|mathematics)\b/i.test(low);
+    let targetSubjects = 'all_three';
+    if (hasPhysWord && hasChemWord && !hasMathWord) targetSubjects = 'physics_chem';
+    else if (hasPhysWord && hasMathWord && !hasChemWord) targetSubjects = 'physics_maths';
+    else if (hasChemWord && hasMathWord && !hasPhysWord) targetSubjects = 'chem_maths';
+    else if (hasPhysWord && !hasChemWord && !hasMathWord) targetSubjects = 'physics';
+    else if (hasChemWord && !hasPhysWord && !hasMathWord) targetSubjects = 'chemistry';
+    else if (hasMathWord && !hasPhysWord && !hasChemWord) targetSubjects = 'maths';
+
+    // Focus goal detection
+    let focusGoal = 'balanced';
+    if (/\b(weak|weakest|lowest\s+elo|mistakes?|wrong)\b/i.test(low)) focusGoal = 'fix_weakest';
+    else if (/\b(vault|due|revis|sr)\b/i.test(low)) focusGoal = 'clear_vault_due';
+    else if (/\b(unsolved|unpracticed|new\s+questions|untouched)\b/i.test(low)) focusGoal = 'clear_unsolved';
+    else if (/\b(slow|speed|faster|pace)\b/i.test(low)) focusGoal = 'speed_drill';
+    else if (/\b(weight|weightage|high\s+yield)\b/i.test(low)) focusGoal = 'high_weight_yield';
+
+    // Conversational plan follow-up & session launch detection
+    let sessionAction = 'none';
+    const activeCtx = opts.activeContext || null;
+    if (activeCtx && activeCtx.hasActivePlan) {
+        const blocks = Array.isArray(activeCtx.blocks) ? activeCtx.blocks : [];
+        const isLaunchAffirm = /^(?:yes|yeah|yep|sure|ok|okay|let'?s\s+go|go\s+ahead|start|launch|begin)\b/i.test(low)
+            || /\b(?:start|launch|begin|run|open)\s+(?:the\s+|that\s+|full\s+|my\s+)?(?:plan|session|block\s*[123]|physics|chem|chemistry|maths|math)\b/i.test(low);
+        const blockNumM = low.match(/\bblock\s*([123])\b/i);
+        if (isLaunchAffirm && !/\b(?:make\s+it|swap|change|instead|only\s+if)\b/i.test(low)) {
+            if (hasPhysWord) sessionAction = 'start_physics';
+            else if (hasChemWord) sessionAction = 'start_chemistry';
+            else if (hasMathWord) sessionAction = 'start_maths';
+            else if (blockNumM && blocks[parseInt(blockNumM[1], 10) - 1]) {
+                sessionAction = `start_${blocks[parseInt(blockNumM[1], 10) - 1].subject}`;
+            } else {
+                sessionAction = 'start_full_plan';
+            }
+        } else if (/\b(make\s+it|change\s+to|instead|swap|replace|drop|skip|only|more\s+time|less\s+time|harder|easier|\d+\s*(?:m|min|mins|h|hr|hrs|hour|hours))\b/i.test(low)) {
+            sessionAction = 'tweak_plan';
+        } else if (/\b(why|how|which|what\s+about|explain|break\s+down|more\s+specific|give\s+me)\b/i.test(low) || low.endsWith('?')) {
+            sessionAction = 'ask_followup';
+        }
+    }
+
     // Subject detection
-    if (/\b(physics|phys|phy)\b/i.test(low)) filters.subject = 'physics';
-    else if (/\b(chemistry|chem|organic|inorganic|physical chem)\b/i.test(low)) filters.subject = 'chemistry';
-    else if (/\b(maths|math|mathematics)\b/i.test(low)) filters.subject = 'maths';
+    if (hasPhysWord && !hasChemWord && !hasMathWord) filters.subject = 'physics';
+    else if (hasChemWord && !hasPhysWord && !hasMathWord) filters.subject = 'chemistry';
+    else if (hasMathWord && !hasPhysWord && !hasChemWord) filters.subject = 'maths';
 
     // Range detection (do NOT treat "today's targets" / planning queries as attempted-today-only filter)
     const isPlanLike = /\b(plan|strategy|weak\s+chapters?|today'?s?\s+targets?|next\s+\d+\s*(?:h|hr|hrs|hour|hours|m|min|mins))\b/i.test(low);
@@ -904,6 +1036,10 @@ export function routeLocally(prompt, opts = {}) {
     const wantsReasoning = !isScheduleRead && !isStudyTagList && /\b(why|explain|reason|pattern|plan|schedule|strategy|compare|what changed|advice|suggest|how do i fix|how should i)\b/i.test(low);
     if (hasCompoundAction || isDissectAsk) {
         filters.intent = 'agent_action';
+    } else if (sessionAction === 'tweak_plan') {
+        filters.intent = 'plan';
+    } else if (sessionAction === 'ask_followup' && prev && REASONING_INTENTS.has(prev.intent)) {
+        filters.intent = prev.intent;
     } else if (isStudyTagList) {
         filters.intent = 'study_tags_status';
     } else if (isScheduleRead) {
@@ -941,7 +1077,9 @@ export function routeLocally(prompt, opts = {}) {
     }
 
     const finalFilters = isShortFollowup ? mergeFiltersWithPrev(prev, filters) : filters;
-    const lane = REASONING_INTENTS.has(finalFilters.intent) ? 'synthesis' : 'exact';
+    const lane = (REASONING_INTENTS.has(finalFilters.intent) || sessionAction === 'tweak_plan' || sessionAction === 'ask_followup')
+        ? 'synthesis'
+        : 'exact';
 
     const disambiguationChips = [];
     if (
@@ -960,6 +1098,9 @@ export function routeLocally(prompt, opts = {}) {
         confidences: { intent: 0.78, metric: 0.72, chapter: 0.78, needsReasoning: lane === 'synthesis' ? 0.85 : 0.1 },
         disambiguationChips,
         refinedFromPrev: isShortFollowup,
+        sessionAction,
+        focusGoal,
+        targetSubjects,
     };
 }
 
@@ -1684,7 +1825,7 @@ function buildReadoutTitles(filters, ctx) {
     if (filters.intent === 'chubby_practice_summary') {
         const pv = ctx.practiceSummaryView;
         return {
-            headline: `${pv.sessionCount} CHUBBY BLITZ RUNS`,
+            headline: `${pv.sessionCount} CHUBBY SESSIONS`,
             subtitle: `${pv.totalCorrect}/${pv.totalSubmitted} hit${pv.avgAccuracyPct != null ? ` (${pv.avgAccuracyPct}%)` : ''}${pv.timeSavedSecs > 0 ? ` · ${formatDurationCompact(pv.timeSavedSecs)} faster than prior pace` : ''}`,
         };
     }
@@ -1794,28 +1935,42 @@ function deterministicSalienceScore(q) {
 function buildWeakChaptersBySubject(allNonMockQuestions, weightMaps = {}, chapterTheta = {}) {
     const chRows = computeChapterAggregates(allNonMockQuestions, weightMaps);
     const thetaObj = chapterTheta && typeof chapterTheta === 'object' ? chapterTheta : {};
-    const out = { physics: [], chemistry: [], maths: [] };
+    const grouped = { physics: [], chemistry: [], maths: [] };
     for (const r of chRows) {
-        const subj = out[r.subject] ? r.subject : 'physics';
-        const tEntry = thetaObj[r.chapter];
-        const theta = (tEntry && Number.isFinite(Number(tEntry.e))) ? Math.round(Number(tEntry.e)) : null;
-        const accPenalty = r.accuracyPct != null ? (100 - r.accuracyPct) / 20 : 0;
-        const urgency = ((r.wrongCount * 3) + (r.dueCount * 2) + accPenalty + (r.unsolvedCount > 0 ? 1 : 0)) * (Number(r.chapterWeight) || 0.5);
-        out[subj].push({
-            chapter: r.chapter,
-            accuracyPct: r.accuracyPct,
-            wrongCount: r.wrongCount,
-            dueCount: r.dueCount,
-            unsolvedCount: r.unsolvedCount,
-            totalCount: r.totalCount,
-            avgTimeSecs: r.avgTimeSecs,
-            chapterWeight: Number((Number(r.chapterWeight) || 0.5).toFixed(2)),
-            theta,
-            _urgency: urgency,
-        });
+        const subj = grouped[r.subject] ? r.subject : 'physics';
+        grouped[subj].push(r);
     }
+    const out = { physics: [], chemistry: [], maths: [] };
     for (const subj of ['physics', 'chemistry', 'maths']) {
-        out[subj] = out[subj]
+        const rawList = grouped[subj];
+        const realOnly = rawList.filter(r => !isPlaceholderChapter(r.chapter));
+        const pool = realOnly.length > 0 ? realOnly : rawList;
+        out[subj] = pool
+            .map(r => {
+                const tEntry = thetaObj[r.chapter];
+                const theta = (tEntry && Number.isFinite(Number(tEntry.e))) ? Math.round(Number(tEntry.e)) : null;
+                const accPenalty = r.accuracyPct != null ? (100 - r.accuracyPct) / 20 : 0;
+                const urgency = ((r.wrongCount * 3) + (r.dueCount * 2) + accPenalty + (r.unsolvedCount > 0 ? 1 : 0)) * (Number(r.chapterWeight) || 0.5);
+                let dominantError = null;
+                if (r.mistakeCounts && typeof r.mistakeCounts === 'object') {
+                    const topErr = Object.entries(r.mistakeCounts).sort((a, b) => b[1] - a[1])[0];
+                    if (topErr && topErr[1] > 0) dominantError = topErr[0];
+                }
+                return {
+                    subject: subj,
+                    chapter: r.chapter,
+                    accuracyPct: r.accuracyPct,
+                    wrongCount: r.wrongCount,
+                    dueCount: r.dueCount,
+                    unsolvedCount: r.unsolvedCount,
+                    totalCount: r.totalCount,
+                    avgTimeSecs: r.avgTimeSecs,
+                    chapterWeight: Number((Number(r.chapterWeight) || 0.5).toFixed(2)),
+                    theta,
+                    dominantError,
+                    _urgency: urgency,
+                };
+            })
             .sort((a, b) => (b._urgency - a._urgency) || (b.wrongCount - a.wrongCount) || (b.totalCount - a.totalCount))
             .slice(0, 5)
             .map(({ _urgency, ...clean }) => clean);
@@ -1823,29 +1978,326 @@ function buildWeakChaptersBySubject(allNonMockQuestions, weightMaps = {}, chapte
     return out;
 }
 
-export function buildEvidencePack(prompt, filters, queryResult, candidates, scoreResponse, dataSnapshot = {}) {
+export function collectPlanCandidateChapters(dataSnapshot = {}) {
     const rawNonMock = Array.isArray(dataSnapshot.questions)
         ? dataSnapshot.questions.filter(q => q && q.id != null && !isMockQuestion(q))
         : [];
-    const baseCandidates = (Array.isArray(candidates) && candidates.length > 0)
-        ? candidates
-        : (REASONING_INTENTS.has(filters?.intent) ? rawNonMock : []);
+    const weightMaps = {
+        overrides: dataSnapshot.userChapterWeights || {},
+        ai: dataSnapshot.chapterWeights || {},
+    };
+    const chRows = computeChapterAggregates(rawNonMock, weightMaps);
+    const thetaObj = dataSnapshot.chapterTheta && typeof dataSnapshot.chapterTheta === 'object' ? dataSnapshot.chapterTheta : {};
+    const out = [];
+    for (const subj of ['physics', 'chemistry', 'maths']) {
+        const subjRows = chRows.filter(r => r.subject === subj);
+        const realOnly = subjRows.filter(r => !isPlaceholderChapter(r.chapter));
+        const pool = realOnly.length > 0 ? realOnly : subjRows;
+        const ranked = pool
+            .map(r => {
+                const tEntry = thetaObj[r.chapter];
+                const theta = (tEntry && Number.isFinite(Number(tEntry.e))) ? Math.round(Number(tEntry.e)) : null;
+                const accPenalty = r.accuracyPct != null ? (100 - r.accuracyPct) / 20 : 0;
+                const urgency = ((r.wrongCount * 3) + (r.dueCount * 2) + accPenalty + (r.unsolvedCount > 0 ? 1 : 0)) * (Number(r.chapterWeight) || 0.5);
+                const topErr = r.mistakeCounts ? Object.entries(r.mistakeCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || null : null;
+                return {
+                    subject: subj,
+                    chapter: r.chapter,
+                    accuracyPct: r.accuracyPct,
+                    wrongCount: r.wrongCount,
+                    dueCount: r.dueCount,
+                    unsolvedCount: r.unsolvedCount,
+                    totalCount: r.totalCount,
+                    avgTimeSecs: r.avgTimeSecs,
+                    chapterWeight: Number((Number(r.chapterWeight) || 0.5).toFixed(2)),
+                    theta,
+                    dominantError: topErr,
+                    _urgency: urgency,
+                };
+            })
+            .sort((a, b) => (b._urgency - a._urgency) || (b.wrongCount - a.wrongCount) || (b.totalCount - a.totalCount))
+            .slice(0, 12);
+        out.push(...ranked);
+    }
+    return out;
+}
+
+export function buildChapterScorerPayload(prompt, candidateChapters, opts = {}) {
+    const list = (Array.isArray(candidateChapters) ? candidateChapters : []).slice(0, 36);
+    const focusGoal = opts.focusGoal || 'balanced';
+    const vitals = opts.vitals || null;
+    const vitalsLine = vitals
+        ? `Weakest subject=${vitals.weakestSubject || 'none'}, Reservoir=${Number(vitals.reservoirHours || 0).toFixed(1)}h, Deload=${Boolean(vitals.mesocycle?.isDeload)}`
+        : 'Vitals unavailable';
+    const lines = list.map((c, i) =>
+        `[${i}] subj=${c.subject} ch="${c.chapter}" acc=${c.accuracyPct != null ? c.accuracyPct + '%' : 'unattempted'} wrong=${c.wrongCount} due=${c.dueCount} unsolved=${c.unsolvedCount} avg=${c.avgTimeSecs}s wt=${c.chapterWeight} theta=${c.theta ?? 'none'} err=${c.dominantError || 'none'}`
+    );
+    const questions = {};
+    list.forEach((c, i) => {
+        questions[`ch_${i}`] = {
+            type: 'score',
+            instructions: `Score priority (0=low, 1=moderate, 2=strong, 3=top priority) of "${c.chapter}" (${c.subject}) for focusGoal=${focusGoal} given prompt.`,
+            legend: { '0': 'Low', '1': 'Moderate', '2': 'Strong', '3': 'Top priority' },
+        };
+    });
+    return {
+        model: 'gemini-decision-1',
+        input: `User plan prompt: "${String(prompt || '').trim()}"\nFocusGoal: ${focusGoal}\n${vitalsLine}\nCandidate chapters:\n${lines.join('\n')}`,
+        questions,
+    };
+}
+
+export function buildPlanQuestionScorerPayload(prompt, perSubjectCandidates, opts = {}) {
+    const list = (Array.isArray(perSubjectCandidates) ? perSubjectCandidates : []).slice(0, 45);
+    const focusGoal = opts.focusGoal || 'balanced';
+    const lines = list.map((q, i) => {
+        const due = getDueStatus(q);
+        const solved = isQuestionSolvedOrLogged(q);
+        const snippet = solved ? String(q.extractedText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '[UNSOLVED_REDACTED]';
+        return `[${i}] id=${q.id} subj=${normSubjKey(q.subject)} ch="${q.chapter || '?'}" tier=${getTierCode(q)} status=${q.status || 'unsolved'} due=${due.status} err=${q.errorReason || 'none'} t=${Math.round(Number(q.timeTaken) || 0)}s txt="${snippet}"`;
+    });
+    const questions = {};
+    list.forEach((q, i) => {
+        questions[`pq_${i}`] = {
+            type: 'score',
+            instructions: `Score usefulness (0=skip, 1=low, 2=good, 3=essential) of including question [${i}] in this study block (goal=${focusGoal}).`,
+            legend: { '0': 'Skip', '1': 'Low', '2': 'Good', '3': 'Essential' },
+        };
+    });
+    return {
+        model: 'gemini-decision-1',
+        input: `User plan prompt: "${String(prompt || '').trim()}"\nFocusGoal: ${focusGoal}\nCandidate questions:\n${lines.join('\n')}`,
+        questions,
+    };
+}
+
+function _resolveTargetSubjectsList(targetSubjects, prompt, prevPlan) {
+    if (targetSubjects === 'physics') return ['physics'];
+    if (targetSubjects === 'chemistry') return ['chemistry'];
+    if (targetSubjects === 'maths') return ['maths'];
+    if (targetSubjects === 'physics_chem') return ['physics', 'chemistry'];
+    if (targetSubjects === 'physics_maths') return ['physics', 'maths'];
+    if (targetSubjects === 'chem_maths') return ['chemistry', 'maths'];
+    if (prevPlan && Array.isArray(prevPlan.blocks) && prevPlan.blocks.length > 0 && !/\ball\b/i.test(String(prompt || ''))) {
+        const low = String(prompt || '').toLowerCase();
+        const dropM = low.match(/\b(?:drop|skip|without|no)\s+(physics|phys|chemistry|chem|maths|math)\b/i);
+        if (dropM) {
+            const dropS = dropM[1].startsWith('phy') ? 'physics' : (dropM[1].startsWith('ch') ? 'chemistry' : 'maths');
+            const filtered = prevPlan.blocks.map(b => b.subject).filter(s => s !== dropS);
+            if (filtered.length > 0) return filtered;
+        }
+        if (/\b(?:make\s+it|swap|change|more\s+time|less\s+time|only\s+unsolved|harder|easier)\b/i.test(low)) {
+            return prevPlan.blocks.map(b => b.subject);
+        }
+    }
+    return ['physics', 'chemistry', 'maths'];
+}
+
+function _allocatePlanMinutes(subjects, totalMins, dataSnapshot) {
+    const n = subjects.length;
+    if (n === 0) return {};
+    if (n === 1) return { [subjects[0]]: totalMins };
+    const elo = dataSnapshot.elo || { physics: 1200, chemistry: 1200, maths: 1200 };
+    const vitals = dataSnapshot.vitals || null;
+    const units = (vitals && vitals.units) || {};
+    const floors = (vitals && vitals.leash && vitals.leash.floors) || {};
+    const step = 5;
+    const minEach = Math.min(15, Math.max(5, Math.floor((totalMins / n) / step) * step));
+    const baseTotal = minEach * n;
+    let rem = Math.max(0, totalMins - baseTotal);
+    const weights = subjects.map(s => {
+        const e = Number(elo[s]) || 1200;
+        const eloNeed = Math.max(100, 1700 - e) / 200;
+        const fl = Number(floors[s]) || 20;
+        const u = Number(units[s]) || 0;
+        const unitNeed = Math.max(0.1, 1 - Math.min(1, u / Math.max(1, fl)));
+        const weakBonus = (vitals && vitals.weakestSubject && normSubjKey(vitals.weakestSubject) === s) ? 0.5 : 0;
+        return { s, w: eloNeed + unitNeed + weakBonus };
+    });
+    const sumW = weights.reduce((acc, x) => acc + x.w, 0) || 1;
+    const minsMap = {};
+    for (const x of weights) {
+        const extra = Math.floor(((rem * (x.w / sumW)) / step)) * step;
+        minsMap[x.s] = minEach + extra;
+    }
+    let allocated = Object.values(minsMap).reduce((a, b) => a + b, 0);
+    const sorted = [...weights].sort((a, b) => b.w - a.w);
+    let idx = 0;
+    while (allocated + step <= totalMins) {
+        const key = sorted[idx % sorted.length].s;
+        minsMap[key] += step;
+        allocated += step;
+        idx++;
+    }
+    if (allocated < totalMins && sorted[0]) {
+        minsMap[sorted[0].s] += (totalMins - allocated);
+    }
+    return minsMap;
+}
+
+export function buildPlanBlueprint(prompt, dataSnapshot = {}, opts = {}) {
+    const cleanPrompt = String(prompt || '').trim();
+    const prevPlan = opts.prevPlan || null;
+    const totalMins = extractPlanMinutes(cleanPrompt, (prevPlan && prevPlan.totalMins) || 90);
+    const focusGoal = opts.focusGoal || (prevPlan && prevPlan.focusGoal) || 'balanced';
+    const targetSubjects = opts.targetSubjects || 'all_three';
+
+    const rawNonMock = Array.isArray(dataSnapshot.questions)
+        ? dataSnapshot.questions.filter(q => q && q.id != null && !isMockQuestion(q))
+        : [];
+    const candidateChapters = Array.isArray(opts.candidateChapters) && opts.candidateChapters.length > 0
+        ? opts.candidateChapters
+        : collectPlanCandidateChapters(dataSnapshot);
+    const chScores = (opts.chapterScoreResponse && opts.chapterScoreResponse.answers) || {};
+    const qScores = (opts.questionScoreResponse && opts.questionScoreResponse.answers) || {};
+    const scoredQIds = Array.isArray(opts.scoredQuestionIds) ? opts.scoredQuestionIds : [];
+    const qScoreById = new Map();
+    scoredQIds.forEach((id, i) => {
+        const sc = qScores[`pq_${i}`]?.score;
+        if (Number.isFinite(Number(sc))) qScoreById.set(String(id), Number(sc));
+    });
+
+    const wantedSubjects = _resolveTargetSubjectsList(targetSubjects, cleanPrompt, prevPlan);
+    const activeSubjects = wantedSubjects.filter(s =>
+        candidateChapters.some(c => c.subject === s) || rawNonMock.some(q => normSubjKey(q.subject) === s)
+    );
+    const finalSubjects = activeSubjects.length > 0 ? activeSubjects : wantedSubjects;
+    const minsMap = _allocatePlanMinutes(finalSubjects, totalMins, dataSnapshot);
+
+    const blocks = [];
+    const low = cleanPrompt.toLowerCase();
+    for (let bIdx = 0; bIdx < finalSubjects.length; bIdx++) {
+        const subj = finalSubjects[bIdx];
+        const subjChaps = candidateChapters
+            .map((c, gIdx) => ({ ...c, _globalIdx: gIdx }))
+            .filter(c => c.subject === subj);
+        if (subjChaps.length === 0) continue;
+
+        let chosenChap = null;
+        if (opts.explicitChapter && opts.explicitChapter !== 'any' && opts.explicitChapter !== 'TOP_BY_METRIC' && opts.explicitChapter !== 'BOTTOM_BY_METRIC') {
+            chosenChap = subjChaps.find(c => c.chapter.toLowerCase() === String(opts.explicitChapter).toLowerCase()) || null;
+        }
+        if (!chosenChap) {
+            const matchedInPrompt = findBestChapterMatch(low, subjChaps.map(c => c.chapter));
+            if (matchedInPrompt) {
+                chosenChap = subjChaps.find(c => c.chapter === matchedInPrompt) || null;
+            }
+        }
+        if (!chosenChap && prevPlan && Array.isArray(prevPlan.blocks) && opts.sessionAction === 'tweak_plan') {
+            const prevBlk = prevPlan.blocks.find(b => b.subject === subj);
+            if (prevBlk && !/\bswap|replace|different|other\b/i.test(low)) {
+                chosenChap = subjChaps.find(c => c.chapter === prevBlk.chapter) || null;
+            }
+        }
+        if (!chosenChap) {
+            chosenChap = [...subjChaps].sort((a, b) => {
+                const sa = Number(chScores[`ch_${a._globalIdx}`]?.score);
+                const sb = Number(chScores[`ch_${b._globalIdx}`]?.score);
+                if (Number.isFinite(sa) && Number.isFinite(sb) && sa !== sb) return sb - sa;
+                return (b._urgency || 0) - (a._urgency || 0);
+            })[0];
+        }
+
+        const chapQs = rawNonMock.filter(q =>
+            normSubjKey(q.subject) === subj &&
+            String(q.chapter || 'Uncategorized').trim().toLowerCase() === chosenChap.chapter.toLowerCase()
+        );
+        const filteredPool = chapQs.filter(q => {
+            if (opts.tierFilter && opts.tierFilter !== 'any' && !matchesTierFilter(q, opts.tierFilter)) return false;
+            if (opts.resultFilter === 'unsolved' && isQuestionSolvedOrLogged(q)) return false;
+            if (opts.resultFilter === 'wrong' && !(q.status === 'wrong' || q.status === 'error' || firstAttemptResult(q) === 'incorrect' || q.errorReason)) return false;
+            return true;
+        });
+        const qPool = filteredPool.length > 0 ? filteredPool : chapQs;
+        const rankedQs = [...qPool].sort((a, b) => {
+            const dA = qScoreById.get(String(a.id));
+            const dB = qScoreById.get(String(b.id));
+            if (dA != null && dB != null && dA !== dB) return dB - dA;
+            const dueA = getDueStatus(a).status === 'ready' ? 3 : 0;
+            const dueB = getDueStatus(b).status === 'ready' ? 3 : 0;
+            const wrongA = (a.status === 'wrong' || a.status === 'error' || firstAttemptResult(a) === 'incorrect') ? 2 : 0;
+            const wrongB = (b.status === 'wrong' || b.status === 'error' || firstAttemptResult(b) === 'incorrect') ? 2 : 0;
+            const unsolA = !isQuestionSolvedOrLogged(a) ? 1.5 : 0;
+            const unsolB = !isQuestionSolvedOrLogged(b) ? 1.5 : 0;
+            const wA = (focusGoal === 'clear_unsolved' ? unsolA * 3 + dueA + wrongA : dueA + wrongA + unsolA);
+            const wB = (focusGoal === 'clear_unsolved' ? unsolB * 3 + dueB + wrongB : dueB + wrongB + unsolB);
+            if (wA !== wB) return wB - wA;
+            return (Number(b.qElo) || 0) - (Number(a.qElo) || 0);
+        });
+
+        const blockMins = minsMap[subj] || 30;
+        const desiredCount = Math.max(3, Math.min(6, Math.round(blockMins / 7)));
+        const pickedQs = rankedQs.slice(0, desiredCount);
+        const reviewCount = pickedQs.filter(q => isQuestionSolvedOrLogged(q)).length;
+        const unsolvedCountInSet = pickedQs.length - reviewCount;
+        const paceCapSecs = pickedQs.length > 0
+            ? Math.max(90, Math.min(480, Math.round((blockMins * 60) / pickedQs.length)))
+            : 240;
+
+        blocks.push({
+            subject: subj,
+            chapter: chosenChap.chapter,
+            minutes: blockMins,
+            accuracyPct: chosenChap.accuracyPct,
+            wrongCount: chosenChap.wrongCount,
+            dueCount: chosenChap.dueCount,
+            unsolvedTotal: chosenChap.unsolvedCount,
+            avgTimeSecs: chosenChap.avgTimeSecs,
+            chapterWeight: chosenChap.chapterWeight,
+            theta: chosenChap.theta,
+            subjectElo: Math.round(Number(dataSnapshot.elo?.[subj]) || 1200),
+            dominantError: chosenChap.dominantError,
+            reviewCount,
+            unsolvedCountInSet,
+            paceCapSecs,
+            questionIds: pickedQs.map(q => String(q.id)),
+            questions: pickedQs,
+        });
+    }
+
+    const allQuestionIds = blocks.flatMap(b => b.questionIds);
+    return {
+        totalMins,
+        focusGoal,
+        targetSubjects,
+        blocks,
+        allQuestionIds,
+    };
+}
+
+export function buildEvidencePack(prompt, filters, queryResult, candidates, scoreResponse, dataSnapshot = {}, opts = {}) {
+    const rawNonMock = Array.isArray(dataSnapshot.questions)
+        ? dataSnapshot.questions.filter(q => q && q.id != null && !isMockQuestion(q))
+        : [];
+    const blueprint = opts.planBlueprint || queryResult?.planBlueprint || null;
+    const blueprintQuestions = blueprint && Array.isArray(blueprint.blocks)
+        ? blueprint.blocks.flatMap(b => Array.isArray(b.questions) ? b.questions : [])
+        : [];
+    const baseCandidates = blueprintQuestions.length > 0
+        ? blueprintQuestions
+        : ((Array.isArray(candidates) && candidates.length > 0)
+            ? candidates
+            : (REASONING_INTENTS.has(filters?.intent) ? rawNonMock : []));
     const pool = baseCandidates.slice(0, 150);
     const scoreAnswers = (scoreResponse && scoreResponse.answers) || {};
 
-    const scored = pool.map((q, i) => {
-        const ans = scoreAnswers[`q_${i}`];
-        const modelScore = ans && Number.isFinite(Number(ans.score)) ? Number(ans.score) : null;
-        const salience = deterministicSalienceScore(q);
-        return {
-            q,
-            rankScore: modelScore != null ? (modelScore * 10 + salience) : salience,
-            modelScore,
-        };
-    });
-
-    scored.sort((a, b) => b.rankScore - a.rankScore);
-    const selected = scored.slice(0, 15).map(item => item.q);
+    let selected;
+    if (blueprintQuestions.length > 0) {
+        selected = blueprintQuestions.slice(0, 18);
+    } else {
+        const scored = pool.map((q, i) => {
+            const ans = scoreAnswers[`q_${i}`];
+            const modelScore = ans && Number.isFinite(Number(ans.score)) ? Number(ans.score) : null;
+            const salience = deterministicSalienceScore(q);
+            return {
+                q,
+                rankScore: modelScore != null ? (modelScore * 10 + salience) : salience,
+                modelScore,
+            };
+        });
+        scored.sort((a, b) => b.rankScore - a.rankScore);
+        selected = scored.slice(0, 15).map(item => item.q);
+    }
 
     // Run report.js deterministic mistake summary over the candidate slice (solved/logged only)
     const loggedPool = pool.filter(isQuestionSolvedOrLogged);
@@ -1894,6 +2346,28 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
     };
     const chaptersBySubject = buildWeakChaptersBySubject(rawNonMock, weightMaps, dataSnapshot.chapterTheta);
 
+    const compactBlueprint = blueprint && Array.isArray(blueprint.blocks)
+        ? {
+            totalMins: blueprint.totalMins,
+            focusGoal: blueprint.focusGoal,
+            blocks: blueprint.blocks.map(b => ({
+                subject: b.subject,
+                chapter: b.chapter,
+                minutes: b.minutes,
+                accuracyPct: b.accuracyPct,
+                wrongCount: b.wrongCount,
+                dueCount: b.dueCount,
+                unsolvedTotal: b.unsolvedTotal,
+                subjectElo: b.subjectElo,
+                dominantError: b.dominantError,
+                reviewCount: b.reviewCount,
+                unsolvedCountInSet: b.unsolvedCountInSet,
+                paceCapSecs: b.paceCapSecs,
+                questionIds: b.questionIds,
+            })),
+        }
+        : null;
+
     // Enforce hard char cap (~12,000 chars ≈ 3,000 tokens)
     const pack = {
         prompt: String(prompt || '').trim(),
@@ -1903,6 +2377,7 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
         aggregates: queryResult.aggregates,
         topChapters: (queryResult.chapterRows || []).slice(0, 8),
         chaptersBySubject,
+        planBlueprint: compactBlueprint,
         elo: queryResult.eloView || null,
         vitals: queryResult.vitalsView || null,
         cortexLeaks: (queryResult.cortexLeaks || []).slice(0, 6),
@@ -1920,6 +2395,10 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
     let serialized = JSON.stringify(pack);
     while (serialized.length > 12000 && pack.questions.length > 3) {
         pack.questions.pop();
+        serialized = JSON.stringify(pack);
+    }
+    if (serialized.length > 12000 && pack.topChapters?.length > 4) {
+        pack.topChapters = pack.topChapters.slice(0, 4);
         serialized = JSON.stringify(pack);
     }
 
@@ -1942,6 +2421,17 @@ export function buildHydrogenRequest(prompt, evidencePackObj, opts = {}) {
         ? evidencePackObj
         : (evidencePackObj && evidencePackObj.serialized) || JSON.stringify(evidencePackObj);
 
+    const hasBlueprint = Boolean(evidencePackObj && evidencePackObj.pack && evidencePackObj.pack.planBlueprint);
+    const planRules = hasBlueprint
+        ? [
+            'PLAN FORMAT RULES:',
+            '- Open with ONE concise sentence linking today\'s target/reservoir to the planned minutes.',
+            '- Output ONE markdown section per planned block using EXACT heading syntax: `### SUBJECT — Chapter (XXm)` (e.g. `### PHYSICS — Electrostatics (45m)`).',
+            '- Under each block heading, give 2-3 ultra-specific bullet points citing the block\'s exact question mix (`reviewCount` review + `unsolvedCountInSet` unsolved), pace cap in minutes/seconds, dominant mistake/leak pattern, and clickable `[qid]` references from that block.',
+            '- Close with one short sentence asking whether the student wants to start a study session now or tweak anything.',
+        ]
+        : [];
+
     const systemText = [
         'You are Chubby, a concise, sharp, supportive read-only JEE prep telemetry analyst inside JEEMaxxing.',
         'STRICT GROUNDING RULES:',
@@ -1949,8 +2439,9 @@ export function buildHydrogenRequest(prompt, evidencePackObj, opts = {}) {
         '2. NEVER invent question IDs, solve times, counts, or accuracy numbers not in EVIDENCE_PACK.',
         '3. Whenever referencing a specific question from EVIDENCE_PACK, cite its exact ID in square brackets like [jee-phys-rot-q12].',
         '4. If a question shows "[REDACTED_UNSOLVED]", do not guess or reconstruct its problem statement.',
-        '5. Keep the response crisp, actionable, and structured in clean short sections or bullet points (under 280 words).',
-        '6. Never mention raw internal JSON field names like "EVIDENCE_PACK", "topChapters", or "chaptersBySubject" in your response — write naturally for the student.',
+        '5. Keep the response crisp, actionable, and structured cleanly (under 300 words).',
+        '6. Never mention raw internal JSON field names like "EVIDENCE_PACK", "topChapters", "planBlueprint", or "chaptersBySubject" — write naturally for the student.',
+        ...planRules,
     ].join('\n');
 
     const rawHistory = Array.isArray(opts.conversationHistory) ? opts.conversationHistory : [];
@@ -2240,10 +2731,10 @@ export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) 
     const clean = String(prompt || '').trim();
     if (!clean) return null;
 
-    const hasExplicitBlitzWord = /\b(blitz|custom\s+practice|timed\s+drill|timed\s+practice|practice\s+set|timed\s+set)\b/i.test(clean);
+    const hasExplicitBlitzWord = /\b(session|focus\s+session|study\s+session|practice\s+session|blitz|custom\s+practice|timed\s+drill|timed\s+practice|practice\s+set|timed\s+set)\b/i.test(clean);
     const hasPickTimedPattern = /\b(pick|take|give|start|run|make|build|generate|create|set)\b/i.test(clean)
         && /\b(them|these|those|above|that\s+list|\d+\s*(?:questions?|qs?|min|mins|minutes?|m|secs?|s))\b/i.test(clean)
-        && /\b(practice|drill|blitz|set|test|timed|timer|min|mins|minutes?|secs?)\b/i.test(clean);
+        && /\b(practice|drill|session|blitz|set|test|timed|timer|min|mins|minutes?|secs?)\b/i.test(clean);
 
     if (!hasExplicitBlitzWord && !hasPickTimedPattern) return null;
 
@@ -2316,8 +2807,8 @@ export function parseBlitzCommand(prompt, workingSet = null, dataSnapshot = {}) 
     const vaultCount = picked.filter(q => q && (q.errorReason || q.status === 'error' || q.status === 'wrong')).length;
 
     const niceLabel = resolvedLabel
-        ? `${resolvedLabel.charAt(0).toUpperCase()}${resolvedLabel.slice(1)} Blitz`
-        : 'Custom Blitz';
+        ? `${resolvedLabel.charAt(0).toUpperCase()}${resolvedLabel.slice(1)} Session`
+        : 'Custom Session';
 
     return {
         isBlitzCommand: true,

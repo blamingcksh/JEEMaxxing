@@ -228,7 +228,7 @@ function renderInspector(idx) {
                     <div class="vsched-insp-date">OVERDUE ROLLUP</div>
                     <div class="vsched-insp-sub">${entries.length} unfinished scheduled question${entries.length === 1 ? '' : 's'}</div>
                 </div>
-                <button type="button" class="vsched-btn is-primary" data-sched-blitz="${escapeHtml(blitzIds.join(','))}" ${blitzIds.length ? '' : 'disabled'}>⚡ BLITZ OVERDUE (${blitzIds.length})</button>
+                <button type="button" class="vsched-btn is-primary" data-sched-blitz="${escapeHtml(blitzIds.join(','))}" ${blitzIds.length ? '' : 'disabled'}>▶ SESSION OVERDUE (${blitzIds.length})</button>
             </div>
             ${renderQuestionCardsHtml(entries, tagMap)}
         `;
@@ -257,7 +257,7 @@ function renderInspector(idx) {
                 <div class="vsched-insp-date">${escapeHtml(formatScheduleDayHeading(_selectedDateKey))}</div>
                 <div class="vsched-insp-sub">${bucket ? `${bucket.doneCount}/${bucket.total} completed post-tag` : '0 scheduled'}</div>
             </div>
-            <button type="button" class="vsched-btn is-primary" data-sched-blitz="${escapeHtml(blitzIds.join(','))}" ${blitzIds.length ? '' : 'disabled'}>⚡ BLITZ DAY (${blitzIds.length})</button>
+            <button type="button" class="vsched-btn is-primary" data-sched-blitz="${escapeHtml(blitzIds.join(','))}" ${blitzIds.length ? '' : 'disabled'}>▶ SESSION DAY (${blitzIds.length})</button>
         </div>
         ${tagsHtml}
         ${renderQuestionCardsHtml(entries, tagMap)}

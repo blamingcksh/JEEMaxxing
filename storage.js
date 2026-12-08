@@ -25,6 +25,12 @@ import {
     modeForValue as flowModeForValue,
 } from './flow-slider.js';
 import { mergeStudyTags } from './study-tags.js';
+import {
+    HYDROGEN_MODEL,
+    setApiKeyPool,
+    getApiKeyPool,
+    runWithModelKeyPool,
+} from './gemini-keys.js';
 
 // ---------------------------------------------------------------------------
 //  Lazy UI-callback bridge — set from app.js during bootstrap
@@ -907,6 +913,7 @@ export const AppState = {
     currentErrorSubject: 'physics',
     calMonthOffset: 0,
     geminiApiKey: '',
+    geminiApiKeys: [],
     practiceCorrectStreak: 0,
     extractedItems: [],
     practiceFlowMode: 'standard',
@@ -1656,7 +1663,19 @@ export function migrateQuestionBankSR() {
 }
 
 // ==================== GEMINI / LEGACY DRIVE MEDIA SHIMS ====================
-export const MODEL_FALLBACK = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"];
+export const MODEL_FALLBACK = [HYDROGEN_MODEL];
+
+export async function saveGeminiApiKeys(keys) {
+    setApiKeyPool(keys);
+    const pool = getApiKeyPool();
+    AppState.geminiApiKeys = pool;
+    AppState.geminiApiKey = pool[0] || '';
+    await Promise.all([
+        idbSet('gemini_api_keys', pool),
+        idbSet('gemini_api_key', AppState.geminiApiKey),
+    ]);
+    return pool;
+}
 
 export function waitForDriveToken(callback) {
     if (AppState.driveAccessToken) {
@@ -2054,32 +2073,60 @@ export function mathOk(s) {
 }
 
 export async function callGeminiWithFallback(apiKey, prompt, imageBase64Data, mimeType, statusCallback, isJson) {
-    let lastError = null;
-    for (let model of MODEL_FALLBACK) {
-        try {
-            if (statusCallback) statusCallback(`Trying model: ${model}...`);
-            const parts = [{ text: prompt }];
-            if (imageBase64Data && mimeType) parts.push({ inline_data: { mime_type: mimeType,
-                    data: imageBase64Data.split(',')[1] } });
-            const payload = { contents: [{ parts }] };
-            if (isJson) payload.generationConfig = { responseMimeType: "application/json",
-                temperature: 0.0 };
+    const parts = [{ text: prompt }];
+    if (imageBase64Data && mimeType) {
+        parts.push({ inline_data: { mime_type: mimeType, data: imageBase64Data.split(',')[1] } });
+    }
+    const payload = { contents: [{ parts }] };
+    if (isJson) {
+        payload.generationConfig = { responseMimeType: "application/json", temperature: 0.0 };
+    }
+
+    return runWithModelKeyPool(
+        HYDROGEN_MODEL,
+        apiKey,
+        async (key, meta) => {
+            if (statusCallback) {
+                statusCallback(`Trying ${HYDROGEN_MODEL} (key #${meta.keyIndex + 1}/${meta.totalKeys})...`);
+            }
             const response = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (!response.ok) throw new Error(`${model} failed (${response.status})`);
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(HYDROGEN_MODEL)}:generateContent?key=${encodeURIComponent(key)}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                }
+            );
+            if (!response.ok) {
+                const err = new Error(`${HYDROGEN_MODEL} failed (${response.status})`);
+                err.status = response.status;
+                err.code = response.status === 429 ? 'RATE_LIMIT' : 'HTTP_ERROR';
+                throw err;
+            }
             const data = await response.json();
             const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) throw new Error(`${model} returned empty response`);
-            if (statusCallback) statusCallback(`✅ Used model: ${model}`);
-            return { text, model };
-        } catch (err) { lastError = err; if (statusCallback) statusCallback(
-                `⚠️ ${model} failed, trying next...`); }
-    }
-    throw new Error(`All models failed. Last error: ${lastError?.message}`);
+            if (!text) {
+                const err = new Error(`${HYDROGEN_MODEL} returned empty response`);
+                err.code = 'EMPTY';
+                throw err;
+            }
+            if (statusCallback) {
+                statusCallback(`✅ Used ${HYDROGEN_MODEL} (key #${meta.keyIndex + 1})`);
+            }
+            return { text, model: HYDROGEN_MODEL, keyIndex: meta.keyIndex };
+        },
+        {
+            onKeyFailed: (_key, err, meta) => {
+                if (statusCallback) {
+                    statusCallback(`⚠️ Key #${meta.keyIndex + 1} failed (${err?.message || 'error'}), trying next key...`);
+                }
+            },
+            makeNoKeyError: () => new Error('No Gemini API key configured.'),
+            makeAllFailedError: (last, total) => new Error(
+                `All ${total} API key(s) failed for ${HYDROGEN_MODEL}.${last ? ` Last error: ${last.message}` : ''}`
+            ),
+        }
+    );
 }
 
 export async function cropImageFromBBox(originalDataUrl, bbox) {
@@ -2408,7 +2455,7 @@ export async function loadDataAsync() {
             'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices', 'study_tags',
             'jeemax_exam_date',
             'jeemax_username', 'jeemax_profile_pic', 'jeemax_profile_meta',
-            'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key',
+            'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key', 'gemini_api_keys',
             'jeeTargetLockDate', 'basePhys', 'baseChem', 'baseMath',
             'baseErrPhys', 'baseErrChem', 'baseErrMath',
         ]);
@@ -2454,6 +2501,7 @@ export async function loadDataAsync() {
     const savedPersonalPlates = g['jeemax_personal_plates_v1'];
     const savedPlatesUpdatedAt = g['jeemax_plates_updated_at'];
     const savedKey = g['gemini_api_key'];
+    const savedKeys = g['gemini_api_keys'];
     const lockDate = g['jeeTargetLockDate'];
     const basePhys = g['basePhys'];
     const baseChem = g['baseChem'];
@@ -2615,11 +2663,12 @@ export async function loadDataAsync() {
         }
     } catch (_) {}
 
-    if (savedKey) {
-        AppState.geminiApiKey = savedKey;
-    }
-    const geminiKeyInput = document.getElementById('gemini-key');
-    if (geminiKeyInput) geminiKeyInput.value = AppState.geminiApiKey;
+    const initialKeys = Array.isArray(savedKeys) && savedKeys.length > 0
+        ? savedKeys
+        : (typeof savedKey === 'string' && savedKey.trim() ? [savedKey.trim()] : []);
+    setApiKeyPool(initialKeys);
+    AppState.geminiApiKeys = getApiKeyPool();
+    AppState.geminiApiKey = AppState.geminiApiKeys[0] || '';
 
     if (lockDate) {
         const diff = (new Date() - new Date(lockDate)) / (1000 * 60 * 60 * 24);

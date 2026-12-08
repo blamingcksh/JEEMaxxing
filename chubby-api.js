@@ -4,19 +4,24 @@
  *      candidate evidence scoring (high limits, 0 output tokens).
  *   2. Gemini 4 Hydrogen (`gemini-4-hydrogen:streamGenerateContent?alt=sse`)
  *      for grounded prose synthesis over capped evidence packs.
- *   3. Resilient fallbacks: Flash-Lite JSON router -> deterministic local router;
- *      Hydrogen -> 2.5-Pro -> 2.5-Flash (never crashing on offline/CORS/404).
+ *   3. Per-model multi-key failover (never downgrading to legacy 2.5 models,
+ *      never looping on already-failed keys).
  */
 
 import {
-    CHUBBY_INTENTS,
-    DEFAULT_FILTERS,
-    REASONING_INTENTS,
     buildRouterPayload,
     parseRouterResponse,
     routeLocally,
     buildEvidenceScorerPayload,
+    buildChapterScorerPayload,
+    buildPlanQuestionScorerPayload,
 } from './chubby-engine.js';
+import {
+    HYDROGEN_MODEL,
+    DECISION_MODEL,
+    runWithModelKeyPool,
+    getCandidateKeysForModel,
+} from './gemini-keys.js';
 
 const DECISIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 const GENERATE_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -58,141 +63,67 @@ function isOnline() {
 }
 
 /**
- * Call Gemini Decisions API (`gemini-decision-1`).
+ * Call Gemini Decisions API (`gemini-decision-1`) across non-failed keys.
  */
 export async function callDecisionApi(apiKey, payload, { signal, timeoutMs = 12000 } = {}) {
-    if (!apiKey) throw new ChubbyApiError('No Gemini API key configured', { code: 'NO_KEY' });
     if (!isOnline()) throw new ChubbyApiError('Offline', { code: 'OFFLINE' });
 
-    const t0 = performance.now();
-    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
-    try {
-        const res = await fetch(DECISIONS_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey,
-            },
-            body: JSON.stringify(payload),
-            signal: combinedSignal,
-        });
-        const latencyMs = Math.round(performance.now() - t0);
-        if (res.status === 429) {
-            throw new ChubbyApiError('Decision-1 rate limit reached (429).', { code: 'RATE_LIMIT', status: 429 });
+    return runWithModelKeyPool(
+        DECISION_MODEL,
+        apiKey,
+        async (key) => {
+            const t0 = performance.now();
+            const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+            try {
+                const res = await fetch(DECISIONS_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': key,
+                    },
+                    body: JSON.stringify(payload),
+                    signal: combinedSignal,
+                });
+                const latencyMs = Math.round(performance.now() - t0);
+                if (res.status === 429) {
+                    throw new ChubbyApiError('Decision-1 rate limit reached (429).', { code: 'RATE_LIMIT', status: 429 });
+                }
+                if (res.status === 401 || res.status === 403) {
+                    throw new ChubbyApiError(`Decision-1 auth/access error (${res.status}).`, { code: 'AUTH_OR_ACCESS', status: res.status });
+                }
+                if (!res.ok) {
+                    const errTxt = await res.text().catch(() => '');
+                    throw new ChubbyApiError(`Decision-1 failed (${res.status}): ${errTxt.slice(0, 140)}`, { code: 'HTTP_ERROR', status: res.status });
+                }
+                const data = await res.json();
+                return { data, latencyMs };
+            } catch (err) {
+                if (err instanceof ChubbyApiError) throw err;
+                if (err && err.name === 'AbortError') {
+                    throw new ChubbyApiError('Decision request timed out or aborted.', { code: 'ABORTED' });
+                }
+                throw new ChubbyApiError(err ? err.message : 'Decision network error', { code: 'NETWORK_ERROR' });
+            } finally {
+                cleanup();
+            }
+        },
+        {
+            shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
+            makeNoKeyError: () => new ChubbyApiError('No Gemini API key configured', { code: 'NO_KEY' }),
+            makeAllFailedError: (last, total) => new ChubbyApiError(
+                `All ${total} API key(s) failed for Decision-1${last ? `: ${last.message}` : ''}`,
+                { code: 'ALL_KEYS_FAILED', status: last?.status || 0 }
+            ),
         }
-        if (res.status === 401 || res.status === 403) {
-            throw new ChubbyApiError(`Decision-1 auth/access error (${res.status}).`, { code: 'AUTH_OR_ACCESS', status: res.status });
-        }
-        if (!res.ok) {
-            const errTxt = await res.text().catch(() => '');
-            throw new ChubbyApiError(`Decision-1 failed (${res.status}): ${errTxt.slice(0, 140)}`, { code: 'HTTP_ERROR', status: res.status });
-        }
-        const data = await res.json();
-        return { data, latencyMs };
-    } catch (err) {
-        if (err instanceof ChubbyApiError) throw err;
-        if (err && err.name === 'AbortError') {
-            throw new ChubbyApiError('Decision request timed out or aborted.', { code: 'ABORTED' });
-        }
-        throw new ChubbyApiError(err ? err.message : 'Decision network error', { code: 'NETWORK_ERROR' });
-    } finally {
-        cleanup();
-    }
-}
-
-/**
- * Structured JSON fallback router using gemini-2.5-flash-lite if /v1beta/decisions
- * is unavailable or blocked by CORS.
- */
-export async function callFlashLiteRouterFallback(apiKey, prompt, opts = {}) {
-    if (!apiKey || !isOnline()) {
-        throw new ChubbyApiError('Unavailable for Flash-Lite router fallback', { code: 'UNAVAILABLE' });
-    }
-    const chapters = Array.isArray(opts.chapters) ? opts.chapters.slice(0, 180) : [];
-    const tags = Array.isArray(opts.tags) ? opts.tags.slice(0, 80) : [];
-    const studyTagNames = Array.isArray(opts.studyTags)
-        ? opts.studyTags.filter(t => t && t.name).map(t => t.name).slice(0, 80)
-        : [];
-    const prev = opts.prevFilters ? JSON.stringify(opts.prevFilters) : 'none';
-
-    const routerPrompt = [
-        'Return a JSON object classifying this JEE prep query.',
-        `Allowed intent: ${CHUBBY_INTENTS.join(', ')}`,
-        'Allowed subject: any, physics, chemistry, maths',
-        `Allowed chapter: any, TOP_BY_METRIC, BOTTOM_BY_METRIC, or one of: ${chapters.join(' | ')}`,
-        'Allowed metric: total_time, avg_time, accuracy, attempts, wrong_count, qelo, time_vs_avg, retrievability, lapses, chapter_weight',
-        'Allowed questionType: any, mcq, numerical, integer, multi',
-        'Allowed sort: desc, asc',
-        'Allowed range: all, today, 7d, 30d, mesocycle',
-        'Allowed resultFilter: any, wrong, correct, incubating, due, slow_2x, unsolved, attempted, overdue, mastered, low_recall, high_lapse, fast_wrong, has_image, mock_wrong',
-        'Allowed tierFilter: any, T1_T2, T3_T4, T5_PLUS, T6_T7',
-        `Allowed mistakeTag: any or one of: ${tags.join(' | ')}`,
-        `Allowed studyTag: any or one of: ${studyTagNames.join(' | ')}`,
-        'Also include boolean fields: needsReasoning, refinesPrevious.',
-        `Previous filters: ${prev}`,
-        `User prompt: "${String(prompt || '').trim()}"`,
-    ].join('\n');
-
-    const t0 = performance.now();
-    const { signal: combinedSignal, cleanup } = createAbortSignal(opts.signal, 12000);
-    try {
-        const res = await fetch(`${GENERATE_BASE}/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [{ parts: [{ text: routerPrompt }] }],
-                generationConfig: {
-                    responseMimeType: 'application/json',
-                    temperature: 0.0,
-                },
-            }),
-            signal: combinedSignal,
-        });
-        const latencyMs = Math.round(performance.now() - t0);
-        if (res.status === 429) throw new ChubbyApiError('Rate limit (429)', { code: 'RATE_LIMIT', status: 429 });
-        if (!res.ok) throw new ChubbyApiError(`Flash-Lite router failed (${res.status})`, { code: 'HTTP_ERROR', status: res.status });
-        const raw = await res.json();
-        const text = raw?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!text) throw new ChubbyApiError('Flash-Lite router returned empty JSON', { code: 'EMPTY' });
-        const parsed = JSON.parse(text);
-
-        const intent = CHUBBY_INTENTS.includes(parsed.intent) ? parsed.intent : 'find_questions';
-        const filters = {
-            ...DEFAULT_FILTERS,
-            intent,
-            subject: ['any', 'physics', 'chemistry', 'maths'].includes(parsed.subject) ? parsed.subject : 'any',
-            chapter: parsed.chapter || 'any',
-            metric: parsed.metric || 'total_time',
-            sort: parsed.sort === 'asc' ? 'asc' : 'desc',
-            range: parsed.range || 'all',
-            resultFilter: parsed.resultFilter || 'any',
-            questionType: parsed.questionType || 'any',
-            tierFilter: parsed.tierFilter || 'any',
-            mistakeTag: parsed.mistakeTag || 'any',
-            studyTag: parsed.studyTag || 'any',
-        };
-        const lane = (intent === 'unsupported')
-            ? 'exact'
-            : ((Boolean(parsed.needsReasoning) || REASONING_INTENTS.has(intent)) ? 'synthesis' : 'exact');
-        return {
-            lane,
-            filters,
-            confidences: { intent: 0.85, metric: 0.8, chapter: 0.8, needsReasoning: lane === 'synthesis' ? 0.9 : 0.1 },
-            disambiguationChips: [],
-            refinedFromPrev: Boolean(parsed.refinesPrevious),
-            latencyMs,
-        };
-    } finally {
-        cleanup();
-    }
+    );
 }
 
 /**
  * Route a user prompt reliably:
- * Decision-1 -> Flash-Lite JSON fallback -> deterministic local router.
- * Never throws for Lane A; reports exact routerEngine used.
+ * Decision-1 (across non-failed keys) -> deterministic local router.
+ * Never downgrades to legacy models and never loops over failed keys.
  */
-function applyStudyTagPostPass(parsed, prompt, ctx = {}) {
+function applyRouterSafetyNets(parsed, prompt, ctx = {}) {
     if (!parsed || !parsed.filters) return parsed;
     const low = String(prompt || '').trim().toLowerCase();
     const studyTags = Array.isArray(ctx.studyTags) ? ctx.studyTags : [];
@@ -213,16 +144,38 @@ function applyStudyTagPostPass(parsed, prompt, ctx = {}) {
         parsed.filters.intent = 'study_tags_status';
         parsed.lane = 'exact';
     }
+    if (!parsed.sessionAction) parsed.sessionAction = 'none';
+    if (!parsed.focusGoal) parsed.focusGoal = 'balanced';
+    if (!parsed.targetSubjects) parsed.targetSubjects = 'all_three';
+
+    // Safety net for active plan follow-ups/launches & explicit multi-subject requests
+    const localHint = routeLocally(prompt, ctx);
+    if (ctx.activeContext && ctx.activeContext.hasActivePlan && parsed.sessionAction === 'none' && localHint.sessionAction && localHint.sessionAction !== 'none') {
+        parsed.sessionAction = localHint.sessionAction;
+        if (localHint.sessionAction === 'tweak_plan') {
+            parsed.filters.intent = 'plan';
+            parsed.lane = 'synthesis';
+        } else if (localHint.sessionAction === 'ask_followup') {
+            parsed.lane = 'synthesis';
+        }
+    }
+    if (parsed.targetSubjects === 'all_three' && localHint.targetSubjects && localHint.targetSubjects !== 'all_three') {
+        parsed.targetSubjects = localHint.targetSubjects;
+    }
+    if (parsed.focusGoal === 'balanced' && localHint.focusGoal && localHint.focusGoal !== 'balanced') {
+        parsed.focusGoal = localHint.focusGoal;
+    }
     return parsed;
 }
 
 export async function routePromptWithApi(apiKey, prompt, ctx = {}) {
     const t0 = performance.now();
-    if (apiKey && isOnline()) {
+    const { allKeys, availableKeys } = getCandidateKeysForModel(DECISION_MODEL, apiKey);
+    if (availableKeys.length > 0 && isOnline()) {
         try {
             const { payload, chapterKeyMap, tagKeyMap, studyTagKeyMap } = buildRouterPayload(prompt, ctx);
             const { data, latencyMs } = await callDecisionApi(apiKey, payload, { signal: ctx.signal });
-            const parsed = applyStudyTagPostPass(parseRouterResponse(data, {
+            const parsed = applyRouterSafetyNets(parseRouterResponse(data, {
                 chapterKeyMap,
                 tagKeyMap,
                 studyTagKeyMap,
@@ -236,39 +189,34 @@ export async function routePromptWithApi(apiKey, prompt, ctx = {}) {
             };
         } catch (err) {
             if (ctx.signal && ctx.signal.aborted) throw err;
-            // Try Flash-Lite structured fallback before local deterministic router
-            try {
-                const fl = applyStudyTagPostPass(await callFlashLiteRouterFallback(apiKey, prompt, ctx), prompt, ctx);
-                return {
-                    ...fl,
-                    routerEngine: 'FLASH-LITE',
-                    fallbackNotice: err?.status ? `Decision-1 (${err.status}) → Flash-Lite` : 'Decision-1 unavailable → Flash-Lite',
-                };
-            } catch (_) {
-                // Fall through to local router
-            }
+            // Fall through directly to deterministic local router (no legacy model downgrade)
         }
     }
 
     const local = routeLocally(prompt, ctx);
+    const { availableKeys: remainingAfterAttempt } = getCandidateKeysForModel(DECISION_MODEL, apiKey);
     return {
         ...local,
         routerEngine: 'LOCAL',
         latencyMs: Math.round(performance.now() - t0),
         fallbackNotice: !isOnline()
             ? 'Offline · local exact router'
-            : (!apiKey ? 'No API key · local exact router' : 'Remote router unavailable · local exact router'),
+            : (allKeys.length === 0
+                ? 'No API key · local exact router'
+                : (remainingAfterAttempt.length === 0
+                    ? 'All Decision-1 keys failed · local exact router'
+                    : 'Decision-1 unavailable · local exact router')),
     };
 }
 
 /**
  * Score candidate evidence questions using Decision-1 (`score` rubric).
- * Skips the network call if <= 15 candidates or offline/no-key, returning null
+ * Skips the network call if <= 15 candidates or offline/no available key, returning null
  * so buildEvidencePack uses deterministic salience ranking cleanly.
  */
 export async function scoreEvidenceWithApi(apiKey, prompt, candidates, { signal } = {}) {
     if (!Array.isArray(candidates) || candidates.length <= 15) return null;
-    if (!apiKey || !isOnline()) return null;
+    if (!isOnline() || getCandidateKeysForModel(DECISION_MODEL, apiKey).availableKeys.length === 0) return null;
     try {
         const payload = buildEvidenceScorerPayload(prompt, candidates);
         const { data } = await callDecisionApi(apiKey, payload, { signal, timeoutMs: 12000 });
@@ -278,7 +226,31 @@ export async function scoreEvidenceWithApi(apiKey, prompt, candidates, { signal 
     }
 }
 
-// ── Gemini 4 Hydrogen Streaming & Fallback Synthesis ─────────────────────────
+export async function scorePlanChaptersWithApi(apiKey, prompt, candidateChapters, opts = {}) {
+    if (!Array.isArray(candidateChapters) || candidateChapters.length <= 1) return null;
+    if (!isOnline() || getCandidateKeysForModel(DECISION_MODEL, apiKey).availableKeys.length === 0) return null;
+    try {
+        const payload = buildChapterScorerPayload(prompt, candidateChapters, opts);
+        const { data } = await callDecisionApi(apiKey, payload, { signal: opts.signal, timeoutMs: 12000 });
+        return data;
+    } catch (_) {
+        return null;
+    }
+}
+
+export async function scorePlanQuestionsWithApi(apiKey, prompt, candidates, opts = {}) {
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    if (!isOnline() || getCandidateKeysForModel(DECISION_MODEL, apiKey).availableKeys.length === 0) return null;
+    try {
+        const payload = buildPlanQuestionScorerPayload(prompt, candidates, opts);
+        const { data } = await callDecisionApi(apiKey, payload, { signal: opts.signal, timeoutMs: 12000 });
+        return data;
+    } catch (_) {
+        return null;
+    }
+}
+
+// ── Gemini 4 Hydrogen Streaming & Multi-Key Failover ─────────────────────────
 
 function extractVisibleTextFromParts(parts) {
     if (!Array.isArray(parts)) return '';
@@ -297,15 +269,6 @@ function stripThinkingConfigOnly(body) {
         if (Object.keys(cloned.generationConfig).length === 0) {
             delete cloned.generationConfig;
         }
-    }
-    return cloned;
-}
-
-function stripThinkingConfigForLegacy(body) {
-    const cloned = stripThinkingConfigOnly(body);
-    cloned.generationConfig = cloned.generationConfig || {};
-    if (cloned.generationConfig.temperature === undefined) {
-        cloned.generationConfig.temperature = 0.25;
     }
     return cloned;
 }
@@ -339,7 +302,7 @@ function recordDiag(entry) {
 
 async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal, timeoutMs = 90000 } = {}) {
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-    const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
+    const body = requestBody;
     const t0 = performance.now();
     const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
 
@@ -459,7 +422,7 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
 
 async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeoutMs = 90000 } = {}) {
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const body = modelId.startsWith('gemini-4-') ? requestBody : stripThinkingConfigForLegacy(requestBody);
+    const body = requestBody;
     const t0 = performance.now();
     const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
     try {
@@ -503,136 +466,131 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
 }
 
 /**
- * Stream synthesis from Gemini 4 Hydrogen (`gemini-4-hydrogen`), with targeted
- * Hydrogen self-healing (`400` -> retry without `thinkingConfig`, `503` -> brief
- * backoff retry, `NETWORK_ERROR` -> non-stream retry) and clean fallback to
- * `gemini-2.5-pro` -> `gemini-2.5-flash`. Never exposes fallback errors in UI.
+ * Stream synthesis strictly from Gemini 4 Hydrogen (`gemini-4-hydrogen`),
+ * with targeted per-key self-healing (`400` -> retry without `thinkingConfig`,
+ * `503` -> brief backoff retry, `NETWORK_ERROR` -> non-stream retry) and
+ * non-looping failover across configured API keys. Never downgrades models.
  */
 export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, signal } = {}) {
-    if (!apiKey) {
-        throw new ChubbyApiError('Add your Gemini API key in Config to unlock Gemini 4 Hydrogen answers.', { code: 'NO_KEY' });
-    }
     if (!isOnline()) {
         throw new ChubbyApiError('Offline · Gemini 4 Hydrogen synthesis requires an internet connection.', { code: 'OFFLINE' });
     }
 
-    const models = ['gemini-4-hydrogen', 'gemini-2.5-pro', 'gemini-2.5-flash'];
-    let lastError = null;
-    const makeBadge = (modelId) => (modelId === 'gemini-4-hydrogen'
-        ? 'HYDROGEN'
-        : `${modelId.replace('gemini-', '').toUpperCase()} FALLBACK`);
-
-    for (let i = 0; i < models.length; i++) {
-        const modelId = models[i];
-        const isFallback = i > 0;
-        try {
-            const res = await runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal });
-            return {
-                text: res.text,
-                model: modelId,
-                modelBadge: makeBadge(modelId),
-                isFallback,
-                latencyMs: res.latencyMs,
-            };
-        } catch (err) {
-            lastError = err;
-            if (err && (err.code === 'RATE_LIMIT' || err.code === 'ABORTED' || err.code === 'OFFLINE' || err.code === 'NO_KEY')) {
-                throw err;
-            }
-            recordDiag({
-                model: modelId,
-                code: err?.code || 'ERR',
-                status: err?.status || 0,
-                finishReason: err?.finishReason || null,
-                blockReason: err?.blockReason || null,
-                message: err?.message || '',
-            });
-
-            // Self-healing retries on Hydrogen (400 thinkingConfig reject or transient 503) or pure stream transport failures
-            let retryPromise = null;
-            if (modelId === 'gemini-4-hydrogen' && err && err.code === 'BAD_REQUEST') {
-                retryPromise = runSingleHydrogenStream(apiKey, modelId, stripThinkingConfigOnly(requestBody), { onChunk, signal });
-            } else if (modelId === 'gemini-4-hydrogen' && err && err.status === 503) {
-                await sleepMs(1200, signal);
-                retryPromise = runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, signal });
-            } else if (err && err.code === 'NETWORK_ERROR') {
-                retryPromise = runSingleNonStream(apiKey, modelId, requestBody, { signal }).then((r) => {
-                    if (typeof onChunk === 'function') onChunk(r.text, r.text);
-                    return r;
+    return runWithModelKeyPool(
+        HYDROGEN_MODEL,
+        apiKey,
+        async (key, meta) => {
+            try {
+                const res = await runSingleHydrogenStream(key, HYDROGEN_MODEL, requestBody, { onChunk, signal });
+                return {
+                    text: res.text,
+                    model: HYDROGEN_MODEL,
+                    modelBadge: 'HYDROGEN',
+                    isFallback: false,
+                    latencyMs: res.latencyMs,
+                    keyIndex: meta.keyIndex,
+                };
+            } catch (err) {
+                if (err && (err.code === 'ABORTED' || err.code === 'OFFLINE')) {
+                    throw err;
+                }
+                recordDiag({
+                    model: HYDROGEN_MODEL,
+                    keyIndex: meta.keyIndex,
+                    code: err?.code || 'ERR',
+                    status: err?.status || 0,
+                    finishReason: err?.finishReason || null,
+                    blockReason: err?.blockReason || null,
+                    message: err?.message || '',
                 });
-            }
 
-            if (retryPromise) {
-                try {
-                    const retryRes = await retryPromise;
-                    recordDiag({ model: modelId, recovered: true });
-                    return {
-                        text: retryRes.text,
-                        model: modelId,
-                        modelBadge: makeBadge(modelId),
-                        isFallback,
-                        latencyMs: retryRes.latencyMs,
-                    };
-                } catch (err2) {
-                    lastError = err2;
-                    if (err2 && (err2.code === 'RATE_LIMIT' || err2.code === 'ABORTED' || err2.code === 'OFFLINE' || err2.code === 'NO_KEY')) {
-                        throw err2;
-                    }
-                    recordDiag({
-                        model: modelId,
-                        retryFailed: true,
-                        code: err2?.code || 'ERR',
-                        status: err2?.status || 0,
-                        finishReason: err2?.finishReason || null,
-                        blockReason: err2?.blockReason || null,
-                        message: err2?.message || '',
+                // Self-healing retries on the SAME key (400 thinkingConfig reject, transient 503, or stream transport error)
+                let retryPromise = null;
+                if (err && err.code === 'BAD_REQUEST') {
+                    retryPromise = runSingleHydrogenStream(key, HYDROGEN_MODEL, stripThinkingConfigOnly(requestBody), { onChunk, signal });
+                } else if (err && err.status === 503) {
+                    await sleepMs(1200, signal);
+                    retryPromise = runSingleHydrogenStream(key, HYDROGEN_MODEL, requestBody, { onChunk, signal });
+                } else if (err && err.code === 'NETWORK_ERROR') {
+                    retryPromise = runSingleNonStream(key, HYDROGEN_MODEL, requestBody, { signal }).then((r) => {
+                        if (typeof onChunk === 'function') onChunk(r.text, r.text);
+                        return r;
                     });
                 }
-            }
 
-            if (i < models.length - 1) {
-                console.warn('[Chubby]', modelId, 'failed -> fallback:', lastError?.code || 'ERR', lastError?.status || '', lastError?.message || '');
+                if (retryPromise) {
+                    try {
+                        const retryRes = await retryPromise;
+                        recordDiag({ model: HYDROGEN_MODEL, keyIndex: meta.keyIndex, recovered: true });
+                        return {
+                            text: retryRes.text,
+                            model: HYDROGEN_MODEL,
+                            modelBadge: 'HYDROGEN',
+                            isFallback: false,
+                            latencyMs: retryRes.latencyMs,
+                            keyIndex: meta.keyIndex,
+                        };
+                    } catch (err2) {
+                        recordDiag({
+                            model: HYDROGEN_MODEL,
+                            keyIndex: meta.keyIndex,
+                            retryFailed: true,
+                            code: err2?.code || 'ERR',
+                            status: err2?.status || 0,
+                            finishReason: err2?.finishReason || null,
+                            blockReason: err2?.blockReason || null,
+                            message: err2?.message || '',
+                        });
+                        throw err2;
+                    }
+                }
+                throw err;
             }
+        },
+        {
+            shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
+            onKeyFailed: (_key, err, meta) => {
+                console.warn('[Chubby]', HYDROGEN_MODEL, `key #${meta.keyIndex + 1} failed -> next key:`, err?.code || 'ERR', err?.status || '', err?.message || '');
+            },
+            makeNoKeyError: () => new ChubbyApiError('Add your Gemini API key in Config to unlock Gemini 4 Hydrogen answers.', { code: 'NO_KEY' }),
+            makeAllFailedError: (last, total) => new ChubbyApiError(
+                `All ${total} API key(s) failed for Gemini 4 Hydrogen${last ? `: ${last.message}` : '.'}`,
+                { code: 'ALL_KEYS_FAILED', status: last?.status || 0 }
+            ),
         }
-    }
-
-    throw lastError || new ChubbyApiError('All synthesis models failed.', { code: 'ALL_FAILED' });
+    );
 }
 
 
 /**
- * Native function-calling loop on Gemini 4 Hydrogen. The raw model `content`
- * (including every `thoughtSignature`) is echoed back verbatim each turn.
+ * Native function-calling loop strictly on Gemini 4 Hydrogen (`gemini-4-hydrogen`).
+ * The raw model `content` (including every `thoughtSignature`) is echoed back verbatim each turn.
  * `executeTool(name, args)` returns a JSON-serialisable result object.
- * Falls back to gemini-2.5-flash (no thinkingConfig) if Hydrogen is unavailable.
+ * Rotates across non-failed keys on failure without downgrading models.
  */
 export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolDeclarations, executeTool, {
     signal, onStatus, thinkingLevel = 'LOW', maxTurns = 4, conversationHistory = [],
 } = {}) {
-    if (!apiKey) throw new ChubbyApiError('Missing API key.', { code: 'NO_KEY' });
     if (!isOnline()) throw new ChubbyApiError('Offline.', { code: 'OFFLINE' });
 
     const priorTurns = Array.isArray(conversationHistory)
         ? conversationHistory.slice(-6).filter(t => t && (t.role === 'user' || t.role === 'model') && Array.isArray(t.parts) && t.parts.length > 0)
         : [];
     const contents = [...priorTurns, { role: 'user', parts: [{ text: String(userPrompt || '') }] }];
-    let modelId = 'gemini-4-hydrogen';
     let useThinking = true;
     let text = '';
     const toolCalls = [];
 
-    const call = async () => {
+    const callWithKey = async (key, thinkingEnabled) => {
         const body = {
             systemInstruction: { parts: [{ text: systemText || '' }] },
             contents,
             tools: [{ functionDeclarations: toolDeclarations }],
         };
-        if (modelId === 'gemini-4-hydrogen') {
-            if (useThinking) body.generationConfig = { thinkingConfig: { thinkingLevel } };
-        } else {
-            body.generationConfig = { temperature: 0.3 };
+        if (thinkingEnabled) {
+            body.generationConfig = { thinkingConfig: { thinkingLevel } };
         }
-        const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `${GENERATE_BASE}/${encodeURIComponent(HYDROGEN_MODEL)}:generateContent?key=${encodeURIComponent(key)}`;
         const { signal: sig, cleanup } = createAbortSignal(signal, 60000);
         try {
             const res = await fetch(url, {
@@ -641,7 +599,12 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
                 body: JSON.stringify(body),
                 signal: sig,
             });
-            if (!res.ok) throw new ChubbyApiError(`${modelId} agent failed (${res.status})`, { code: res.status === 429 ? 'RATE_LIMIT' : 'HTTP_ERROR', status: res.status });
+            if (!res.ok) {
+                const code = res.status === 429
+                    ? 'RATE_LIMIT'
+                    : ((res.status === 401 || res.status === 403 || res.status === 404) ? 'MODEL_UNAVAILABLE' : (res.status === 400 ? 'BAD_REQUEST' : 'HTTP_ERROR'));
+                throw new ChubbyApiError(`${HYDROGEN_MODEL} agent failed (${res.status})`, { code, status: res.status });
+            }
             return await res.json();
         } catch (err) {
             if (err instanceof ChubbyApiError) throw err;
@@ -653,27 +616,34 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
     };
 
     for (let turn = 0; turn < maxTurns; turn++) {
-        let data;
-        try {
-            data = await call();
-        } catch (err) {
-            if (err.code === 'RATE_LIMIT' || err.code === 'ABORTED') throw err;
-            if (modelId === 'gemini-4-hydrogen' && err.status === 400 && useThinking) {
-                useThinking = false;
-                data = await call();
-            } else if (modelId === 'gemini-4-hydrogen' && err.status === 503) {
-                await sleepMs(1200, signal);
-                try { data = await call(); } catch (_) { data = null; }
+        const data = await runWithModelKeyPool(
+            HYDROGEN_MODEL,
+            apiKey,
+            async (key) => {
+                try {
+                    return await callWithKey(key, useThinking);
+                } catch (err) {
+                    if (err && (err.code === 'ABORTED' || err.code === 'OFFLINE')) throw err;
+                    if (err && err.status === 400 && useThinking) {
+                        useThinking = false;
+                        return await callWithKey(key, false);
+                    }
+                    if (err && err.status === 503) {
+                        await sleepMs(1200, signal);
+                        return await callWithKey(key, useThinking);
+                    }
+                    throw err;
+                }
+            },
+            {
+                shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
+                makeNoKeyError: () => new ChubbyApiError('Missing API key.', { code: 'NO_KEY' }),
+                makeAllFailedError: (last, total) => new ChubbyApiError(
+                    `All ${total} API key(s) failed for ${HYDROGEN_MODEL} agent${last ? `: ${last.message}` : '.'}`,
+                    { code: 'ALL_KEYS_FAILED', status: last?.status || 0 }
+                ),
             }
-            if (!data) {
-                if (modelId !== 'gemini-4-hydrogen') throw err;
-                // Different models use different signatures; restart on fallback model.
-                modelId = 'gemini-2.5-flash';
-                contents.length = priorTurns.length + 1;
-                toolCalls.length = 0;
-                data = await call();
-            }
-        }
+        );
         const content = data?.candidates?.[0]?.content;
         const parts = Array.isArray(content?.parts) ? content.parts : [];
         const calls = parts.filter((p) => p && p.functionCall);
@@ -704,5 +674,5 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
         contents.push({ role: 'user', parts: responseParts });
     }
 
-    return { text, toolCalls, model: modelId };
+    return { text, toolCalls, model: HYDROGEN_MODEL };
 }

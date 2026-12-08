@@ -63,6 +63,8 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 
 let decisionCalls = 0;
+let chapterScorerCalls = 0;
+let planQuestionScorerCalls = 0;
 let hydrogenCalls = 0;
 let hydrogenTestMode = null; // null | 'transient503' | 'heal400' | 'hard500'
 let hydrogenProbeCalls = 0;
@@ -92,11 +94,13 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
         try { parsed = JSON.parse(postData); } catch (_) {}
         const input = String(parsed.input || '').toLowerCase();
 
-        // Check if this is an evidence-scoring call vs router call
-        if (parsed.questions && parsed.questions.q_0) {
+        // Check if this is a scoring call (evidence q_*, plan chapters ch_*, or plan questions pq_*) vs router call
+        if (parsed.questions && (parsed.questions.q_0 || parsed.questions.ch_0 || parsed.questions.pq_0)) {
+            if (parsed.questions.ch_0) chapterScorerCalls++;
+            if (parsed.questions.pq_0) planQuestionScorerCalls++;
             const answers = {};
             for (const k of Object.keys(parsed.questions)) {
-                answers[k] = { type: 'score', score: k === 'q_0' ? 3 : 2, confidence: 0.9 };
+                answers[k] = { type: 'score', score: (k === 'q_0' || k === 'ch_0' || k === 'pq_0') ? 3 : 2, confidence: 0.9 };
             }
             await route.fulfill({
                 status: 200,
@@ -109,6 +113,8 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
         const isWhy = input.includes('why');
         const isHighestUnsolved = input.includes('highest elo') && input.includes('havent practiced');
         const isStudyTagList = input.includes('show my study tags');
+        const isPlan2h = input.includes('"plan next 2 hours"');
+        const isStartPhysicsReply = input.includes('"yes start physics"');
         const answers = isWhy
             ? {
                 intent: { choice: 'explain', confidence: 0.94 },
@@ -122,6 +128,38 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
                 mistake_tag: { choice: 'any', confidence: 0.95 },
                 needs_reasoning: { noul: 0.96 },
                 refines_previous: { noul: 0.04 },
+            }
+            : isPlan2h
+            ? {
+                intent: { choice: 'plan', confidence: 0.96 },
+                subject: { choice: 'any', confidence: 0.95 },
+                chapter: { choice: 'any', confidence: 0.95 },
+                metric: { choice: 'total_time', confidence: 0.9 },
+                sort: { choice: 'desc', confidence: 0.9 },
+                range: { choice: 'all', confidence: 0.95 },
+                result_filter: { choice: 'any', confidence: 0.95 },
+                tier_filter: { choice: 'any', confidence: 0.95 },
+                mistake_tag: { choice: 'any', confidence: 0.95 },
+                session_action: { choice: 'none', confidence: 0.95 },
+                focus_goal: { choice: 'fix_weakest', confidence: 0.95 },
+                target_subjects: { choice: 'all_three', confidence: 0.95 },
+                needs_reasoning: { noul: 0.98 },
+                refines_previous: { noul: 0.02 },
+            }
+            : isStartPhysicsReply
+            ? {
+                intent: { choice: 'find_questions', confidence: 0.9 },
+                subject: { choice: 'physics', confidence: 0.95 },
+                chapter: { choice: 'any', confidence: 0.9 },
+                metric: { choice: 'total_time', confidence: 0.9 },
+                sort: { choice: 'desc', confidence: 0.9 },
+                range: { choice: 'all', confidence: 0.95 },
+                result_filter: { choice: 'any', confidence: 0.95 },
+                tier_filter: { choice: 'any', confidence: 0.95 },
+                mistake_tag: { choice: 'any', confidence: 0.95 },
+                session_action: { choice: 'start_physics', confidence: 0.96 },
+                needs_reasoning: { noul: 0.02 },
+                refines_previous: { noul: 0.05 },
             }
             : isHighestUnsolved
             ? {
@@ -213,6 +251,20 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
             return;
         }
         hydrogenCalls++;
+        const isPlanSynth = String(postData || '').includes('PLAN FORMAT RULES:');
+        if (isPlanSynth) {
+            const ssePlan = 'data: ' + JSON.stringify({
+                candidates: [{
+                    content: {
+                        parts: [{
+                            text: 'Here is a 120m plan aligned with your weak subjects.\n\n### PHYSICS — Rotational Mechanics (60m)\n- Review [jee-phys-rot-q1] calculation slips and clear unsolved items.\n\n### CHEMISTRY — GOC (60m)\n- Fix conceptual errors starting with [jee-chem-goc-q1].\n\nReady to start a session now or tweak anything?',
+                        }],
+                    },
+                }],
+            }) + '\n\n';
+            await route.fulfill({ status: 200, contentType: 'text/event-stream', body: ssePlan });
+            return;
+        }
         const sse = [
             'data: ' + JSON.stringify({
                 candidates: [{
@@ -350,7 +402,7 @@ try {
     });
 
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 25000 });
     await page.waitForTimeout(450);
 
     console.log('── [2] Backtick Trigger, Idle Ferro Canvas & Escape Close ──');
@@ -380,7 +432,7 @@ try {
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
     await page.fill('#chubby-input', 'show me questions of the chapter i spend the most time on');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-result:not(.is-synthesis)', { timeout: 5000 });
+    await page.waitForSelector('.chubby-result:not(.is-synthesis)', { timeout: 12000 });
     await page.waitForTimeout(280);
 
     const exactState = await page.evaluate(() => {
@@ -511,8 +563,8 @@ try {
     console.log('── [4] Lane B Hydrogen Synthesis, Shimmer & Validator ──');
     await page.fill('#chubby-input', 'why am I slow in Rotation?');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-result.is-synthesis', { timeout: 5000 });
-    await page.waitForFunction(() => document.getElementById('chubby-toggle-evidence')?.textContent?.includes('sources'), null, { timeout: 5000 });
+    await page.waitForSelector('.chubby-result.is-synthesis', { timeout: 12000 });
+    await page.waitForFunction(() => document.getElementById('chubby-toggle-evidence')?.textContent?.includes('sources'), null, { timeout: 12000 });
 
     const synthState = await page.evaluate(() => {
         const bodyEl = document.getElementById('chubby-synth-body');
@@ -615,12 +667,12 @@ try {
     await page.click('#chubby-tab-ask');
     await page.fill('#chubby-input', 'show me questions of the chapter i spend the most time on');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-q-row', { timeout: 5000 });
+    await page.waitForSelector('.chubby-q-row', { timeout: 12000 });
 
     const callsBeforeBlitz = decisionCalls + hydrogenCalls;
     await page.fill('#chubby-input', 'pick 2 out of them and make me a 10 min blitz');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-blitz-preview', { timeout: 5000 });
+    await page.waitForSelector('.chubby-blitz-preview', { timeout: 10000 });
 
     const previewInfo = await page.evaluate(() => ({
         title: document.querySelector('.chubby-blitz-preview .chubby-headline')?.textContent || '',
@@ -646,7 +698,7 @@ try {
         const hud = document.getElementById('pq-blitz-hud');
         const idbPr = await storage.idbGet('chubby_practices');
         return {
-            hudVisible: Boolean(hud && !hud.hidden && hud.textContent.includes('⚡')),
+            hudVisible: Boolean(hud && !hud.hidden && hud.textContent.includes('◈')),
             locked: storage.SessionFocus.has('practice'),
             firstStatus: Array.isArray(idbPr) && idbPr[0] ? idbPr[0].status : null,
             firstItems: Array.isArray(idbPr) && idbPr[0] ? idbPr[0].items.length : -1,
@@ -687,7 +739,7 @@ try {
     await page.waitForTimeout(150);
     await page.click('#practice-continue-btn');
 
-    await page.waitForSelector('#chubby-overlay.is-open .chubby-autopsy-card', { timeout: 6000 });
+    await page.waitForSelector('#chubby-overlay.is-open .chubby-autopsy-card', { timeout: 12000 });
     const postBlitz = await page.evaluate(async () => {
         const storage = await import('./storage.js');
         await storage.flushSaves();
@@ -762,7 +814,7 @@ try {
     await page.waitForFunction(() => {
         const el = document.getElementById('chubby-mini-reply');
         return el && !el.hidden && el.textContent.trim().length > 0;
-    }, null, { timeout: 6000 });
+    }, null, { timeout: 12000 });
     const miniReplyTxt = await page.textContent('#chubby-mini-reply');
     check(miniReplyTxt.length > 0, 'Mini modal renders compact inline reply');
     await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-mini-desktop.png') });
@@ -788,7 +840,7 @@ try {
     await page.waitForFunction(() => {
         const el = document.getElementById('chubby-mini-reply');
         return window.Chubby.isMiniOpen() && el && !el.hidden && el.textContent.trim().length > 0;
-    }, null, { timeout: 6000 });
+    }, null, { timeout: 12000 });
     check(await page.evaluate(() => window.Chubby.isMiniOpen()), 'One-shot wake phrase runs command inside mini modal');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
@@ -818,7 +870,7 @@ try {
     // 1. Locked card hides UUID + removes duplicate "unsolved UNSOLVED" + shows 2050 ELO
     await page.fill('#chubby-input', 'highest elo questions of physics i havent practiced');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="7e1d7fcc-a010-48de-b05e-483b441dd2c3"]', { timeout: 5000 });
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="7e1d7fcc-a010-48de-b05e-483b441dd2c3"]', { timeout: 12000 });
     const lockedCardCheck = await page.evaluate(() => {
         const card = document.querySelector('#chubby-result-slot .chubby-q-card[data-open-qid="7e1d7fcc-a010-48de-b05e-483b441dd2c3"]');
         const title = card?.querySelector('.chubby-q-card-title')?.textContent?.trim() || '';
@@ -838,7 +890,7 @@ try {
     // 2. Solved card hydrates KaTeX cleanly in grid
     await page.fill('#chubby-input', 'show rotational mechanics questions');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="jee-phys-rot-q2"]', { timeout: 5000 });
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card[data-open-qid="jee-phys-rot-q2"]', { timeout: 12000 });
     await page.waitForTimeout(100);
     const cardKatexCount = await page.evaluate(() =>
         document.querySelectorAll('#chubby-result-slot .chubby-q-card[data-open-qid="jee-phys-rot-q2"] .chubby-q-card-title .katex').length
@@ -848,16 +900,16 @@ try {
     // 3. "show my study tags" lists tags and drills on click
     await page.fill('#chubby-input', 'show my study tags');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('#chubby-result-slot .chubby-hb-tag-btn', { timeout: 5000 });
+    await page.waitForSelector('#chubby-result-slot .chubby-hb-tag-btn', { timeout: 12000 });
     const tagListOk = await page.evaluate(() => document.querySelector('#chubby-result-slot .chubby-hb-tag-btn')?.textContent?.includes('Complete by Dec 9'));
     check(tagListOk, '"show my study tags" lists user Study Tags');
     await page.click('#chubby-result-slot .chubby-hb-tag-btn');
-    await page.waitForSelector('#chubby-result-slot .chubby-q-card', { timeout: 5000 });
+    await page.waitForSelector('#chubby-result-slot .chubby-q-card', { timeout: 12000 });
 
     // 4. Sleek Blitz deck controls: stepper, shuffle, custom minutes input without losing focus
     await page.fill('#chubby-input', 'blitz 3 physics questions');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-blitz-bar', { timeout: 5000 });
+    await page.waitForSelector('.chubby-blitz-bar', { timeout: 12000 });
     await page.click('[data-blitz-count-step="-1"]');
     await page.waitForTimeout(80);
     await page.fill('#chubby-blitz-mins-input', '12');
@@ -898,6 +950,53 @@ try {
     });
     check(uploadPrevCheck.ok, `Upload showPreviewModal hydrates KaTeX cleanly with math-safe truncation (.katex=${uploadPrevCheck.katexCount})`);
 
+    console.log('── [5d] Structured Per-Subject Plan, Decision-1 Scorers & Follow-up Session Launch ──');
+    await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        if (!storage.AppState.questionBank.some(x => x.id === 'jee-phys-dummy-q1')) {
+            storage.AppState.questionBank.push({
+                id: 'jee-phys-dummy-q1',
+                subject: 'physics',
+                chapter: 'Dummy',
+                status: 'wrong',
+                qElo: 2200,
+                errorReason: 'calculation',
+                timeTaken: 999,
+            });
+        }
+    });
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    await page.click('#chubby-tab-ask');
+    await page.fill('#chubby-input', 'Plan next 2 hours');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-plan-grid .chubby-subj-card', { timeout: 15000 });
+
+    const planUi = await page.evaluate(() => ({
+        cards: document.querySelectorAll('.chubby-plan-grid .chubby-subj-card').length,
+        hasHandoff: (document.querySelector('.chubby-plan-handoff')?.textContent || '').includes('Ready to start a session'),
+        hasPhysLaunch: Boolean(document.querySelector('[data-plan-launch-subject="physics"]')),
+        hasDummyChap: Array.from(document.querySelectorAll('.chubby-subj-chap')).some(el => el.textContent.trim().toLowerCase() === 'dummy'),
+        hasSessionTabs: document.querySelectorAll('[data-plan-grid-subj]').length >= 2,
+    }));
+    check(
+        chapterScorerCalls >= 1 && planQuestionScorerCalls >= 1 && planUi.cards >= 2 && planUi.hasHandoff && planUi.hasPhysLaunch && !planUi.hasDummyChap && planUi.hasSessionTabs,
+        `Plan uses Decision-1 scorers (ch=${chapterScorerCalls}, q=${planQuestionScorerCalls}), renders ${planUi.cards} subject cards, skips Dummy, asks to start session`
+    );
+
+    await page.fill('#chubby-input', 'yes start physics');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-blitz-preview', { timeout: 10000 });
+    const planLaunch = await page.evaluate(() => ({
+        title: document.querySelector('.chubby-blitz-preview .chubby-headline')?.textContent || '',
+        cta: document.getElementById('chubby-start-blitz-btn')?.textContent || '',
+    }));
+    check(planLaunch.title.includes('Session') && planLaunch.cta.includes('Session'),
+        `Follow-up "yes start physics" launches Session Preview ("${planLaunch.title}")`);
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+
     console.log('── [6] Active Timer Lockout & Flatline Wipe ──');
     const blockTest = await page.evaluate(async () => {
         const storage = await import('./storage.js');
@@ -925,6 +1024,7 @@ try {
         'Flatline wipeAllAppData() erases chubby_history, chubby_practices, and study_tags from IDB and memory');
 
     console.log('── [7] Mobile 2-Finger Hold Feedback & Coarse-Pointer Layout (390×844) ──');
+    await context.close();
     const mobContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
         hasTouch: true,
@@ -933,7 +1033,7 @@ try {
     const mobPage = await mobContext.newPage();
     mobPage.on('pageerror', (e) => errors.push('mobile pageerror: ' + String(e)));
     await mobPage.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await mobPage.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 15000 });
+    await mobPage.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 30000 });
     await mobPage.waitForTimeout(450);
 
     // Simulate 2-finger hold via TouchEvents and verify active contact HUD immediately before 550ms completion

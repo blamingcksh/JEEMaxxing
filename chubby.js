@@ -38,10 +38,16 @@ import {
     truncateMathSafe,
     formatLockedCardTitle,
     isQuestionSolvedOrLogged,
+    firstAttemptResult,
+    getTierCode,
+    collectPlanCandidateChapters,
+    buildPlanBlueprint,
 } from './chubby-engine.js';
 import {
     routePromptWithApi,
     scoreEvidenceWithApi,
+    scorePlanChaptersWithApi,
+    scorePlanQuestionsWithApi,
     streamHydrogenSynthesis,
     runHydrogenAgentLoop,
 } from './chubby-api.js';
@@ -116,7 +122,9 @@ let _noticeAck = false;
 let _activeResult = null;
 let _prevFilters = null;
 let _workingSet = null; // { prompt, filters, resolvedChapter, questionIds }
-let _sessionTurns = []; // Multi-turn Hydrogen agent conversation history
+let _sessionTurns = []; // Multi-turn Hydrogen conversation history
+let _activePlan = null; // { totalMins, focusGoal, targetSubjects, blocks, allQuestionIds }
+let _planGridSubject = 'all'; // 'all' | 'physics' | 'chemistry' | 'maths'
 let _expandedPracticeId = null;
 let _practiceFilter = 'all'; // 'all' | 'completed' | 'timed_out' | 'aborted'
 let _abortController = null;
@@ -748,6 +756,7 @@ function ensureMounted() {
                                     <button type="submit" class="chubby-ask-btn" id="chubby-ask-btn" aria-label="Ask Chubby">↵</button>
                                 </form>
                                 <div id="chubby-hydrogen-bar" aria-hidden="true"></div>
+                                <div class="chubby-thread-bar" id="chubby-thread-bar" hidden></div>
                             </div>
                             <div class="chubby-stage-ferro" id="chubby-stage">
                                 <div class="chubby-stage-whisper" id="chubby-stage-whisper"></div>
@@ -1215,7 +1224,7 @@ function buildQuestionGridHtml(rows, metric, studyTagMapOverride = null) {
     }).join('');
 
     return `
-        <div class="chubby-hold-tip">HOLD CARD TO SELECT · TAG / SCHEDULE / BLITZ</div>
+        <div class="chubby-hold-tip">HOLD CARD TO SELECT · TAG / SCHEDULE / SESSION</div>
         <div class="chubby-q-grid">${cardsHtml}</div>
     `;
 }
@@ -1342,7 +1351,7 @@ function buildIntentBodyHtml(res) {
         const pv = q.practiceSummaryView;
         return `
         <div class="chubby-hb-list">
-            <div class="chubby-hb-row"><span>Blitz Runs</span><strong>${pv.sessionCount} (${pv.completedCount} done)</strong></div>
+            <div class="chubby-hb-row"><span>Sessions Run</span><strong>${pv.sessionCount} (${pv.completedCount} done)</strong></div>
             <div class="chubby-hb-row"><span>Accuracy</span><strong>${pv.avgAccuracyPct != null ? pv.avgAccuracyPct + '%' : '—'}</strong></div>
             <div class="chubby-hb-row"><span>Active Time</span><strong>${escapeHtml(formatDurationCompact(pv.totalRunSecs))}</strong></div>
             <div class="chubby-hb-row"><span>Pace Delta</span><strong>${pv.timeSavedSecs >= 0 ? '−' : '+'}${escapeHtml(formatDurationCompact(Math.abs(pv.timeSavedSecs)))}</strong></div>
@@ -1444,10 +1453,10 @@ function renderMiniReply() {
         const meta = `${bp.questions.length} ${bp.questions.length === 1 ? 'question' : 'questions'} · ${timeLabel}`;
         reply.innerHTML = `
             <div class="chubby-mini-res">
-                <div class="chubby-mini-head-line">⚡ ${escapeHtml(bp.title)}</div>
+                <div class="chubby-mini-head-line">◈ ${escapeHtml(bp.title)}</div>
                 <div class="chubby-mini-sub">${escapeHtml(meta)}</div>
                 <div class="chubby-mini-actions">
-                    <button type="button" class="chubby-start-blitz-btn" id="chubby-mini-launch-blitz" ${bp.questions.length === 0 ? 'disabled' : ''}>Launch Blitz →</button>
+                    <button type="button" class="chubby-start-blitz-btn" id="chubby-mini-launch-blitz" ${bp.questions.length === 0 ? 'disabled' : ''}>Launch Session →</button>
                     <button type="button" class="chubby-foot-link" data-mini-expand="1">Adjust in Full ↗</button>
                 </div>
             </div>
@@ -1515,7 +1524,125 @@ function renderMiniReply() {
     `;
 }
 
+function syncThreadBar() {
+    const bar = document.getElementById('chubby-thread-bar');
+    if (!bar) return;
+    if (_activePlan || _sessionTurns.length > 0) {
+        bar.hidden = false;
+        bar.textContent = _activePlan
+            ? '↩ Plan thread active · reply to tweak, say "start chemistry" / "yes", or press NEW'
+            : '↩ Thread active · ask a follow-up or press NEW to reset';
+    } else {
+        bar.hidden = true;
+        bar.textContent = '';
+    }
+}
+
+function parsePlanSections(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return { intro: '', sections: new Map(), outro: '' };
+    const lines = text.split(/\r?\n/);
+    let introLines = [];
+    let currentSubj = null;
+    const sections = new Map();
+    const outroLines = [];
+    for (const line of lines) {
+        const hm = line.trim().match(/^#{1,4}\s+(physics|chemistry|maths)\b.*$/i);
+        if (hm) {
+            currentSubj = hm[1].toLowerCase();
+            if (!sections.has(currentSubj)) sections.set(currentSubj, []);
+            continue;
+        }
+        if (currentSubj) {
+            if (/^\s*(?:ready\s+to\s+start|would\s+you\s+like\s+to\s+start|want\s+to\s+start|shall\s+i\s+start)/i.test(line.trim())) {
+                outroLines.push(line);
+                currentSubj = null;
+            } else {
+                sections.get(currentSubj).push(line);
+            }
+        } else {
+            introLines.push(line);
+        }
+    }
+    return {
+        intro: introLines.join('\n').trim(),
+        sections,
+        outro: outroLines.join('\n').trim(),
+    };
+}
+
+function renderStructuredPlanHtml(plan, answerText, verifiedCitations, evMap, queryResult) {
+    const parsed = parsePlanSections(answerText);
+    const introHtml = parsed.intro
+        ? `<div class="chubby-synth-panel"><div class="chubby-synth-body" id="chubby-synth-body">${renderSafeSynthesisHtml(parsed.intro, verifiedCitations, evMap)}</div></div>`
+        : '';
+
+    const cardsHtml = plan.blocks.map((b) => {
+        const subjUpper = b.subject.toUpperCase();
+        const sectionLines = parsed.sections.get(b.subject) || [];
+        const sectionBody = sectionLines.length > 0
+            ? renderSafeSynthesisHtml(sectionLines.join('\n'), verifiedCitations, evMap)
+            : `<ul><li><strong>Mix:</strong> ${b.reviewCount} review + ${b.unsolvedCountInSet} unsolved · pace cap ${escapeHtml(formatDurationCompact(b.paceCapSecs))}/q${b.dominantError ? ` · focus on ${escapeHtml(b.dominantError)} errors` : ''}</li></ul>`;
+        const statsBits = [
+            b.accuracyPct != null ? `${b.accuracyPct}% HIT` : 'NEW',
+            `${b.unsolvedTotal} UNSOLVED`,
+            `ELO ${b.subjectElo}`,
+            `PACE ${formatDurationCompact(b.paceCapSecs)}/Q`,
+        ];
+        if (b.dominantError) statsBits.push(`LEAK: ${String(b.dominantError).toUpperCase()}`);
+
+        return `
+        <div class="chubby-subj-card is-${escapeHtml(b.subject)}">
+            <div class="chubby-subj-card-head">
+                <div class="chubby-subj-card-title-group">
+                    <span class="chubby-subj-pill is-${escapeHtml(b.subject)}">${subjUpper}</span>
+                    <span class="chubby-subj-chap">${escapeHtml(b.chapter)}</span>
+                </div>
+                <span class="chubby-subj-mins">${b.minutes}m</span>
+            </div>
+            <div class="chubby-subj-card-stats">${escapeHtml(statsBits.join(' · '))}</div>
+            <div class="chubby-subj-card-body chubby-synth-body">${sectionBody}</div>
+            <div class="chubby-subj-card-foot">
+                <button type="button" class="chubby-plan-launch-btn" data-plan-launch-subject="${escapeHtml(b.subject)}" ${b.questionIds.length ? '' : 'disabled'}>▶ Start ${subjUpper} Session (${b.questionIds.length} Qs · ${b.minutes}m)</button>
+            </div>
+        </div>`;
+    }).join('');
+
+    const handoffHtml = `
+    <div class="chubby-plan-handoff">
+        <div class="chubby-plan-handoff-copy">
+            <span>Ready to start a session, or tweak this plan?</span>
+        </div>
+        <div class="chubby-plan-handoff-actions">
+            <button type="button" class="chubby-start-blitz-btn" data-plan-launch-subject="all" ${plan.allQuestionIds.length ? '' : 'disabled'}>▶ Start Full Session (${plan.allQuestionIds.length} Qs · ${plan.totalMins}m)</button>
+            <button type="button" class="chubby-foot-link" data-suggest-prompt="Make it 90 mins">Make it 90m</button>
+            <button type="button" class="chubby-foot-link" data-suggest-prompt="Only unsolved questions">Only unsolved</button>
+            ${plan.blocks.length === 3 ? `<button type="button" class="chubby-foot-link" data-suggest-prompt="Only Physics and Maths">Physics &amp; Maths</button>` : ''}
+        </div>
+    </div>`;
+
+    const allPlanRows = Array.isArray(queryResult?.rows)
+        ? queryResult.rows.filter(row => plan.allQuestionIds.includes(String(row.id)))
+        : [];
+    const filterTabs = ['all', ...plan.blocks.map(b => b.subject)];
+    const shownSubj = filterTabs.includes(_planGridSubject) ? _planGridSubject : 'all';
+    const filteredRows = shownSubj === 'all'
+        ? allPlanRows
+        : allPlanRows.filter(row => row.subject === shownSubj);
+    const tabsHtml = allPlanRows.length > 0 ? `
+        <div class="chubby-plan-subj-tabs">
+            ${filterTabs.map(s => `<button type="button" class="chubby-ctrl-pill ${shownSubj === s ? 'is-active' : ''}" data-plan-grid-subj="${escapeHtml(s)}">${s === 'all' ? `ALL (${allPlanRows.length})` : s.toUpperCase()}</button>`).join('')}
+        </div>
+        ${buildQuestionGridHtml(filteredRows, 'qelo')}` : '';
+
+    return {
+        bodyHtml: `${introHtml}<div class="chubby-plan-grid">${cardsHtml}</div>${handoffHtml}`,
+        tabsHtml,
+    };
+}
+
 function renderActiveResult() {
+    syncThreadBar();
     syncStageMode();
     const slot = document.getElementById('chubby-result-slot');
     if (!slot) {
@@ -1612,17 +1739,17 @@ function renderActiveResult() {
                     <button type="button" class="chubby-blitz-drop" data-blitz-drop="${escapeHtml(qid)}" aria-label="Remove question">×</button>
                 </div>`;
             }).join('')
-            : `<div class="chubby-q-sub" style="padding:10px 0;">No matching questions available for this Blitz.</div>`;
+            : `<div class="chubby-q-sub" style="padding:10px 0;">No matching questions available for this session.</div>`;
 
         slot.innerHTML = `
         <div class="chubby-result chubby-blitz-preview">
             <div class="chubby-blitz-head">
                 <div class="chubby-blitz-head-left">
-                    <h3 class="chubby-headline">⚡ ${escapeHtml(bp.title)}</h3>
+                    <h3 class="chubby-headline">◈ ${escapeHtml(bp.title)}</h3>
                     <div class="chubby-head-meta"><span>${escapeHtml(subBits)}</span></div>
                 </div>
                 <div class="chubby-blitz-cta-row">
-                    <button type="button" class="chubby-start-blitz-btn" id="chubby-start-blitz-btn" ${bp.questions.length === 0 ? 'disabled' : ''}>Start Blitz →</button>
+                    <button type="button" class="chubby-start-blitz-btn" id="chubby-start-blitz-btn" ${bp.questions.length === 0 ? 'disabled' : ''}>Start Session →</button>
                     <button type="button" class="chubby-foot-link" id="chubby-cancel-blitz-btn">Cancel</button>
                 </div>
             </div>
@@ -1669,6 +1796,35 @@ function renderActiveResult() {
         const modelLabel = r.modelBadge && r.modelBadge !== 'HYDROGEN' ? r.modelBadge : 'Hydrogen';
         const cursorHtml = r.isStreaming ? '<span class="chubby-stream-cursor" aria-hidden="true"></span>' : '';
         const evMap = buildEvidenceLookup(r.evidencePack, q && q.rows);
+        const isStructuredPlan = !r.isStreaming && !r.synthError && r.planBlueprint && Array.isArray(r.planBlueprint.blocks) && r.planBlueprint.blocks.length > 0;
+        if (isStructuredPlan) {
+            const planRender = renderStructuredPlanHtml(r.planBlueprint, r.answerText, r.verifiedCitations, evMap, q);
+            slot.innerHTML = `
+            <div class="chubby-result is-synthesis is-plan">
+                ${diffBannerHtml}
+                ${planRender.bodyHtml}
+                <div class="chubby-result-foot">
+                    <div class="chubby-foot-links">
+                        ${r.evidencePack ? `<button type="button" class="chubby-foot-link is-uv" id="chubby-toggle-evidence">${escapeHtml(modelLabel)} · ${sourceCount} sources</button>` : ''}
+                        ${r.id ? `<button type="button" class="chubby-foot-link ${isPinned ? 'is-active' : ''}" data-pin-id="${escapeHtml(r.id)}">${isPinned ? '★ pinned' : '☆ pin'}</button>` : ''}
+                    </div>
+                </div>
+                ${r.evidencePack ? `
+                    <div class="chubby-evidence-drawer" id="chubby-evidence-drawer" ${r.showEvidence ? '' : 'hidden'}>
+                        ${r.evidencePack.evidenceRows.map(er => `
+                            <div>
+                                <button type="button" class="chubby-cite-chip" data-open-qid="${escapeHtml(er.qid)}">${escapeHtml(evMap.get(er.qid) || er.qid)}</button>
+                                <span>${escapeHtml(er.firstAttemptResult || er.status)}</span>
+                            </div>
+                        `).join('')}
+                    </div>` : ''}
+                ${planRender.tabsHtml}
+            </div>`;
+            hydrateChubbyMath(slot);
+            try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
+            if (_isMiniOpen) renderMiniReply();
+            return;
+        }
         const gridRows = (q && Array.isArray(q.rows)) ? q.rows.slice(0, 12) : [];
         const gridHtml = gridRows.length > 0 ? buildQuestionGridHtml(gridRows, q.filters && q.filters.metric) : '';
         slot.innerHTML = `
@@ -1682,7 +1838,7 @@ function renderActiveResult() {
                 </div>
                 <div class="chubby-result-foot">
                     <div class="chubby-foot-links">
-                        ${gridRows.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-quick-blitz-btn">⚡ Blitz top ${Math.min(5, gridRows.length)}</button>` : ''}
+                        ${gridRows.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-quick-blitz-btn">▶ Start Session (${Math.min(5, gridRows.length)})</button>` : ''}
                         ${r.evidencePack ? `<button type="button" class="chubby-foot-link is-uv" id="chubby-toggle-evidence">${escapeHtml(modelLabel)} · ${sourceCount} sources</button>` : ''}
                         ${r.id ? `<button type="button" class="chubby-foot-link ${isPinned ? 'is-active' : ''}" data-pin-id="${escapeHtml(r.id)}">${isPinned ? '★ pinned' : '☆ pin'}</button>` : ''}
                     </div>
@@ -1720,7 +1876,7 @@ function renderActiveResult() {
         ${q.intent !== 'unsupported' ? `
         <div class="chubby-result-foot">
             <div class="chubby-foot-links">
-                ${q.rows && q.rows.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-quick-blitz-btn">⚡ Blitz top ${Math.min(5, q.rows.length)}</button>` : ''}
+                ${q.rows && q.rows.length > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-quick-blitz-btn">▶ Start Session (${Math.min(5, q.rows.length)})</button>` : ''}
                 <button type="button" class="chubby-foot-link is-uv" id="chubby-escalate-btn">Ask Hydrogen why →</button>
                 ${r.id ? `<button type="button" class="chubby-foot-link ${isPinned ? 'is-active' : ''}" data-pin-id="${escapeHtml(r.id)}">${isPinned ? '★ pinned' : '☆ pin'}</button>` : ''}
             </div>
@@ -1780,7 +1936,7 @@ function renderTagsPane() {
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;">
                         ${tag.dueDate ? `<button type="button" class="chubby-foot-link" data-open-sched-date="${escapeHtml(tag.dueDate)}">CALENDAR ↗</button>` : ''}
-                        <button type="button" class="chubby-start-blitz-btn" id="chubby-tag-blitz-btn" ${rows.length ? '' : 'disabled'}>⚡ BLITZ TAG (${rows.length})</button>
+                        <button type="button" class="chubby-start-blitz-btn" id="chubby-tag-blitz-btn" ${rows.length ? '' : 'disabled'}>▶ SESSION (${rows.length})</button>
                     </div>
                 </div>
                 ${buildQuestionGridHtml(rows, 'total_time', studyTagMap)}
@@ -1820,7 +1976,7 @@ function renderTagsPane() {
                 </div>
                 <div class="chubby-tag-bar-actions">
                     <span class="chubby-tag-count">${liveQs.length} Qs</span>
-                    <button type="button" class="chubby-foot-link" data-blitz-tag-id="${escapeHtml(t.id)}" ${liveQs.length ? '' : 'disabled'}>⚡ blitz</button>
+                    <button type="button" class="chubby-foot-link" data-blitz-tag-id="${escapeHtml(t.id)}" ${liveQs.length ? '' : 'disabled'}>▶ session</button>
                     <button type="button" class="chubby-foot-link" data-del-tag-id="${escapeHtml(t.id)}" aria-label="Delete tag">×</button>
                 </div>
             </div>`;
@@ -1925,7 +2081,7 @@ async function renderLogbook() {
             <h3 class="chubby-pane-title">HISTORY</h3>
             <div class="chubby-seg-track" role="tablist" aria-label="History type">
                 <button type="button" class="chubby-seg-btn ${_historySubMode === 'queries' ? 'is-active' : ''}" data-hist-mode="queries">QUERIES (${_history.length})</button>
-                <button type="button" class="chubby-seg-btn ${_historySubMode === 'blitzes' ? 'is-active' : ''}" data-hist-mode="blitzes">BLITZES (<span id="chubby-practice-count">${practiceList.length}</span>)</button>
+                <button type="button" class="chubby-seg-btn ${_historySubMode === 'blitzes' ? 'is-active' : ''}" data-hist-mode="blitzes">SESSIONS (<span id="chubby-practice-count">${practiceList.length}</span>)</button>
             </div>
         </div>
     `;
@@ -1954,7 +2110,7 @@ async function renderLogbook() {
 
         let bodyHtml = '';
         if (filtered.length === 0) {
-            bodyHtml = `<div class="chubby-log-sub" style="padding:14px 0;">No Chubby Blitz runs yet. Hold-select cards or ask Chubby for a Blitz.</div>`;
+            bodyHtml = `<div class="chubby-log-sub" style="padding:14px 0;">No Chubby sessions yet. Hold-select cards or ask Chubby to start a session.</div>`;
         } else {
             for (const [dKey, entries] of groups.entries()) {
                 bodyHtml += `<div class="chubby-log-day-lbl">${escapeHtml(dKey)}</div>`;
@@ -1972,7 +2128,7 @@ async function renderLogbook() {
                     bodyHtml += `
                     <div class="chubby-practice-entry">
                         <div class="chubby-log-entry-top">
-                            <div class="chubby-log-prompt" data-practice-toggle="${escapeHtml(s.sessionId)}">⚡ ${escapeHtml(s.title || 'Custom Blitz')} <span class="chubby-practice-pill ${stCls}">${stLbl}</span></div>
+                            <div class="chubby-log-prompt" data-practice-toggle="${escapeHtml(s.sessionId)}">◈ ${escapeHtml(s.title || 'Custom Session')} <span class="chubby-practice-pill ${stCls}">${stLbl}</span></div>
                             <span class="chubby-log-time">${escapeHtml(tStr)}</span>
                         </div>
                         <div class="chubby-log-sub">${escapeHtml(subStr)}</div>
@@ -2082,7 +2238,7 @@ function buildBlitzPlanFromIds(ids, title, durationSecs, snapshot, sourcePrompt)
     const vaultCount = picked.filter(q => q.errorReason || q.status === 'error' || q.status === 'wrong').length;
     return {
         isBlitzCommand: true,
-        title: title || `Custom Blitz (${picked.length})`,
+        title: title || `Custom Session (${picked.length})`,
         sourcePrompt: sourcePrompt || '',
         durationSecs: Math.max(0, Math.round(Number(durationSecs) || 0)),
         requestedCount: picked.length,
@@ -2111,10 +2267,10 @@ export async function openBlitzPreviewFromIds(ids, opts = {}) {
     try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
     const snapshot = await buildDataSnapshot();
     const durSecs = Number.isFinite(Number(opts.durationSecs)) ? Number(opts.durationSecs) : Math.max(300, cleanIds.length * 120);
-    const plan = buildBlitzPlanFromIds(cleanIds, opts.title || `Custom Blitz (${cleanIds.length})`, durSecs, snapshot, opts.sourcePrompt || 'Selected cards');
+    const plan = buildBlitzPlanFromIds(cleanIds, opts.title || `Custom Session (${cleanIds.length})`, durSecs, snapshot, opts.sourcePrompt || 'Selected cards');
     _activeResult = {
         id: `blitz_prev_${Date.now()}`,
-        prompt: opts.title || 'Selected Blitz',
+        prompt: opts.title || 'Selected Session',
         lane: 'blitz-preview',
         blitzPlan: plan,
     };
@@ -2300,6 +2456,36 @@ async function applyPendingAction() {
     }
 }
 
+async function openSessionFromPlanBlock(subjectOrAll, snapshotOverride = null) {
+    if (!_activePlan || !Array.isArray(_activePlan.blocks) || _activePlan.blocks.length === 0) return false;
+    const snap = snapshotOverride || await buildDataSnapshot();
+    const targetSubj = String(subjectOrAll || 'all').toLowerCase();
+    let ids = [];
+    let durSecs = 0;
+    let title = '';
+    if (targetSubj === 'all' || targetSubj === 'full') {
+        ids = [..._activePlan.allQuestionIds];
+        durSecs = _activePlan.totalMins * 60;
+        title = `Full Plan Session (${ids.length})`;
+    } else {
+        const blk = _activePlan.blocks.find(b => b.subject === targetSubj);
+        if (!blk || !blk.questionIds.length) return false;
+        ids = [...blk.questionIds];
+        durSecs = blk.minutes * 60;
+        title = `${blk.chapter} Session (${ids.length})`;
+    }
+    const plan = buildBlitzPlanFromIds(ids, title, durSecs, snap, _activeResult?.prompt || title);
+    _activeResult = {
+        id: `blitz_prev_${Date.now()}`,
+        prompt: title,
+        lane: 'blitz-preview',
+        blitzPlan: plan,
+    };
+    renderActiveResult();
+    setMood('exact', '');
+    return true;
+}
+
 async function runAskPrompt(rawPrompt, opts = {}) {
     const prompt = String(rawPrompt || '').trim();
     if (!prompt) return;
@@ -2318,6 +2504,34 @@ async function runAskPrompt(rawPrompt, opts = {}) {
     try {
         setMood('routing', 'Scanning question bank…');
         const snapshot = await buildDataSnapshot(prompt);
+
+        const activeContext = (_activePlan || _sessionTurns.length > 0)
+            ? {
+                hasActivePlan: Boolean(_activePlan),
+                totalMins: _activePlan?.totalMins || 0,
+                blocks: _activePlan ? _activePlan.blocks.map(b => ({ subject: b.subject, chapter: b.chapter, minutes: b.minutes })) : [],
+                hasConversation: _sessionTurns.length > 0,
+                lastPrompt: _activeResult?.prompt || '',
+            }
+            : null;
+
+        // Handle explicit active-plan launch replies BEFORE standalone command parsing ("yes start chemistry")
+        if (!opts.forcedFilters && _activePlan) {
+            const metaQuick = collectBankMeta(snapshot.questions, snapshot.chapters);
+            const preCheck = activeContext ? await routePromptWithApi(AppState.geminiApiKey, prompt, {
+                chapters: metaQuick.chapters,
+                tags: metaQuick.tags,
+                studyTags: snapshot.studyTags,
+                prevFilters: _prevFilters,
+                activeContext,
+                signal,
+            }) : null;
+            if (preCheck && /^start_(full_plan|physics|chemistry|maths)$/.test(preCheck.sessionAction || '')) {
+                const subMap = { start_full_plan: 'all', start_physics: 'physics', start_chemistry: 'chemistry', start_maths: 'maths' };
+                if (await openSessionFromPlanBlock(subMap[preCheck.sessionAction], snapshot)) return;
+            }
+            opts._preRouted = preCheck;
+        }
 
         if (!opts.forcedFilters) {
             const blitzPlan = parseBlitzCommand(prompt, _workingSet, snapshot);
@@ -2353,14 +2567,23 @@ async function runAskPrompt(rawPrompt, opts = {}) {
                 routerEngine: 'FILTER-CHIP',
                 latencyMs: 0,
                 fallbackNotice: null,
+                sessionAction: 'none',
+                focusGoal: 'balanced',
+                targetSubjects: 'all_three',
             }
-            : await routePromptWithApi(AppState.geminiApiKey, prompt, {
+            : (opts._preRouted || await routePromptWithApi(AppState.geminiApiKey, prompt, {
                 chapters: meta.chapters,
                 tags: meta.tags,
                 studyTags: snapshot.studyTags,
                 prevFilters: _prevFilters,
+                activeContext,
                 signal,
-            });
+            }));
+
+        if (!opts.forcedFilters && _activePlan && /^start_(full_plan|physics|chemistry|maths)$/.test(routed.sessionAction || '')) {
+            const subMap = { start_full_plan: 'all', start_physics: 'physics', start_chemistry: 'chemistry', start_maths: 'maths' };
+            if (await openSessionFromPlanBlock(subMap[routed.sessionAction], snapshot)) return;
+        }
 
         if (!opts.forcedFilters && routed.filters && routed.filters.intent === 'agent_action' && AppState.geminiApiKey && !isOfflineNow()) {
             try {
@@ -2372,8 +2595,125 @@ async function runAskPrompt(rawPrompt, opts = {}) {
         }
 
         _prevFilters = routed.filters;
-        const queryResult = executeQuery(routed.filters, snapshot);
-        if (queryResult.intent !== 'unsupported' && Array.isArray(queryResult.rawCandidateQuestions)) {
+        let queryResult = executeQuery(routed.filters, snapshot);
+
+        let planBlueprint = null;
+        let scoreResponse = null;
+        if (routed.lane === 'synthesis' && queryResult.intent === 'plan' && !opts.forcedFilters) {
+            setMood('synthesizing', 'Decision-1 ranking chapters across P / C / M…');
+            const candidateChapters = collectPlanCandidateChapters(snapshot);
+            const chapterScoreResponse = await scorePlanChaptersWithApi(AppState.geminiApiKey, prompt, candidateChapters, {
+                focusGoal: routed.focusGoal,
+                vitals: snapshot.vitals,
+                signal,
+            });
+            const prelimBlueprint = buildPlanBlueprint(prompt, snapshot, {
+                focusGoal: routed.focusGoal,
+                targetSubjects: routed.targetSubjects,
+                sessionAction: routed.sessionAction,
+                prevPlan: _activePlan,
+                candidateChapters,
+                chapterScoreResponse,
+                explicitChapter: routed.filters.chapter,
+                tierFilter: routed.filters.tierFilter,
+                resultFilter: routed.filters.resultFilter,
+            });
+            const candidateQs = [];
+            for (const blk of prelimBlueprint.blocks) {
+                const sameChapQs = (snapshot.questions || []).filter(q =>
+                    q && q.id != null && String(q.chapter || '').toLowerCase() === blk.chapter.toLowerCase()
+                ).slice(0, 15);
+                candidateQs.push(...sameChapQs);
+            }
+            const cappedPlanQs = candidateQs.slice(0, 45);
+            let questionScoreResponse = null;
+            if (cappedPlanQs.length > 0) {
+                setMood('synthesizing', 'Decision-1 picking exact questions per subject…');
+                questionScoreResponse = await scorePlanQuestionsWithApi(AppState.geminiApiKey, prompt, cappedPlanQs, {
+                    focusGoal: routed.focusGoal,
+                    signal,
+                });
+            }
+            planBlueprint = buildPlanBlueprint(prompt, snapshot, {
+                focusGoal: routed.focusGoal,
+                targetSubjects: routed.targetSubjects,
+                sessionAction: routed.sessionAction,
+                prevPlan: _activePlan,
+                candidateChapters,
+                chapterScoreResponse,
+                questionScoreResponse,
+                scoredQuestionIds: cappedPlanQs.map(q => String(q.id)),
+                explicitChapter: routed.filters.chapter,
+                tierFilter: routed.filters.tierFilter,
+                resultFilter: routed.filters.resultFilter,
+            });
+            _activePlan = planBlueprint;
+            _planGridSubject = 'all';
+            queryResult = { ...queryResult, planBlueprint };
+            // Replace grid rows with ONLY the exact planned questions cleanly (never clipped by 60-row cap)
+            const allPlanQs = planBlueprint.blocks.flatMap(b => b.questions);
+            if (allPlanQs.length > 0) {
+                const planSubjRows = executeQuery({
+                    ...routed.filters,
+                    range: 'all',
+                    chapter: 'any',
+                    subject: 'any',
+                    resultFilter: 'any',
+                    tierFilter: 'any',
+                    mistakeTag: 'any',
+                    studyTag: 'any',
+                }, snapshot).rows || [];
+                const byId = new Map(planSubjRows.map(r => [String(r.id), r]));
+                const studyTagMap = buildQuestionTagMap(snapshot.studyTags || []);
+                const chapIdxCounters = new Map();
+                const chapIdxById = new Map();
+                for (const sq of (snapshot.questions || [])) {
+                    if (!sq || sq.id == null) continue;
+                    const cKey = String(sq.chapter || 'General').toLowerCase();
+                    const nextIdx = (chapIdxCounters.get(cKey) || 0) + 1;
+                    chapIdxCounters.set(cKey, nextIdx);
+                    chapIdxById.set(String(sq.id), nextIdx);
+                }
+                const fallbackRowFromQ = (q) => {
+                    const qid = String(q.id);
+                    const solved = isQuestionSolvedOrLogged(q);
+                    return {
+                        id: qid,
+                        chapterIndex: chapIdxById.get(qid) || null,
+                        subject: String(q.subject || 'physics').toLowerCase(),
+                        chapter: q.chapter || 'General',
+                        questionType: String(q.type || 'text').toLowerCase(),
+                        hasImage: Boolean(q.imageDataUrl || q.driveImageId || q.diagramImageUrl),
+                        status: q.status || 'unsolved',
+                        firstResult: firstAttemptResult(q),
+                        timeTaken: Math.max(0, Math.round(Number(q.timeTaken) || 0)),
+                        qElo: Number.isFinite(Number(q.qElo)) ? Math.round(Number(q.qElo)) : null,
+                        tier: getTierCode(q),
+                        errorReason: q.errorReason || null,
+                        isSolved: solved,
+                        snippet: solved ? truncateMathSafe(q.extractedText || q.mistakeNote || '', 180, { inlineOnly: true }) : '',
+                        studyTags: (studyTagMap.get(qid) || []).map(t => ({ id: t.id, name: t.name, dueDate: t.dueDate || null })),
+                    };
+                };
+                const rawById = new Map(allPlanQs.map(q => [String(q.id), q]));
+                const orderedPlanRows = planBlueprint.allQuestionIds
+                    .map(id => byId.get(String(id)) || (rawById.has(String(id)) ? fallbackRowFromQ(rawById.get(String(id))) : null))
+                    .filter(Boolean);
+                if (orderedPlanRows.length > 0) queryResult.rows = orderedPlanRows;
+            }
+        } else if (routed.lane !== 'synthesis' || (queryResult.intent !== 'plan' && routed.sessionAction !== 'ask_followup')) {
+            _activePlan = null;
+            _planGridSubject = 'all';
+        }
+
+        if (planBlueprint && Array.isArray(planBlueprint.allQuestionIds) && planBlueprint.allQuestionIds.length > 0) {
+            _workingSet = {
+                prompt,
+                filters: queryResult.filters,
+                resolvedChapter: null,
+                questionIds: [...planBlueprint.allQuestionIds],
+            };
+        } else if (queryResult.intent !== 'unsupported' && Array.isArray(queryResult.rawCandidateQuestions)) {
             _workingSet = {
                 prompt,
                 filters: queryResult.filters,
@@ -2420,10 +2760,12 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             return;
         }
 
-        setMood('synthesizing', 'Decision-1 selecting top evidence…');
         const candidates = queryResult.rawCandidateQuestions || [];
-        const scoreResponse = await scoreEvidenceWithApi(AppState.geminiApiKey, prompt, candidates, { signal });
-        const evidencePack = buildEvidencePack(prompt, queryResult.filters, queryResult, candidates, scoreResponse, snapshot);
+        if (!planBlueprint) {
+            setMood('synthesizing', 'Decision-1 selecting top evidence…');
+            scoreResponse = await scoreEvidenceWithApi(AppState.geminiApiKey, prompt, candidates, { signal });
+        }
+        const evidencePack = buildEvidencePack(prompt, queryResult.filters, queryResult, candidates, scoreResponse, snapshot, { planBlueprint });
         const evLookup = buildEvidenceLookup(evidencePack, queryResult.rows);
 
         _activeResult = {
@@ -2435,6 +2777,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             latencyMs: routed.latencyMs,
             disambiguationChips: routed.disambiguationChips,
             queryResult,
+            planBlueprint,
             evidencePack,
             answerText: '',
             verifiedCitations: evidencePack.evidenceQids,
@@ -2573,6 +2916,8 @@ function bindOverlayEvents(ov) {
         _prevFilters = null;
         _workingSet = null;
         _sessionTurns = [];
+        _activePlan = null;
+        _planGridSubject = 'all';
         const inp = document.getElementById('chubby-input');
         if (inp) inp.value = '';
         syncPromptHasText();
@@ -2754,6 +3099,21 @@ function bindOverlayEvents(ov) {
             return;
         }
 
+        const planLaunchBtn = e.target.closest('[data-plan-launch-subject]');
+        if (planLaunchBtn) {
+            const target = planLaunchBtn.getAttribute('data-plan-launch-subject') || 'all';
+            try { if (window.SelectionBar) window.SelectionBar.clearSelection(); } catch (_) {}
+            void openSessionFromPlanBlock(target);
+            return;
+        }
+
+        const planGridSubjBtn = e.target.closest('[data-plan-grid-subj]');
+        if (planGridSubjBtn) {
+            _planGridSubject = planGridSubjBtn.getAttribute('data-plan-grid-subj') || 'all';
+            renderActiveResult();
+            return;
+        }
+
         const suggestBtn = e.target.closest('[data-suggest-prompt]');
         if (suggestBtn) {
             const p = suggestBtn.getAttribute('data-suggest-prompt');
@@ -2816,11 +3176,11 @@ function bindOverlayEvents(ov) {
                 const ch = _activeResult.queryResult.resolvedChapter || 'Custom';
                 _activeResult = {
                     id: `blitz_prev_${Date.now()}`,
-                    prompt: `Blitz ${picked.length} from ${ch}`,
+                    prompt: `Session ${picked.length} from ${ch}`,
                     lane: 'blitz-preview',
                     blitzPlan: {
                         isBlitzCommand: true,
-                        title: `${ch} Blitz (${picked.length})`,
+                        title: `${ch} Session (${picked.length})`,
                         sourcePrompt: _activeResult.prompt || '',
                         durationSecs: durSecs,
                         requestedCount: picked.length,
@@ -4129,6 +4489,8 @@ function installGlobalTriggers() {
         _prevFilters = null;
         _workingSet = null;
         _sessionTurns = [];
+        _activePlan = null;
+        _planGridSubject = 'all';
         _selectedTagId = null;
         _expandedPracticeId = null;
         AppState.chubbyPractices = [];

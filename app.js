@@ -13,6 +13,7 @@ import {
     studySecs,
     MODEL_FALLBACK,
     saveAllAsync, flushSaves, loadDataAsync,
+    saveGeminiApiKeys,
     mergeChubbyPractices,
     idbGetMany,
     idbSet, idbGet,
@@ -78,6 +79,15 @@ import {
 } from './flow-slider.js';
 import { mountFlowSlider } from './slider-resident.js';
 import { initIdentityMedia, handlePfpFile as _handleIdentityPfpFile } from './identity-media.js';
+import {
+    HYDROGEN_MODEL,
+    DECISION_MODEL,
+    parseApiKeysFromText,
+    maskApiKey,
+    getApiKeyPool,
+    getFailedInfoForModel,
+    resetFailedKeys,
+} from './gemini-keys.js';
 
 // Memory Kernel v2 — canonical pure implementation (zero-dep module).
 import {
@@ -2346,16 +2356,167 @@ window.saveErrTargets = async function saveErrTargets() {};
  */
 export function lockTargetsOnly() { /* v2: nothing to lock */ }
 
-export async function testGeminiKey() {
-    const key = document.getElementById('gemini-key').value;
-    if (!key) return alert("No API key found. Add one in Config first.");
-    AppState.geminiApiKey = key;
-    await idbSet('gemini_api_key', key);
+export function renderGeminiKeysUI() {
+    const listEl = document.getElementById('gemini-keys-list');
+    const summaryEl = document.getElementById('gemini-keys-summary');
+    const resetBtn = document.getElementById('gemini-keys-reset-btn');
+    if (!listEl && !summaryEl && !resetBtn) return;
+
+    const keys = getApiKeyPool();
+    let hOk = 0;
+    let dOk = 0;
+    let hasAnyFailure = false;
+
+    const rowsHtml = keys.map((key, idx) => {
+        const hFail = getFailedInfoForModel(HYDROGEN_MODEL, key);
+        const dFail = getFailedInfoForModel(DECISION_MODEL, key);
+        if (!hFail) hOk++; else hasAnyFailure = true;
+        if (!dFail) dOk++; else hasAnyFailure = true;
+
+        const hLabel = hFail ? `H4 ${hFail.status || hFail.code}` : 'H4 OK';
+        const dLabel = dFail ? `D1 ${dFail.status || dFail.code}` : 'D1 OK';
+        const hTitle = hFail ? `Hydrogen failed: ${hFail.message || hFail.code}` : 'Hydrogen ready';
+        const dTitle = dFail ? `Decision-1 failed: ${dFail.message || dFail.code}` : 'Decision-1 ready';
+
+        return `<div class="gemini-key-row">
+            <span class="gemini-key-idx">#${idx + 1}</span>
+            <span class="gemini-key-mask" title="${escapeAttribute(maskApiKey(key))}">${escapeHtml(maskApiKey(key))}</span>
+            <span class="gemini-key-pills">
+                <span class="gemini-model-pill ${hFail ? 'is-failed' : 'is-ok'}" title="${escapeAttribute(hTitle)}">${escapeHtml(hLabel)}</span>
+                <span class="gemini-model-pill ${dFail ? 'is-failed' : 'is-ok'}" title="${escapeAttribute(dTitle)}">${escapeHtml(dLabel)}</span>
+            </span>
+            <button type="button" class="gemini-key-remove" onclick="removeGeminiKeyAt(${idx})" title="Remove key" aria-label="Remove key #${idx + 1}">&times;</button>
+        </div>`;
+    }).join('');
+
+    if (summaryEl) {
+        summaryEl.textContent = keys.length === 0
+            ? 'No API keys saved yet.'
+            : `${keys.length} key${keys.length === 1 ? '' : 's'} · Hydrogen: ${hOk}/${keys.length} ok · Decision-1: ${dOk}/${keys.length} ok`;
+    }
+    if (listEl) {
+        listEl.innerHTML = rowsHtml;
+    }
+    if (resetBtn) {
+        resetBtn.disabled = !hasAnyFailure;
+    }
+}
+
+export async function addGeminiKeysFromInput() {
+    const inputEl = document.getElementById('gemini-key');
+    const resultEl = document.getElementById('key-test-result');
+    const raw = inputEl ? inputEl.value : '';
+    const parsed = parseApiKeysFromText(raw);
+    if (!parsed.length) {
+        if (resultEl) resultEl.textContent = '⚠️ Paste at least one valid API key first.';
+        return { addedCount: 0, totalCount: getApiKeyPool().length };
+    }
+    const existing = getApiKeyPool();
+    const existingSet = new Set(existing);
+    const merged = [...existing];
+    let addedCount = 0;
+    for (const k of parsed) {
+        if (!existingSet.has(k)) {
+            existingSet.add(k);
+            merged.push(k);
+            addedCount++;
+        }
+    }
+    await saveGeminiApiKeys(merged);
+    if (inputEl) inputEl.value = '';
+    renderGeminiKeysUI();
+    if (resultEl) {
+        resultEl.textContent = addedCount > 0
+            ? `✅ Added ${addedCount} key${addedCount === 1 ? '' : 's'} (${merged.length} total).`
+            : `ℹ️ All pasted key(s) already in pool (${merged.length} total).`;
+    }
+    return { addedCount, totalCount: merged.length };
+}
+
+export async function handleGeminiKeysFileUpload(event) {
+    const fileInput = event && event.target ? event.target : document.getElementById('gemini-keys-file');
+    const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+    const resultEl = document.getElementById('key-test-result');
+    if (!file) return;
     try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${key}`);
-        document.getElementById('key-test-result').innerHTML = r.ok ? '✅ Key verified. You\'re good.' : '❌ Key rejected. Try again.';
+        const text = await file.text();
+        const parsed = parseApiKeysFromText(text);
+        if (!parsed.length) {
+            if (resultEl) resultEl.textContent = '⚠️ No API keys detected in uploaded file.';
+            return;
+        }
+        const existing = getApiKeyPool();
+        const existingSet = new Set(existing);
+        const merged = [...existing];
+        let addedCount = 0;
+        for (const k of parsed) {
+            if (!existingSet.has(k)) {
+                existingSet.add(k);
+                merged.push(k);
+                addedCount++;
+            }
+        }
+        await saveGeminiApiKeys(merged);
+        renderGeminiKeysUI();
+        if (resultEl) {
+            resultEl.textContent = addedCount > 0
+                ? `✅ Imported ${addedCount} key${addedCount === 1 ? '' : 's'} from ${file.name} (${merged.length} total).`
+                : `ℹ️ All ${parsed.length} key(s) from ${file.name} already in pool.`;
+        }
     } catch (e) {
-        document.getElementById('key-test-result').innerHTML = '⚠️ Network ded. Try again.';
+        if (resultEl) resultEl.textContent = `❌ File read failed: ${e && e.message ? e.message : e}`;
+    } finally {
+        if (fileInput) fileInput.value = '';
+    }
+}
+
+export async function removeGeminiKeyAt(idx) {
+    const current = getApiKeyPool();
+    if (idx < 0 || idx >= current.length) return;
+    const next = current.filter((_, i) => i !== idx);
+    await saveGeminiApiKeys(next);
+    renderGeminiKeysUI();
+}
+
+export function resetGeminiKeyFailures() {
+    resetFailedKeys();
+    renderGeminiKeysUI();
+    const resultEl = document.getElementById('key-test-result');
+    if (resultEl) resultEl.textContent = '✅ Reset failed-key status for all models.';
+}
+
+export async function testGeminiKey() {
+    const inputEl = document.getElementById('gemini-key');
+    const resultEl = document.getElementById('key-test-result');
+    if (inputEl && inputEl.value.trim()) {
+        await addGeminiKeysFromInput();
+    }
+    const keys = getApiKeyPool();
+    if (!keys.length) return alert("No API key found. Add one or upload a key file in Config first.");
+
+    if (resultEl) resultEl.textContent = `Checking ${keys.length} key${keys.length === 1 ? '' : 's'}…`;
+    try {
+        const checks = await Promise.all(keys.map(async (key, idx) => {
+            try {
+                const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+                return { idx: idx + 1, ok: r.ok, status: r.status };
+            } catch (_) {
+                return { idx: idx + 1, ok: false, status: 0 };
+            }
+        }));
+        const okCount = checks.filter(c => c.ok).length;
+        const failed = checks.filter(c => !c.ok);
+        if (resultEl) {
+            if (okCount === keys.length) {
+                resultEl.textContent = `✅ ${okCount}/${keys.length} key${keys.length === 1 ? '' : 's'} verified.`;
+            } else if (okCount > 0) {
+                resultEl.textContent = `⚠️ ${okCount}/${keys.length} valid · failed: ${failed.map(f => `#${f.idx}${f.status ? ` (${f.status})` : ''}`).join(', ')}`;
+            } else {
+                resultEl.textContent = `❌ All ${keys.length} key(s) rejected or unreachable.`;
+            }
+        }
+    } catch (e) {
+        if (resultEl) resultEl.textContent = '⚠️ Network ded. Try again.';
     }
 }
 // ==================== PRACTICE: UPLOAD & MULTI-CROP SYSTEM ====================
@@ -2899,10 +3060,14 @@ export function cancelCropSession() {
 export async function startManualCrop() {
     let files = document.getElementById('upload-images').files;
     if (!files.length) { alert("Select at least one image c'mon"); return; }
-    let apiKey = document.getElementById('gemini-key').value;
-    if (!apiKey) { alert("Drop your Gemini API key in Config first"); return; }
-    AppState.geminiApiKey = apiKey;
-    await idbSet('gemini_api_key', apiKey);
+    const keyInputEl = document.getElementById('gemini-key');
+    if (keyInputEl && keyInputEl.value.trim()) {
+        await addGeminiKeysFromInput();
+    }
+    if (!AppState.geminiApiKeys.length && !AppState.geminiApiKey) {
+        alert("Drop your Gemini API key in Config first");
+        return;
+    }
     document.getElementById('upload-progress').style.width = '0%';
     document.getElementById('upload-status-text').innerText = 'Loading the payload...';
     Promise.all(Array.from(files).map(readFileAsBase64)).then(base64Array => {
@@ -6729,11 +6894,11 @@ function _syncBlitzHud() {
         const m = Math.floor(rem / 60);
         const s = rem % 60;
         const tStr = `${m}:${String(s).padStart(2, '0')}`;
-        hud.textContent = `⚡ ${tStr} · ${stepStr}`;
+        hud.textContent = `◈ ${tStr} · ${stepStr}`;
         hud.classList.toggle('is-warn', rem <= Math.max(60, Math.round(blitz.durationSecs * 0.2)) && rem > 30);
         hud.classList.toggle('is-crit', rem <= 30);
     } else {
-        hud.textContent = `⚡ ${stepStr}`;
+        hud.textContent = `◈ ${stepStr}`;
         hud.classList.remove('is-warn', 'is-crit');
     }
     hud.hidden = false;
@@ -15094,6 +15259,7 @@ async function initApp() {
     });
 
     await loadDataAsync();
+    try { renderGeminiKeysUI(); } catch (_) {}
     try { initIdentityMedia(); } catch (e) { console.error('[initApp] IdentityMedia init fault:', e); }
     try { await Heartbeat.init(); } catch (e) { console.error('[initApp] Heartbeat boot fault:', e); }
     const _bootFlatlined = !!(Heartbeat.isFlatlined && Heartbeat.isFlatlined());
@@ -15707,6 +15873,11 @@ window.saveProfile = saveProfile;
 window.saveTargets = saveTargets;
 
 window.testGeminiKey = testGeminiKey;
+window.addGeminiKeysFromInput = addGeminiKeysFromInput;
+window.handleGeminiKeysFileUpload = handleGeminiKeysFileUpload;
+window.removeGeminiKeyAt = removeGeminiKeyAt;
+window.resetGeminiKeyFailures = resetGeminiKeyFailures;
+document.addEventListener('jeemax:apikeys-updated', renderGeminiKeysUI);
 window.toggleVisualizer = toggleVisualizer;
 window.startTimer = startTimer;
 window.pauseTimer = pauseTimer;

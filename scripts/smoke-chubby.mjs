@@ -617,5 +617,84 @@ console.log('── [12] Planning Queries Widen Range & Populate Cross-Subject W
         'Hydrogen system prompt forbids leaking internal JSON field names');
 }
 
+console.log('── [13] Pass 4: Decision-1 Plan Scorers, Blueprint, Follow-ups & Session Naming ──');
+{
+    const eng = await import('../chubby-engine.js');
+    ok(eng.isPlaceholderChapter('Dummy') && !eng.isPlaceholderChapter('Electrostatics'),
+        'isPlaceholderChapter identifies Dummy placeholder chapters cleanly');
+
+    const richSnap = {
+        questions: [
+            { id: 'dum1', subject: 'physics', chapter: 'Dummy', status: 'wrong', qElo: 2100, errorReason: 'calculation', timeTaken: 900 },
+            { id: 'rot1', subject: 'physics', chapter: 'Rotational Mechanics', status: 'wrong', firstAttemptResult: 'incorrect', errorReason: 'calculation', timeTaken: 420, qElo: 1850, lastSolvedAt: NOW - 86400000 },
+            { id: 'rot2', subject: 'physics', chapter: 'Rotational Mechanics', status: 'unsolved', qElo: 1750 },
+            { id: 'elec1', subject: 'physics', chapter: 'Electrostatics', status: 'unsolved', qElo: 1680 },
+            { id: 'goc1', subject: 'chemistry', chapter: 'GOC', status: 'wrong', firstAttemptResult: 'incorrect', errorReason: 'conceptual', timeTaken: 210, qElo: 1550, lastSolvedAt: NOW - 86400000 },
+            { id: 'mat1', subject: 'maths', chapter: 'Matrices', status: 'unsolved', qElo: 1720 },
+        ],
+        chapters: {
+            physics: ['Dummy', 'Rotational Mechanics', 'Electrostatics'],
+            chemistry: ['GOC'],
+            maths: ['Matrices'],
+        },
+        elo: { physics: 1276, chemistry: 1134, maths: 1242, global: 1217 },
+        mocks: [],
+        dailyHistory: [],
+        studyTags: [],
+        nowMs: NOW,
+        todayKey: '2026-12-08',
+    };
+
+    const candidates = eng.collectPlanCandidateChapters(richSnap);
+    ok(!candidates.some(c => c.chapter === 'Dummy'), 'collectPlanCandidateChapters excludes "Dummy" when real chapters exist');
+
+    const chPayload = eng.buildChapterScorerPayload('Plan next 2 hours', candidates, { focusGoal: 'fix_weakest' });
+    ok(chPayload.model === 'gemini-decision-1' && Boolean(chPayload.questions.ch_0),
+        `buildChapterScorerPayload targets Decision-1 (${Object.keys(chPayload.questions).length} chapters)`);
+
+    const qPayload = eng.buildPlanQuestionScorerPayload('Plan next 2 hours', richSnap.questions, { focusGoal: 'balanced' });
+    ok(qPayload.model === 'gemini-decision-1' && qPayload.input.includes('[UNSOLVED_REDACTED]'),
+        'buildPlanQuestionScorerPayload redacts unsolved text for Decision-1 question scoring');
+
+    // Boost Electrostatics with Decision-1 chapter score to confirm Decision-1 guides chapter choice
+    const elecIdx = candidates.findIndex(c => c.chapter === 'Electrostatics');
+    const mockChResp = { answers: { [`ch_${elecIdx}`]: { score: 3 }, ch_0: { score: 1 } } };
+    const bp2h = eng.buildPlanBlueprint('Plan next 2 hours', richSnap, {
+        candidateChapters: candidates,
+        chapterScoreResponse: mockChResp,
+    });
+    const sum2h = bp2h.blocks.reduce((s, b) => s + b.minutes, 0);
+    ok(bp2h.totalMins === 120 && sum2h === 120 && bp2h.blocks.length === 3 && bp2h.blocks.find(b => b.subject === 'physics')?.chapter === 'Electrostatics',
+        `buildPlanBlueprint sums to 120m across 3 subjects and honors Decision-1 chapter score (P=${bp2h.blocks.find(b => b.subject === 'physics')?.chapter})`);
+
+    // Tweak plan to 90m & physics+maths only
+    const rTweak = eng.routeLocally('make it 90 mins only physics and maths', {
+        chapters: ['Rotational Mechanics', 'Electrostatics', 'GOC', 'Matrices'],
+        activeContext: { hasActivePlan: true, totalMins: 120, blocks: bp2h.blocks },
+    });
+    ok(rTweak.sessionAction === 'tweak_plan' && rTweak.targetSubjects === 'physics_maths',
+        `routeLocally catches plan tweak & multi-subject target (act=${rTweak.sessionAction}, subj=${rTweak.targetSubjects})`);
+    const bp90 = eng.buildPlanBlueprint('make it 90 mins only physics and maths', richSnap, {
+        prevPlan: bp2h,
+        targetSubjects: rTweak.targetSubjects,
+        sessionAction: rTweak.sessionAction,
+        candidateChapters: candidates,
+    });
+    ok(bp90.totalMins === 90 && bp90.blocks.length === 2 && bp90.blocks.reduce((s, b) => s + b.minutes, 0) === 90,
+        `tweaked blueprint allocates 90m across ${bp90.blocks.map(b => b.subject + ':' + b.minutes + 'm').join(',')}`);
+
+    // Affirmative follow-up launches Chemistry session directly
+    const rLaunch = eng.routeLocally('yes start chemistry', {
+        chapters: ['GOC'],
+        activeContext: { hasActivePlan: true, totalMins: 120, blocks: bp2h.blocks },
+    });
+    ok(rLaunch.sessionAction === 'start_chemistry', `routeLocally catches follow-up launch (${rLaunch.sessionAction})`);
+
+    // "session" alias in parseBlitzCommand
+    const sessCmd = eng.parseBlitzCommand('start a 15 min session on Electrostatics', null, richSnap);
+    ok(sessCmd && sessCmd.durationSecs === 900 && sessCmd.title.includes('Session'),
+        `parseBlitzCommand handles "session" phrasing ("${sessCmd?.title}", dur=${sessCmd?.durationSecs})`);
+}
+
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
