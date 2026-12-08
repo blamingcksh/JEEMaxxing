@@ -867,6 +867,12 @@ body.chubby-open .hb-void {
     gap: 10px;
 }
 
+.chubby-synth-hr {
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    margin: 10px 0;
+}
+
 .chubby-synth-body {
     font-size: 13.5px;
     line-height: 1.58;

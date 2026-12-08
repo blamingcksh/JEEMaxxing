@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v187 — Chubby Locked Cards, KaTeX Preview Fix, Auto-Deselect, Sleek Blitz Deck & Study Tag Routing
-const VERSION = 'jeemax-v187';
+// v188 — Chubby Planning Evidence Pack Widening & Clean Synthesis Markdown
+const VERSION = 'jeemax-v188';
 
 const SHELL = [
   './',

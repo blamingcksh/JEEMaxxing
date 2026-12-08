@@ -214,6 +214,7 @@ function renderSafeSynthesisHtml(rawText, verifiedQids, evidenceLookup = null) {
     const inlineFormat = (line) => {
         let out = line
             .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
             .replace(/`([^`]+)`/g, '<code>$1</code>');
         out = out.replace(/\[([A-Za-z0-9_.:-]{3,64})\]/g, (full, id) => {
             if (allowed.has(id)) {
@@ -242,15 +243,24 @@ function renderSafeSynthesisHtml(rawText, verifiedQids, evidenceLookup = null) {
             continue;
         }
         const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+        const olMatch = line.match(/^(\d+)\.\s+(.+)$/);
         if (headingMatch) {
             closeList();
             htmlParts.push(`<h4>${inlineFormat(headingMatch[1])}</h4>`);
+        } else if (/^[-*_]{3,}$/.test(line)) {
+            closeList();
+            htmlParts.push('<hr class="chubby-synth-hr" />');
         } else if (/^[-*•]\s+/.test(line)) {
             if (listType !== 'ul') { closeList(); htmlParts.push('<ul>'); listType = 'ul'; }
             htmlParts.push(`<li>${inlineFormat(line.replace(/^[-*•]\s+/, ''))}</li>`);
-        } else if (/^\d+\.\s+/.test(line)) {
-            if (listType !== 'ol') { closeList(); htmlParts.push('<ol>'); listType = 'ol'; }
-            htmlParts.push(`<li>${inlineFormat(line.replace(/^\d+\.\s+/, ''))}</li>`);
+        } else if (olMatch) {
+            if (listType !== 'ol') {
+                closeList();
+                const startNum = parseInt(olMatch[1], 10);
+                htmlParts.push(startNum > 1 ? `<ol start="${startNum}">` : '<ol>');
+                listType = 'ol';
+            }
+            htmlParts.push(`<li>${inlineFormat(olMatch[2])}</li>`);
         } else {
             closeList();
             htmlParts.push(`<p>${inlineFormat(line)}</p>`);

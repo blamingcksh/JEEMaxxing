@@ -574,5 +574,48 @@ console.log('── [11] Pass 3: Math-Safe Truncation, Locked Titles & Study Tag
         `parseBlitzCommand parses Study Tag Blitz cleanly (count=${stBlitz?.questions?.length}, dur=${stBlitz?.durationSecs})`);
 }
 
+console.log('── [12] Planning Queries Widen Range & Populate Cross-Subject Weak Chapters ──');
+{
+    const eng = await import('../chubby-engine.js');
+    const oldSnap = {
+        questions: [
+            { id: 'p1', subject: 'physics', chapter: 'Rotational Mechanics', status: 'wrong', firstAttemptResult: 'incorrect', errorReason: 'calculation', timeTaken: 400, qElo: 1850, lastSolvedAt: NOW - 5 * 86400000 },
+            { id: 'c1', subject: 'chemistry', chapter: 'GOC', status: 'wrong', firstAttemptResult: 'incorrect', errorReason: 'conceptual', timeTaken: 220, qElo: 1620, lastSolvedAt: NOW - 3 * 86400000 },
+            { id: 'm1', subject: 'maths', chapter: 'Application of derivative', status: 'unsolved', qElo: 1850 },
+        ],
+        chapters: { physics: ['Rotational Mechanics'], chemistry: ['GOC'], maths: ['Application of derivative'] },
+        elo: { physics: 1200, chemistry: 1200, maths: 1200, global: 1200 },
+        mocks: [],
+        dailyHistory: [],
+        studyTags: [],
+        nowMs: NOW,
+        todayKey: '2026-12-07',
+    };
+
+    const planRoute = eng.routeLocally('Plan my next 2 hours based on my weak chapters and today targets, which chapter of each subject', {
+        chapters: ['Rotational Mechanics', 'GOC', 'Application of derivative'],
+    });
+    ok(planRoute.filters.intent === 'plan' && planRoute.filters.range === 'all',
+        `planning query with "today targets" keeps range="all" (got intent=${planRoute.filters.intent}, range=${planRoute.filters.range})`);
+
+    // Even if remote router mistakenly returns range="today" on 0 solves today, executeQuery widens history
+    const forcedTodayPlan = { ...eng.DEFAULT_FILTERS, intent: 'plan', range: 'today' };
+    const qrPlan = eng.executeQuery(forcedTodayPlan, oldSnap);
+    const packPlan = eng.buildEvidencePack('Plan my next 2 hours', forcedTodayPlan, qrPlan, qrPlan.rawCandidateQuestions, null, oldSnap);
+    ok(
+        qrPlan.todaySolvedCount === 0
+        && packPlan.evidenceRows.length === 3
+        && packPlan.pack.chaptersBySubject.physics[0]?.chapter === 'Rotational Mechanics'
+        && packPlan.pack.chaptersBySubject.chemistry[0]?.chapter === 'GOC'
+        && packPlan.pack.chaptersBySubject.maths[0]?.chapter === 'Application of derivative',
+        `plan query widens historical bank cleanly (today=${qrPlan.todaySolvedCount}, sources=${packPlan.evidenceRows.length}, P=${packPlan.pack.chaptersBySubject.physics[0]?.chapter}, C=${packPlan.pack.chaptersBySubject.chemistry[0]?.chapter}, M=${packPlan.pack.chaptersBySubject.maths[0]?.chapter})`
+    );
+    ok(packPlan.estimatedTokens <= 3500, `plan evidence pack stays within token cap (~${packPlan.estimatedTokens})`);
+
+    const req = eng.buildHydrogenRequest('Plan my next 2 hours', packPlan, { thinkingLevel: 'LOW' });
+    ok(req.systemInstruction.parts[0].text.includes('Never mention raw internal JSON field names'),
+        'Hydrogen system prompt forbids leaking internal JSON field names');
+}
+
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

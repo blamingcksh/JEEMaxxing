@@ -532,8 +532,8 @@ export function buildRouterPayload(prompt, opts = {}) {
                 type: 'choice',
                 instructions: 'Time window requested by the user.',
                 criteria: {
-                    all: 'All time / unspecified.',
-                    today: 'Today only.',
+                    all: 'All time / unspecified, OR when user asks to plan/prioritize based on weak chapters and today\'s targets (do NOT restrict historical chapter stats to today).',
+                    today: 'Strictly filtering to questions attempted/solved today only (NOT for "today\'s targets" or study plans).',
                     '7d': 'Last 7 days / this week.',
                     '30d': 'Last 30 days / this month.',
                     mesocycle: 'Current 28-day mesocycle.',
@@ -767,8 +767,9 @@ export function routeLocally(prompt, opts = {}) {
     else if (/\b(chemistry|chem|organic|inorganic|physical chem)\b/i.test(low)) filters.subject = 'chemistry';
     else if (/\b(maths|math|mathematics)\b/i.test(low)) filters.subject = 'maths';
 
-    // Range detection
-    if (/\b(today|tonight)\b/i.test(low)) filters.range = 'today';
+    // Range detection (do NOT treat "today's targets" / planning queries as attempted-today-only filter)
+    const isPlanLike = /\b(plan|strategy|weak\s+chapters?|today'?s?\s+targets?|next\s+\d+\s*(?:h|hr|hrs|hour|hours|m|min|mins))\b/i.test(low);
+    if (!isPlanLike && /\b(today|tonight)\b/i.test(low)) filters.range = 'today';
     else if (/\b(7d|7 days|this week|last week|week|weekly)\b/i.test(low)) filters.range = '7d';
     else if (/\b(30d|30 days|this month|last month|month)\b/i.test(low)) filters.range = '30d';
     else if (/\b(mesocycle|cycle)\b/i.test(low)) filters.range = 'mesocycle';
@@ -1282,9 +1283,8 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     }
 
     // 1. Base scope: subject + range + tier + mistakeTag + questionType + studyTag
-    const scopedQuestions = allQuestions.filter(q => {
+    const matchesBaseWithoutRange = (q) => {
         if (filters.subject !== 'any' && normSubjKey(q.subject) !== filters.subject) return false;
-        if (!matchesRangeFilter(q, filters.range, { todayKey, nowMs, mesocycleStartMs })) return false;
         if (!matchesTierFilter(q, filters.tierFilter)) return false;
         if (!matchesMistakeTag(q, filters.mistakeTag)) return false;
         if (!matchesQuestionType(q, filters.questionType)) return false;
@@ -1295,7 +1295,14 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
             }
         }
         return true;
-    });
+    };
+
+    const todaySolvedCount = allQuestions.filter(q => isQuestionSolvedOrLogged(q) && matchesRangeFilter(q, 'today', { todayKey, nowMs, mesocycleStartMs })).length;
+    let scopedQuestions = allQuestions.filter(q => matchesBaseWithoutRange(q) && matchesRangeFilter(q, filters.range, { todayKey, nowMs, mesocycleStartMs }));
+    if ((filters.intent === 'plan' || (REASONING_INTENTS.has(filters.intent) && scopedQuestions.length === 0)) && filters.range !== 'all') {
+        const widened = allQuestions.filter(matchesBaseWithoutRange);
+        if (widened.length > 0) scopedQuestions = widened;
+    }
 
     const chapterRowsAll = computeChapterAggregates(scopedQuestions, weightMaps);
     const chapterAvgMap = new Map(
@@ -1422,7 +1429,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     const eloView = buildEloView(dataSnapshot);
     const cnsView = dataSnapshot.cns || null;
     const mockView = buildMockView(dataSnapshot);
-    const cortexLeaks = (filters.intent === 'cortex_leaks')
+    const cortexLeaks = (filters.intent === 'cortex_leaks' || filters.intent === 'plan' || filters.intent === 'explain')
         ? buildCortexLeaksView(nonMockQuestions, nowMs)
         : [];
     const focusView = dataSnapshot.focusLedger || null;
@@ -1441,7 +1448,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
     const practiceSummaryView = buildPracticeSummaryView(dataSnapshot.chubbyPractices);
     let scheduleView = null;
     let effectiveRowsPool = sortedQuestions;
-    if (filters.intent === 'schedule_status') {
+    if (filters.intent === 'schedule_status' || filters.intent === 'plan') {
         const schedIdx = buildScheduleIndex(studyTags, nonMockQuestions, todayKey, dataSnapshot.chubbyPractices || []);
         const parsedTarget = parseIntelligentTagDate(String(dataSnapshot._rawPrompt || ''), {
             nowMs,
@@ -1468,7 +1475,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
                 .slice(0, 7)
                 .map(b => ({ dateKey: b.dateKey, label: formatShortDateLabel(b.dateKey), total: b.total, doneCount: b.doneCount })),
         };
-        if (fallbackEntries.length > 0) {
+        if (filters.intent === 'schedule_status' && fallbackEntries.length > 0) {
             effectiveRowsPool = fallbackEntries.map(e => e.question);
         }
     }
@@ -1556,6 +1563,7 @@ export function executeQuery(rawFilters, dataSnapshot = {}) {
         practiceSummaryView,
         scheduleView,
         studyTagsView,
+        todaySolvedCount,
         resultSnapshot,
         rawCandidateQuestions: effectiveRowsPool,
     };
@@ -1783,8 +1791,46 @@ function deterministicSalienceScore(q) {
     return s;
 }
 
+function buildWeakChaptersBySubject(allNonMockQuestions, weightMaps = {}, chapterTheta = {}) {
+    const chRows = computeChapterAggregates(allNonMockQuestions, weightMaps);
+    const thetaObj = chapterTheta && typeof chapterTheta === 'object' ? chapterTheta : {};
+    const out = { physics: [], chemistry: [], maths: [] };
+    for (const r of chRows) {
+        const subj = out[r.subject] ? r.subject : 'physics';
+        const tEntry = thetaObj[r.chapter];
+        const theta = (tEntry && Number.isFinite(Number(tEntry.e))) ? Math.round(Number(tEntry.e)) : null;
+        const accPenalty = r.accuracyPct != null ? (100 - r.accuracyPct) / 20 : 0;
+        const urgency = ((r.wrongCount * 3) + (r.dueCount * 2) + accPenalty + (r.unsolvedCount > 0 ? 1 : 0)) * (Number(r.chapterWeight) || 0.5);
+        out[subj].push({
+            chapter: r.chapter,
+            accuracyPct: r.accuracyPct,
+            wrongCount: r.wrongCount,
+            dueCount: r.dueCount,
+            unsolvedCount: r.unsolvedCount,
+            totalCount: r.totalCount,
+            avgTimeSecs: r.avgTimeSecs,
+            chapterWeight: Number((Number(r.chapterWeight) || 0.5).toFixed(2)),
+            theta,
+            _urgency: urgency,
+        });
+    }
+    for (const subj of ['physics', 'chemistry', 'maths']) {
+        out[subj] = out[subj]
+            .sort((a, b) => (b._urgency - a._urgency) || (b.wrongCount - a.wrongCount) || (b.totalCount - a.totalCount))
+            .slice(0, 5)
+            .map(({ _urgency, ...clean }) => clean);
+    }
+    return out;
+}
+
 export function buildEvidencePack(prompt, filters, queryResult, candidates, scoreResponse, dataSnapshot = {}) {
-    const pool = (Array.isArray(candidates) ? candidates : []).slice(0, 150);
+    const rawNonMock = Array.isArray(dataSnapshot.questions)
+        ? dataSnapshot.questions.filter(q => q && q.id != null && !isMockQuestion(q))
+        : [];
+    const baseCandidates = (Array.isArray(candidates) && candidates.length > 0)
+        ? candidates
+        : (REASONING_INTENTS.has(filters?.intent) ? rawNonMock : []);
+    const pool = baseCandidates.slice(0, 150);
     const scoreAnswers = (scoreResponse && scoreResponse.answers) || {};
 
     const scored = pool.map((q, i) => {
@@ -1842,14 +1888,25 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
         };
     });
 
+    const weightMaps = {
+        overrides: dataSnapshot.userChapterWeights || {},
+        ai: dataSnapshot.chapterWeights || {},
+    };
+    const chaptersBySubject = buildWeakChaptersBySubject(rawNonMock, weightMaps, dataSnapshot.chapterTheta);
+
     // Enforce hard char cap (~12,000 chars ≈ 3,000 tokens)
     const pack = {
         prompt: String(prompt || '').trim(),
         filters,
         resolvedChapter: queryResult.resolvedChapter || null,
+        todaySolvedCount: Number(queryResult.todaySolvedCount) || 0,
         aggregates: queryResult.aggregates,
         topChapters: (queryResult.chapterRows || []).slice(0, 8),
+        chaptersBySubject,
+        elo: queryResult.eloView || null,
         vitals: queryResult.vitalsView || null,
+        cortexLeaks: (queryResult.cortexLeaks || []).slice(0, 6),
+        schedule: queryResult.scheduleView || null,
         mistakeSignals: mistakeReport ? mistakeReport.signals : [],
         topMistakeTags: mistakeReport ? mistakeReport.tagRows.slice(0, 6) : [],
         studyTagsSummary: (Array.isArray(dataSnapshot.studyTags) ? dataSnapshot.studyTags : []).slice(0, 25).map(t => ({
@@ -1861,7 +1918,7 @@ export function buildEvidencePack(prompt, filters, queryResult, candidates, scor
     };
 
     let serialized = JSON.stringify(pack);
-    while (serialized.length > 12000 && pack.questions.length > 5) {
+    while (serialized.length > 12000 && pack.questions.length > 3) {
         pack.questions.pop();
         serialized = JSON.stringify(pack);
     }
@@ -1893,6 +1950,7 @@ export function buildHydrogenRequest(prompt, evidencePackObj, opts = {}) {
         '3. Whenever referencing a specific question from EVIDENCE_PACK, cite its exact ID in square brackets like [jee-phys-rot-q12].',
         '4. If a question shows "[REDACTED_UNSOLVED]", do not guess or reconstruct its problem statement.',
         '5. Keep the response crisp, actionable, and structured in clean short sections or bullet points (under 280 words).',
+        '6. Never mention raw internal JSON field names like "EVIDENCE_PACK", "topChapters", or "chaptersBySubject" in your response — write naturally for the student.',
     ].join('\n');
 
     const rawHistory = Array.isArray(opts.conversationHistory) ? opts.conversationHistory : [];
