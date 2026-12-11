@@ -530,7 +530,7 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
 }
 
 .hb-v-card {
-    background: rgba(6, 8, 13, 0.96);
+    background: linear-gradient(180deg, rgba(var(--hb-accent-rgb), 0.13) 0%, rgba(var(--hb-accent-rgb), 0.03) 68px, transparent 118px), rgba(6, 8, 13, 0.96);
     border: 1px solid rgba(var(--hb-accent-rgb), 0.22);
     border-top-color: rgba(var(--hb-accent-rgb), 0.42);
     border-radius: 4px;
@@ -572,9 +572,7 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px 44px 18px;
-    background: linear-gradient(180deg, rgba(var(--hb-accent-rgb), 0.14) 0%, rgba(var(--hb-accent-rgb), 0.03) 65%, transparent 100%);
-    border-bottom: 1px solid rgba(var(--hb-accent-rgb), 0.16);
+    padding: 20px 44px 6px;
 }
 
 .hb-v-time-btn {
@@ -645,7 +643,7 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 18px 20px;
+    padding: 14px 20px 18px;
 }
 
 .hb-v-row {
@@ -734,9 +732,7 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
 .hb-v-flux-head {
     display: flex;
     align-items: center;
-    padding: 13px 20px;
-    background: linear-gradient(180deg, rgba(var(--hb-accent-rgb), 0.14) 0%, rgba(var(--hb-accent-rgb), 0.03) 65%, transparent 100%);
-    border-bottom: 1px solid rgba(var(--hb-accent-rgb), 0.16);
+    padding: 14px 20px 4px;
 }
 
 .hb-v-rate-pill {
