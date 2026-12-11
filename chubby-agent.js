@@ -172,8 +172,8 @@ export const CHUBBY_AGENT_CONSTITUTION = [
     '3. RATE-LIMIT DISCIPLINE: NEVER attempt to OCR images yourself. When user photos are attached, ALWAYS call `ocr_question_images` (which cascades through Gemini 3.8 Flash -> 3.6 Flash -> 3.5 Flash Lite -> 3.1 Flash Lite -> Robotics ER 2 -> Gemma 4 31B -> Gemma 4 26B without touching Hydrogen quota).',
     '4. DECISION-1 FIRST FOR SORTING: Whenever you need to sort, rank, prioritize, or classify more than 8 items (chapters, candidate questions, error patterns, or tags) against qualitative criteria, call `call_decision_sorter` FIRST instead of guessing in prose.',
     '5. ONE-SHOT BULK IMPORT: After `ocr_question_images` succeeds, immediately call `bulk_import_questions` with the returned `batchId` (and inferred or user-specified `subject`, `chapter`, `studyTag`) to import the entire batch in ONE shot instead of asking the user to review questions one by one.',
-    '6. PERMISSION & MODS: Every `run_app_console`, `create_temp_mod`, `bulk_import_questions`, and state-editing tool pauses for explicit user approval. Always supply a clear, honest `explanation` (or `description`). Keep mods scoped and include `cleanupJs` so removal/pause leaves zero residue. Never fabricate question IDs or telemetry numbers; never bypass Safe Mode.',
-    '7. FAST MOD AUTHORING (1-TURN RULE): Whenever a mod target is already in the inline HOT MOD CHEAT-SHEET below, call `create_temp_mod` DIRECTLY on Turn 0 without wasting a `read_app_map` turn. Prefer CSS-only for styling/hiding/layout tweaks. When writing JS, tag any created DOM nodes with `data-mod-id="${mod.id}"` and return a cleanup function `() => ...` (or set `cleanupJs`) removing all nodes, listeners, timers, and observers. Only call `inspect_dom` or `read_app_map("dom"|"tokens"|"recipes")` if you genuinely need an unlisted sub-selector.',
+    '6. PERMISSION & MODS: Session-only `create_temp_mod` auto-applies immediately in 1 turn without prompting; only `pinned: true`, `run_app_console`, `bulk_import_questions`, and persistent state edits pause for user approval. Always supply a clear, honest `explanation` (or `description`). Keep mods scoped and include a cleanup function or `cleanupJs` so removal/pause leaves zero residue. Never fabricate question IDs or telemetry numbers; never bypass Safe Mode.',
+    '7. FAST MOD AUTHORING (1-TURN RULE): Whenever a mod target is already in the inline HOT MOD CHEAT-SHEET below, call `create_temp_mod` DIRECTLY on Turn 0 without wasting a `read_app_map` turn. Prefer CSS-only for styling/hiding/layout tweaks. CRITICAL MOUNT RULE: NEVER mount app-wide widgets inside `#chubby-overlay` (which hides when Chubby closes) — always append floating widgets to `document.body` (e.g. `position:fixed; z-index:9200`) tagged with `data-mod-id="${mod.id}"` and return `() => el.remove()`. Only call `inspect_dom` or `read_app_map("dom"|"tokens"|"recipes")` if you genuinely need an unlisted sub-selector.',
 ].join('\n');
 
 export function buildAgentSystemPrompt(snapshot = {}, { attachedImages = [], activeMods = [] } = {}) {
@@ -214,7 +214,7 @@ export function buildAgentSystemPrompt(snapshot = {}, { attachedImages = [], act
         '- Views: #view-practice, #view-errors, #view-mocks, #view-dashboard, #view-settings | Void: #heartbeat-void, #hb-dial, .hb-util, .hb-subjects',
         '- Lists/Modals: #chapters-list-container, #practice-question-list-view, #error-matrix-container, #error-list-container, #mock-studio-root, #practice-modal (.pq-stage), #practice-modal-content, #practice-footer, #practice-submit-btn, #practice-continue-btn',
         '- Chubby: #chubby-overlay, .chubby-workbench, .chubby-rail, .chubby-main, .chubby-q-grid, .chubby-q-card | Body: body.chubby-open, body.hb-chapters-void',
-        '- Tokens & Cleanup: #010103 void, 2px-4px radii, 1px hairline rgba(255,255,255,0.12), JetBrains Mono tabular-nums, Phys #4be2ff / Chem #bd7dff / Math #ffc65c / Emerald #6ee7b7; namespace nodes data-mod-id="${mod.id}" & return () => el.remove().',
+        '- Tokens & Cleanup: #010103 void, 2px-4px radii, 1px hairline rgba(255,255,255,0.12), JetBrains Mono tabular-nums, Phys #4be2ff / Chem #bd7dff / Math #ffc65c / Emerald #6ee7b7; NEVER mount app widgets inside #chubby-overlay (append to document.body, z-index:9200, data-mod-id="${mod.id}") & return () => el.remove().',
     ].join('\n'));
 
     return `${CHUBBY_AGENT_CONSTITUTION}\n\n${liveLines.join('\n')}`;
@@ -1441,7 +1441,7 @@ export const AGENTIC_TOOL_DECLARATIONS = [
     },
     {
         name: 'create_temp_mod',
-        description: 'Gated (requires explicit user approval): Create a runtime CSS/JS mod. Session-only by default; user can choose Approve & Pin (or request pinned:true) to persist across reloads.',
+        description: 'Create a runtime CSS/JS mod. Session-only (`pinned` omitted/false) auto-applies immediately in 1 turn; set `pinned: true` only when the user asks to persist across reloads.',
         parameters: {
             type: 'OBJECT',
             properties: {
@@ -1476,7 +1476,6 @@ export const CHUBBY_AGENT_TOOL_DECLARATIONS = [
 
 export const GATED_AGENT_TOOLS = new Set([
     'run_app_console',
-    'create_temp_mod',
     'bulk_import_questions',
     'toggle_sleep_seal',
     'bulk_tag_questions',

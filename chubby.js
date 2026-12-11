@@ -1503,6 +1503,15 @@ function renderMiniReply() {
         const isPending = r.state === 'pending';
         const isRefused = r.state === 'refused';
         const evMap = buildEvidenceLookup(null, r.rows);
+        const liveMod = r.modId ? listTempMods().find(m => m.id === r.modId) : null;
+        const modBtnsHtml = liveMod
+            ? `<div class="chubby-mini-actions">
+                <button type="button" class="chubby-foot-link ${liveMod.pinned ? 'is-active' : 'is-uv'}" data-mod-pin="${escapeHtml(liveMod.id)}">${liveMod.pinned ? 'unpin' : 'pin across reloads'}</button>
+                <button type="button" class="chubby-foot-link" data-mod-toggle="${escapeHtml(liveMod.id)}">${liveMod.enabled ? 'pause' : 'enable'}</button>
+                <button type="button" class="chubby-foot-link" data-open-mods-tab="1">MODS ↗</button>
+                <button type="button" class="chubby-foot-link" data-mod-del="${escapeHtml(liveMod.id)}">delete</button>
+            </div>`
+            : '';
         const bodyHtml = [
             r.agentText ? `<div class="chubby-mini-synth-body">${renderSafeSynthesisHtml(r.agentText, Array.from(evMap.keys()), evMap)}</div>` : '',
             r.summary ? `<div class="chubby-mini-sub">${escapeHtml(r.summary)}</div>` : '',
@@ -1511,6 +1520,7 @@ function renderMiniReply() {
             <div class="chubby-mini-res${isRefused ? ' is-refused' : ''}">
                 <div class="chubby-mini-head-line">${escapeHtml(a.title || (isRefused ? 'PROTECTED' : 'ACTION'))}</div>
                 ${bodyHtml}
+                ${modBtnsHtml}
                 ${isPending ? `<div class="chubby-mini-actions"><button type="button" class="chubby-foot-link is-uv" data-action-apply="1">apply</button><button type="button" class="chubby-foot-link" data-action-dismiss="1">dismiss</button></div>` : ''}
                 ${r.undoId && r.state === 'done' ? `<div class="chubby-mini-actions"><button type="button" class="chubby-foot-link is-uv" data-action-undo="${escapeHtml(r.undoId)}">undo</button></div>` : ''}
             </div>
@@ -1764,6 +1774,15 @@ function renderActiveResult() {
         const isPending = r.state === 'pending';
         const isRefused = r.state === 'refused';
         const evMap = buildEvidenceLookup(null, r.rows);
+        const liveMod = r.modId ? listTempMods().find(m => m.id === r.modId) : null;
+        const modBtnsHtml = liveMod
+            ? `<div class="chubby-action-btns">
+                <button type="button" class="chubby-foot-link ${liveMod.pinned ? 'is-active' : 'is-uv'}" data-mod-pin="${escapeHtml(liveMod.id)}">${liveMod.pinned ? 'unpin' : 'pin across reloads'}</button>
+                <button type="button" class="chubby-foot-link" data-mod-toggle="${escapeHtml(liveMod.id)}">${liveMod.enabled ? 'pause' : 'enable'}</button>
+                <button type="button" class="chubby-foot-link" data-open-mods-tab="1">manage in MODS ↗</button>
+                <button type="button" class="chubby-foot-link" data-mod-del="${escapeHtml(liveMod.id)}">delete</button>
+            </div>`
+            : '';
         const traceHtml = (Array.isArray(r.toolTrace) && r.toolTrace.length > 0)
             ? `<div class="chubby-tool-trace">${r.toolTrace.map(t => `<span class="chubby-trace-chip">${escapeHtml(t)}</span>`).join('')}</div>`
             : '';
@@ -1777,6 +1796,7 @@ function renderActiveResult() {
         <div class="chubby-result chubby-action-card${isRefused ? ' is-refused' : ''}" data-action-state="${escapeHtml(r.state)}">
             <div class="chubby-headline">${escapeHtml(a.title || (isRefused ? 'PROTECTED INVARIANT' : 'ACTION'))}</div>
             ${body}
+            ${modBtnsHtml}
             ${isPending ? `<div class="chubby-action-btns"><button type="button" class="chubby-foot-link is-uv" data-action-apply="1">apply</button><button type="button" class="chubby-foot-link" data-action-dismiss="1">dismiss</button></div>` : ''}
             ${r.undoId && r.state === 'done' ? `<div class="chubby-undo-bar"><span>Applied</span><button type="button" class="chubby-foot-link is-uv" data-action-undo="${escapeHtml(r.undoId)}">undo</button></div>` : ''}
         </div>`;
@@ -2458,10 +2478,7 @@ function syncModsPill() {
     if (span) span.textContent = lbl;
     else pill.textContent = lbl;
     if (activeMods.length > 0) {
-        const hasSession = activeMods.some(m => !m.pinned);
-        pill.title = hasSession
-            ? `Active mods: ${activeMods.map(m => m.name).join(', ')}. Click to clear session mods.`
-            : `Pinned mods active: ${activeMods.map(m => m.name).join(', ')}. Click to open MODS.`;
+        pill.title = `${activeMods.length} active mod(s): ${activeMods.map(m => m.name).join(', ')}. Click to manage, pin, pause, or clear.`;
     }
 }
 
@@ -2635,6 +2652,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
     let pendingBlitz = null;
     let surfacedRows = [];
     let lastUndoId = null;
+    let createdModId = null;
     const toolTrace = [];
     const pushTrace = (lbl) => {
         if (lbl && !toolTrace.includes(lbl)) toolTrace.push(lbl);
@@ -2745,27 +2763,34 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
             return res;
         }
         if (name === 'create_temp_mod') {
-            const codePreview = [
-                args.css ? `/* CSS */\n${args.css}` : '',
-                args.js ? `// JS\n${args.js}` : '',
-                args.cleanupJs ? `// Cleanup JS\n${args.cleanupJs}` : '',
-            ].filter(Boolean).join('\n\n');
-            const decision = await requestUserApproval({
-                kind: 'create_temp_mod',
-                badge: 'RUNTIME MOD',
-                title: `Mod · ${args.name || 'Mod'}`,
-                explanation: String(args.description || 'Apply runtime UI/behavior mod. Choose Approve & Run (this session) or Approve & Pin (persists across reloads).'),
-                code: codePreview,
-                signal,
-            });
-            if (!decision.approved) {
-                return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+            let shouldPin = Boolean(args.pinned);
+            if (shouldPin) {
+                const codePreview = [
+                    args.css ? `/* CSS */\n${args.css}` : '',
+                    args.js ? `// JS\n${args.js}` : '',
+                    args.cleanupJs ? `// Cleanup JS\n${args.cleanupJs}` : '',
+                ].filter(Boolean).join('\n\n');
+                const decision = await requestUserApproval({
+                    kind: 'create_temp_mod',
+                    badge: 'PIN MOD',
+                    title: `Pin Mod · ${args.name || 'Mod'}`,
+                    explanation: String(args.description || 'Persist runtime mod across reloads in IndexedDB.'),
+                    code: codePreview,
+                    signal,
+                });
+                if (!decision.approved) {
+                    return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+                }
+                shouldPin = Boolean(decision.pin);
             }
-            const shouldPin = Boolean(decision.pin || args.pinned);
             setMood('synthesizing', shouldPin ? 'Pinning & applying mod…' : 'Applying session mod…');
             const res = await createTempMod({ ...args, pinned: shouldPin });
             syncModsPill();
-            if (res.ok) pushTrace(shouldPin ? 'PINNED MOD' : 'TEMP MOD');
+            if (res.ok) {
+                createdModId = res.id;
+                pushTrace(shouldPin ? 'PINNED MOD' : 'SESSION MOD');
+                return { ...res, _stopLoop: true };
+            }
             return res;
         }
         if (name === 'bulk_import_questions') {
@@ -2911,6 +2936,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
             agentText: out.text || toolSummaries,
             rows: surfacedRows,
             undoId: lastUndoId,
+            modId: createdModId,
             toolTrace,
         };
     } else {
@@ -3458,19 +3484,8 @@ function bindOverlayEvents(ov) {
         try { localStorage.setItem(AGENT_MODE_PREF_KEY, _agentMode); } catch (_) {}
         syncAgentModeUi();
     });
-    document.getElementById('chubby-mods-pill')?.addEventListener('click', async () => {
-        if (isModSafeMode()) {
-            switchChubbyTab('mods');
-            return;
-        }
-        const activeSession = listTempMods().filter(m => m.enabled && !m.pinned);
-        if (activeSession.length > 0) {
-            const res = await clearAllTempMods({ includePinned: false });
-            syncModsPill();
-            setMood('exact', res.removed ? `Cleared ${res.removed} session mod(s)` : '');
-        } else {
-            switchChubbyTab('mods');
-        }
+    document.getElementById('chubby-mods-pill')?.addEventListener('click', () => {
+        switchChubbyTab('mods');
     });
     document.getElementById('chubby-new-btn')?.addEventListener('click', () => {
         if (_pendingApproval) resolvePendingApproval(false, { aborted: true });
@@ -3669,12 +3684,17 @@ function bindOverlayEvents(ov) {
             renderModsPane();
             return;
         }
+        if (e.target.closest('[data-open-mods-tab]')) {
+            switchChubbyTab('mods');
+            return;
+        }
         const modToggleBtn = e.target.closest('[data-mod-toggle]');
         if (modToggleBtn) {
             const mid = modToggleBtn.getAttribute('data-mod-toggle');
             const res = await toggleModEnabled(mid);
             syncModsPill();
-            renderModsPane();
+            if (_activeTab === 'mods') renderModsPane();
+            else if (_activeResult && _activeResult.modId === mid) renderActiveResult();
             if (!res.ok && res.error) setMood('error', res.error.slice(0, 72));
             return;
         }
@@ -3686,15 +3706,21 @@ function bindOverlayEvents(ov) {
                 if (existing.pinned) await unpinMod(mid);
                 else await pinMod(mid);
                 syncModsPill();
-                renderModsPane();
+                if (_activeTab === 'mods') renderModsPane();
+                else if (_activeResult && _activeResult.modId === mid) renderActiveResult();
             }
             return;
         }
         const modDelBtn = e.target.closest('[data-mod-del]');
         if (modDelBtn) {
-            await removeTempMod(modDelBtn.getAttribute('data-mod-del'));
+            const mid = modDelBtn.getAttribute('data-mod-del');
+            await removeTempMod(mid);
             syncModsPill();
-            renderModsPane();
+            if (_activeTab === 'mods') renderModsPane();
+            else if (_activeResult && _activeResult.modId === mid) {
+                _activeResult.summary = 'Mod deleted.';
+                renderActiveResult();
+            }
             return;
         }
         if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
@@ -4416,6 +4442,38 @@ function bindMiniEvents(mini) {
             if (e.target.closest('[data-perm-approve-pin]')) { resolvePendingApproval(true, { pin: true }); return; }
             if (e.target.closest('[data-perm-approve]')) { resolvePendingApproval(true); return; }
             if (e.target.closest('[data-perm-deny]')) { resolvePendingApproval(false); return; }
+            if (e.target.closest('[data-open-mods-tab]')) {
+                await openChubby({ origin: 'system', preserveResult: true, tab: 'mods' });
+                return;
+            }
+            const miniModToggle = e.target.closest('[data-mod-toggle]');
+            if (miniModToggle) {
+                const mid = miniModToggle.getAttribute('data-mod-toggle');
+                await toggleModEnabled(mid);
+                syncModsPill();
+                renderMiniReply();
+                return;
+            }
+            const miniModPin = e.target.closest('[data-mod-pin]');
+            if (miniModPin) {
+                const mid = miniModPin.getAttribute('data-mod-pin');
+                const existing = listTempMods().find(m => m.id === mid);
+                if (existing) {
+                    if (existing.pinned) await unpinMod(mid);
+                    else await pinMod(mid);
+                    syncModsPill();
+                    renderMiniReply();
+                }
+                return;
+            }
+            const miniModDel = e.target.closest('[data-mod-del]');
+            if (miniModDel) {
+                await removeTempMod(miniModDel.getAttribute('data-mod-del'));
+                syncModsPill();
+                if (_activeResult) _activeResult.summary = 'Mod deleted.';
+                renderMiniReply();
+                return;
+            }
             if (e.target.closest('[data-mini-expand]')) { expandMiniToFull(); return; }
             if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
             if (e.target.closest('[data-action-dismiss]')) { _activeResult = null; renderActiveResult(); return; }

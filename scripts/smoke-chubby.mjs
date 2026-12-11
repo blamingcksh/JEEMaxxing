@@ -999,8 +999,10 @@ console.log('── [13] Hydrogen-First Agentic Brain: OCR Hierarchy, Bulk Impor
         recMap.ok && Boolean(recMap.details.floatingWidget && recMap.details.mutationDecorator) &&
         modPrompt.includes('HOT MOD CHEAT-SHEET') &&
         modPrompt.includes('FAST MOD AUTHORING') &&
+        modPrompt.includes('#chubby-overlay') &&
+        !agentMod.GATED_AGENT_TOOLS.has('create_temp_mod') &&
         hasInspectTool && !agentMod.GATED_AGENT_TOOLS.has('inspect_dom'),
-        'Fast Mod Atlas (dom/tokens/recipes), Hot Cheat-Sheet, and ungated inspect_dom tool are wired cleanly'
+        'Fast Mod Atlas (dom/tokens/recipes), Hot Cheat-Sheet, auto-drive session mod, and ungated inspect_dom are wired cleanly'
     );
 }
 

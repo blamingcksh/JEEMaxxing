@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v194 — Fast Mod Authoring Atlas (dom/tokens/recipes), Cheat-Sheet & inspect_dom
-const VERSION = 'jeemax-v194';
+// v195 — Auto-Drive Session Mods (1 API Call) & Persistent Mod Pill Navigation
+const VERSION = 'jeemax-v195';
 
 const SHELL = [
   './',

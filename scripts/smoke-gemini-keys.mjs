@@ -316,6 +316,33 @@ console.log('── [3] Model Downgrade Removal & Mocked Fetch Failover ──')
             partialOut.toolCalls.length === 1 && partialOut.toolCalls[0].result.ok === true && Boolean(partialOut.partialError),
             'wrap-up exhaustion after successful tool call preserves toolCalls and returns partialError cleanly'
         );
+
+        // 3j. _stopLoop: true exits loop after Turn 0 with exactly 1 fetch call (no wrap-up burn)
+        resetFailedKeys();
+        setApiKeyPool(['AIzaOneShotKey11']);
+        let oneShotCalls = 0;
+        globalThis.fetch = async () => {
+            oneShotCalls++;
+            return new Response(JSON.stringify({
+                candidates: [{
+                    content: {
+                        role: 'model',
+                        parts: [{ functionCall: { name: 'create_temp_mod', args: { name: 'OneShotMod' } } }],
+                    },
+                }],
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const oneShotOut = await runHydrogenAgentLoop(
+            ['AIzaOneShotKey11'],
+            'sys',
+            'make OneShotMod',
+            [],
+            async () => ({ ok: true, summary: 'Applied OneShotMod in 1 call.', _stopLoop: true })
+        );
+        ok(
+            oneShotCalls === 1 && oneShotOut.toolCalls.length === 1 && oneShotOut.text.includes('Applied OneShotMod'),
+            '_stopLoop: true finishes runHydrogenAgentLoop in 1 API call without extra wrap-up turn'
+        );
     } finally {
         globalThis.fetch = origFetch;
         resetFailedKeys();

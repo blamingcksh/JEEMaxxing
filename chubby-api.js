@@ -840,20 +840,39 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
         contents.push({ role: content.role || 'model', parts: content.parts }); // verbatim, thoughtSignature intact
         const responseParts = [];
         const inlineImages = [];
+        let shouldStopLoop = false;
+        let turnAllOk = true;
+        const turnSummaries = [];
         for (const p of calls) {
             const { name, args } = p.functionCall;
             if (typeof onStatus === 'function') onStatus(name, args, turn);
             let result;
             try { result = await executeTool(name, args || {}); }
             catch (e) { result = { error: String(e && e.message || e) }; }
+            if (result && result._stopLoop === true) {
+                shouldStopLoop = true;
+                const { _stopLoop: _omitStop, ...rest } = result;
+                result = rest;
+            }
             if (result && result._inlineImage && result._inlineImage.mimeType && result._inlineImage.data) {
                 inlineImages.push(result._inlineImage);
                 const { _inlineImage: _omit, ...cleanResult } = result;
                 result = cleanResult;
             }
             const safeResult = sanitizeJsonValue(result);
+            if (!safeResult || safeResult.ok === false || safeResult.error) {
+                turnAllOk = false;
+            } else if (safeResult.summary) {
+                turnSummaries.push(String(safeResult.summary));
+            }
             toolCalls.push({ name, args: args || {}, result: safeResult });
             responseParts.push({ functionResponse: { name, response: { result: safeResult } } });
+        }
+        if (shouldStopLoop && turnAllOk) {
+            if (!text && turnSummaries.length > 0) {
+                text = turnSummaries.join(' ');
+            }
+            break;
         }
         for (const img of inlineImages) {
             responseParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });

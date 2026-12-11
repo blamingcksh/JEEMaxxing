@@ -1284,39 +1284,57 @@ try {
     await page.click('.chubby-action-card [data-action-undo]');
     await page.waitForTimeout(150);
 
-    // 8d. Temp Session Mod: Approve -> live DOM style + MODS pill -> Kill Switch clears
+    // 8d. Auto-Drive Session Mod (1 API call, zero prompt) -> survives Chubby close/reopen -> MODS pill opens list
+    const agentCallsBeforeMod = hydrogenAgentCalls;
     await page.fill('#chubby-input', 'apply a temporary neon border mod');
     await page.click('#chubby-ask-btn');
-    await page.waitForSelector('.chubby-perm-card[data-perm-kind="create_temp_mod"]', { timeout: 12000 });
-    await page.click('[data-perm-approve="1"]');
-    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
+    await page.waitForSelector('.chubby-action-card [data-mod-pin]', { timeout: 12000 });
     const modLive = await page.evaluate(() => ({
+        agentCallsDelta: 0,
         styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
         pillHidden: document.getElementById('chubby-mods-pill')?.hidden,
         pillText: document.getElementById('chubby-mods-pill')?.textContent?.trim() || '',
     }));
+    const agentCallsDelta = hydrogenAgentCalls - agentCallsBeforeMod;
     check(
-        modLive.styleCount === 1 && modLive.pillHidden === false && modLive.pillText.includes('1'),
-        `Approved temp session mod injected live <style> and revealed "${modLive.pillText}"`
+        agentCallsDelta === 1 && modLive.styleCount === 1 && modLive.pillHidden === false && modLive.pillText.includes('1'),
+        `Session mod auto-applied in 1 Hydrogen call with zero permission card and revealed "${modLive.pillText}"`
     );
 
-    await page.click('#chubby-mods-pill');
-    await page.waitForTimeout(150);
-    const modCleared = await page.evaluate(() => ({
+    // Close Chubby with Escape, verify mod stays live, reopen Chubby, verify mod is STILL live
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(260);
+    const modWhileClosed = await page.evaluate(() => ({
+        isOpen: window.Chubby.isOpen(),
         styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
-        pillHidden: document.getElementById('chubby-mods-pill')?.hidden,
+        modsCount: window.Chubby.getTempMods().filter(m => m.enabled).length,
     }));
-    check(modCleared.styleCount === 0 && modCleared.pillHidden === true, 'MODS kill switch cleanly removes temp session mods');
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    const modAfterReopen = await page.evaluate(() => ({
+        styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        modsCount: window.Chubby.getTempMods().filter(m => m.enabled).length,
+    }));
+    check(
+        !modWhileClosed.isOpen && modWhileClosed.styleCount === 1 && modWhileClosed.modsCount === 1 &&
+        modAfterReopen.styleCount === 1 && modAfterReopen.modsCount === 1,
+        'Session mod stays active after closing and reopening Chubby'
+    );
 
-    // 8e. Pin Mod, Dedicated MODS List, Pause/Enable & Safe Mode (?safemode=1 recovery)
-    await page.fill('#chubby-input', 'apply a temporary neon border mod');
-    await page.click('#chubby-ask-btn');
-    await page.waitForSelector('[data-perm-approve-pin="1"]', { timeout: 12000 });
-    await page.click('[data-perm-approve-pin="1"]');
-    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
-
-    await page.click('#chubby-tab-mods');
+    // Clicking MODS pill opens MODS tab without deleting the mod
+    await page.click('#chubby-mods-pill');
     await page.waitForSelector('#chubby-mods-pane .chubby-mod-card', { timeout: 5000 });
+    const pillOpenedList = await page.evaluate(() => ({
+        paneVisible: document.getElementById('chubby-mods-pane')?.hidden === false,
+        cards: document.querySelectorAll('#chubby-mods-pane .chubby-mod-card').length,
+        styles: document.querySelectorAll('style[data-chubby-mod-id]').length,
+    }));
+    check(pillOpenedList.paneVisible && pillOpenedList.cards === 1 && pillOpenedList.styles === 1,
+        'Clicking MODS pill opens MODS tab without deleting active session mod');
+
+    // 8e. Pin Mod from MODS list, Pause/Enable & Safe Mode (?safemode=1 recovery)
+    await page.click('#chubby-mods-pane [data-mod-pin]');
+    await page.waitForTimeout(150);
     const pinnedUi = await page.evaluate(async () => {
         const storage = await import('./storage.js');
         const stored = await storage.idbGet('chubby_pinned_mods');
@@ -1328,13 +1346,13 @@ try {
         };
     });
     check(pinnedUi.hasPinnedBadge && pinnedUi.storedLen === 1 && pinnedUi.styleCount === 1,
-        'Approve & Pin persists mod to IDB and displays PINNED card in MODS tab');
+        'Pin across reloads persists mod to IDB and displays PINNED card in MODS tab');
 
     // Pause -> Enable -> Safe Mode ON -> Safe Mode OFF
-    await page.click('[data-mod-toggle]');
+    await page.click('#chubby-mods-pane [data-mod-toggle]');
     await page.waitForTimeout(100);
     const pausedStyles = await page.evaluate(() => document.querySelectorAll('style[data-chubby-mod-id]').length);
-    await page.click('[data-mod-toggle]');
+    await page.click('#chubby-mods-pane [data-mod-toggle]');
     await page.waitForTimeout(100);
     const resumedStyles = await page.evaluate(() => document.querySelectorAll('style[data-chubby-mod-id]').length);
     check(pausedStyles === 0 && resumedStyles === 1, 'MODS list Pause/Enable toggles live <style> cleanly');
@@ -1343,14 +1361,14 @@ try {
     await page.waitForSelector('.chubby-safemode-banner', { timeout: 3000 });
     const safeModeCheck = await page.evaluate(() => ({
         styles: document.querySelectorAll('style[data-chubby-mod-id]').length,
-        toggleDisabled: Boolean(document.querySelector('[data-mod-toggle]')?.disabled),
+        toggleDisabled: Boolean(document.querySelector('#chubby-mods-pane [data-mod-toggle]')?.disabled),
         pillText: document.getElementById('chubby-mods-pill')?.textContent?.trim() || '',
     }));
     check(safeModeCheck.styles === 0 && safeModeCheck.toggleDisabled && safeModeCheck.pillText === 'SAFE MODE',
         'Manual Safe Mode ON pauses all mods, disables enable button, and displays SAFE MODE pill');
     await page.click('#chubby-safemode-toggle');
     await page.waitForTimeout(100);
-    await page.click('[data-mod-toggle]');
+    await page.click('#chubby-mods-pane [data-mod-toggle]');
     await page.waitForTimeout(100);
 
     // Reload with ?safemode=1 and verify pinned mod does NOT execute on boot, then delete it
