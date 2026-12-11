@@ -313,6 +313,7 @@ let _flatlineStartedAt = 0;
 let _voidEngine = null;
 let _renderingPaused = false;
 let _vitalsOpen = false;
+let _vitalsFluxOpen = false;
 let _navMenuOpen = false;
 let _sleepMenuOpen = false;
 let _chronicleOpen = false;
@@ -330,8 +331,8 @@ let _lastVitalsPfpSrc = null;
 let _lastVitalsRingPct = null;
 let _lastVitalsRingColor = null;
 let _paceProfileCache = { key: null, builtAt: 0, data: null };
-let _lastMortHudKey = null;
-let _lastPrescKey = null;
+let _lastVitalsBarsKey = null;
+let _lastVitalsFluxKey = null;
 let _baseDocumentTitle = null;
 
 function _invalidatePaceProfileCache() {
@@ -5872,6 +5873,41 @@ function _formatCountdown(hours) {
     return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
 
+function _hexToRgbTuple(hex) {
+    if (typeof hex !== 'string') return '230, 244, 255';
+    const clean = hex.trim().replace(/^#/, '');
+    if (clean.length !== 6) return '230, 244, 255';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return '230, 244, 255';
+    return `${r}, ${g}, ${b}`;
+}
+
+function _getVitalsAccent(v, meso) {
+    let hex;
+    if (meso && meso.timersHidden) {
+        hex = '#7dd3fc';
+    } else if (v && v.frozen) {
+        hex = '#6ee7b7';
+    } else if (v && v.reservoirRatio >= 0.80) {
+        hex = '#e6f4ff';
+    } else {
+        hex = (v && v.spectrum && v.spectrum.css) || '#e6f4ff';
+    }
+    return { hex, rgb: _hexToRgbTuple(hex) };
+}
+
+function _formatBarNum(n) {
+    const val = Number(n) || 0;
+    return Math.abs(val - Math.round(val)) < 0.05 ? String(Math.round(val)) : val.toFixed(1);
+}
+
+function _formatRatePill(mult) {
+    const m = Number(mult) || 1;
+    return m === 1 ? '1.0×' : `${Number(m.toFixed(2))}×`;
+}
+
 function _ensureDomContainers() {
     if (typeof document === 'undefined' || !document.body) return;
     if (!document.getElementById('heartbeat-vitals-overlay')) {
@@ -5879,26 +5915,41 @@ function _ensureDomContainers() {
         vitals.id = 'heartbeat-vitals-overlay';
         vitals.className = 'hb-vitals-overlay';
         vitals.hidden = true;
-        vitals.innerHTML = `<div class="hb-vitals-card" role="dialog" aria-modal="true" aria-labelledby="hb-vitals-clock">
-            <div class="hb-vitals-head">
-                <div>
-                    <div class="hb-vitals-kicker">KLSR // AIZAWA FLUX TELEMETRY</div>
-                    <div class="hb-vitals-clock" id="hb-vitals-clock">18:00:00</div>
-                    <div class="hb-vitals-sub" id="hb-vitals-sub">18.0h / 18.0h RESERVOIR</div>
+        vitals.innerHTML = `<div class="hb-vitals-stage" id="hb-vitals-stage">
+            <div class="hb-v-card hb-v-main" role="dialog" aria-modal="true" aria-labelledby="hb-vitals-clock">
+                <div class="hb-v-head">
+                    <button type="button" class="hb-v-time-btn" id="hb-vitals-clock" aria-expanded="false" aria-controls="hb-vitals-flux-card" title="Toggle flux telemetry">18:00:00</button>
+                    <button type="button" class="hb-v-close" id="hb-vitals-close" aria-label="Close vitals">✕</button>
                 </div>
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <span class="hb-vitals-stage" id="hb-vitals-stage">XENON WHITE</span>
-                    <button type="button" class="hb-vitals-close" id="hb-vitals-close" aria-label="Close vitals">✕</button>
+                <div class="hb-v-bars" id="hb-vitals-bars"></div>
+                <div class="hb-v-foot">
+                    <span class="hb-v-week-pill" id="hb-vitals-week">WEEK 1</span>
                 </div>
             </div>
-            <div class="hb-vitals-grid" id="hb-vitals-grid"></div>
-            <div class="hb-forecast-panel" id="hb-forecast-panel"></div>
-            <div class="hb-prescription" id="hb-prescription"></div>
+            <div class="hb-v-card hb-v-flux" id="hb-vitals-flux-card" hidden aria-label="Flux telemetry">
+                <div class="hb-v-flux-head">
+                    <span class="hb-v-rate-pill" id="hb-vitals-rate">1.0×</span>
+                </div>
+                <div class="hb-v-flux-bars" id="hb-vitals-flux-bars"></div>
+            </div>
         </div>`;
-        vitals.addEventListener('click', (e) => { if (e.target === vitals) closeVitals(); });
+        const stageEl = vitals.querySelector('#hb-vitals-stage');
+        vitals.addEventListener('click', (e) => {
+            if (e.target === vitals || e.target === stageEl) closeVitals();
+        });
         document.body.appendChild(vitals);
         const closeBtn = document.getElementById('hb-vitals-close');
         if (closeBtn) closeBtn.addEventListener('click', closeVitals);
+        const clockBtn = document.getElementById('hb-vitals-clock');
+        if (clockBtn) {
+            clockBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (clockBtn.disabled) return;
+                _vitalsFluxOpen = !_vitalsFluxOpen;
+                try { HeartbeatAudio.playClick(); } catch (_) {}
+                _renderVitals();
+            });
+        }
     }
 
     if (!document.getElementById('heartbeat-nav-menu')) {
@@ -6055,13 +6106,13 @@ function _syncVitalsPfp(v) {
     }
 }
 
-function _syncDocumentTitle(v, forecast) {
+function _syncDocumentTitle(v) {
     if (typeof document === 'undefined') return;
     if (_baseDocumentTitle === null) {
         _baseDocumentTitle = document.title || 'JEEMaxxing';
     }
-    const ss = v.sleepSeal || (forecast && forecast.sleepSeal);
-    const meso = v.mesocycle || (forecast && forecast.mesocycle);
+    const ss = v.sleepSeal;
+    const meso = v.mesocycle;
     let prefix = '';
     if (v.flatlined) {
         prefix = '[FLATLINE]';
@@ -6073,8 +6124,6 @@ function _syncDocumentTitle(v, forecast) {
         prefix = '☾ SLEEP SEALED';
     } else if (v.pactFrozen) {
         prefix = '● PACT FROZEN';
-    } else if (forecast && (forecast.noQuestionsCanSave || forecast.questionsAloneDoomed)) {
-        prefix = `[NO RETURN · ${_formatCountdown(v.reservoirHours).slice(0, 5)}]`;
     } else if (v.reservoirHours < 6.0 && !v.sleepFrozen) {
         prefix = `[${_formatCountdown(v.reservoirHours).slice(0, 5)} LEFT]`;
     }
@@ -6175,662 +6224,144 @@ function _renderSleepControls(v) {
     });
 }
 
-function _resolveSvgLabelPositions(items, minGap, yMin, yMax) {
-    const sorted = items.slice().sort((a, b) => a.y - b.y);
-    for (let i = 1; i < sorted.length; i++) {
-        if (sorted[i].y - sorted[i - 1].y < minGap) {
-            sorted[i].y = sorted[i - 1].y + minGap;
-        }
-    }
-    if (sorted.length > 0 && sorted[sorted.length - 1].y > yMax) {
-        sorted[sorted.length - 1].y = yMax;
-        for (let i = sorted.length - 2; i >= 0; i--) {
-            if (sorted[i + 1].y - sorted[i].y < minGap) {
-                sorted[i].y = sorted[i + 1].y - minGap;
-            }
-        }
-    }
-    for (let i = 0; i < sorted.length; i++) {
-        sorted[i].y = Math.round(clamp(sorted[i].y, yMin, yMax) * 10) / 10;
-    }
-    return sorted;
-}
-
-function _buildMiniForkSvg(forecast) {
-    const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0);
-    const x0 = 6;
-    const xEnd = 198;
-    const yTop = 8;
-    const yZero = 43;
-    const yMax = Math.max(MAX_RESERVOIR_HOURS, Number(forecast.reservoirHours) || 0, Number(forecast.eodIfWindowCompleted) || 0, Number(forecast.maxEodAbsolute) || 0, 18);
-    const yOf = (h) => r1(yZero - clamp((Number.isFinite(h) ? h : 0) / yMax, 0, 1) * (yZero - yTop));
-
-    const wTot = Number(forecast.wakingRemainingToday) || 0;
-    const wWin = Number(forecast.wakingToWindowEnd) || 0;
-    const wAfter = Number(forecast.wakingAfterEnd) || 0;
-    let xWin = xEnd;
-    if (wTot <= 0.01) {
-        xWin = 102;
-    } else if (wAfter > 0.01) {
-        xWin = r1(x0 + clamp(wWin / wTot, 0.22, 0.78) * (xEnd - x0));
-    }
-    const hasCliff = xWin < xEnd - 12;
-
-    const yNow = yOf(forecast.reservoirHours);
-    const yWinDone = yOf(forecast.rAtWindowEndIfDone);
-    const yDoneEod = yOf(forecast.eodIfWindowCompleted);
-    const yWinMiss = yOf(forecast.rAtWindowEnd);
-    const yMissEod = yOf(forecast.eodIfMissedPace);
-
-    const donePath = hasCliff
-        ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod}`
-        : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod}`;
-
-    let missPath = '';
-    let wedgePath = '';
-    let crashPt = null;
-
-    if (forecast.flatlinesBeforeWindowEnd) {
-        const denom = Math.max(0.01, forecast.reservoirHours - forecast.rAtWindowEndRaw);
-        const frac = clamp(forecast.reservoirHours / denom, 0.08, 0.96);
-        const xCrash = r1(x0 + frac * ((hasCliff ? xWin : xEnd) - x0));
-        crashPt = { x: xCrash, y: yZero };
-        missPath = `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`;
-    } else if (forecast.paceWipesTonightIfMissed) {
-        const denom = Math.max(0.01, forecast.rAtWindowEnd - forecast.eodIfMissedPaceRaw);
-        const frac = clamp(forecast.rAtWindowEnd / denom, 0.08, 0.96);
-        const xCrash = hasCliff ? r1(xWin + frac * (xEnd - xWin)) : xEnd;
-        crashPt = { x: xCrash, y: yZero };
-        missPath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xCrash} ${yZero}`
-            : `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} L ${xWin} ${yWinMiss} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xCrash} ${yZero} Z`;
-    } else {
-        missPath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMissEod}`
-            : `M ${x0} ${yNow} L ${xEnd} ${yMissEod}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} L ${xWin} ${yWinMiss} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} Z`;
-    }
-
-    const missColor = crashPt ? '#ff4d5e' : '#fbbf24';
-    const labels = _resolveSvgLabelPositions([
-        { key: 'done', y: yDoneEod, text: `${forecast.eodIfWindowCompleted.toFixed(1)}h`, color: '#6ee7b7' },
-        { key: 'miss', y: crashPt ? yZero : yMissEod, text: crashPt ? '0h' : `${forecast.eodIfMissedPace.toFixed(1)}h`, color: missColor },
-    ], 11, 9, 43);
-
-    const endTicks = hasCliff && xWin < xEnd - 28 && xWin > x0 + 24
-        ? `<text x="${xWin}" y="53" text-anchor="middle" class="hb-spark-axis">${_escapeHtml(forecast.circadian.endHHMM)}</text>`
-        : '';
-    const cliffLine = hasCliff
-        ? `<line x1="${xWin}" y1="${yTop - 2}" x2="${xWin}" y2="${yZero}" class="hb-spark-cliff" />`
-        : '';
-
-    return `<svg class="hb-mort-spark" viewBox="0 0 248 56" width="100%" height="56" aria-hidden="true">
-        <line x1="${x0}" y1="${yZero}" x2="${xEnd}" y2="${yZero}" class="hb-spark-floor" />
-        ${cliffLine}
-        <path d="${wedgePath}" fill="rgba(255, 77, 94, 0.14)" stroke="none" />
-        <path d="${donePath}" fill="none" stroke="#6ee7b7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-        <path d="${missPath}" fill="none" stroke="${missColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="${x0}" cy="${yNow}" r="2.1" fill="#e2e8f0" />
-        <circle cx="${xEnd}" cy="${yDoneEod}" r="2.2" fill="#6ee7b7" />
-        ${crashPt
-            ? `<circle cx="${crashPt.x}" cy="${yZero}" r="3.4" fill="rgba(255,77,94,0.28)" /><circle cx="${crashPt.x}" cy="${yZero}" r="2.1" fill="#ff4d5e" />`
-            : `<circle cx="${xEnd}" cy="${yMissEod}" r="2.2" fill="${missColor}" />`}
-        ${labels.map(l => `<text x="${xEnd + 5}" y="${r1(l.y + 3)}" fill="${l.color}" class="hb-spark-val">${l.text}</text>`).join('')}
-        <text x="${x0}" y="53" text-anchor="start" class="hb-spark-axis">NOW</text>
-        ${endTicks}
-        <text x="${xEnd}" y="53" text-anchor="end" class="hb-spark-axis">00:00</text>
-    </svg>`;
-}
-
-function _buildVitalsCurveSvg(forecast) {
-    const r1 = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0);
-    const x0 = 34;
-    const xEnd = 408;
-    const yTop = 14;
-    const yZero = 104;
-    const yMid = r1((yTop + yZero) / 2);
-    const yMax = Math.max(MAX_RESERVOIR_HOURS, Number(forecast.reservoirHours) || 0, Number(forecast.eodIfWindowCompleted) || 0, Number(forecast.maxEodAbsolute) || 0, 18);
-    const yOf = (h) => r1(yZero - clamp((Number.isFinite(h) ? h : 0) / yMax, 0, 1) * (yZero - yTop));
-
-    const wTot = Number(forecast.wakingRemainingToday) || 0;
-    const wWin = Number(forecast.wakingToWindowEnd) || 0;
-    const wAfter = Number(forecast.wakingAfterEnd) || 0;
-    let xWin = xEnd;
-    if (wTot <= 0.01) {
-        xWin = r1((x0 + xEnd) / 2);
-    } else if (wAfter > 0.01) {
-        xWin = r1(x0 + clamp(wWin / wTot, 0.20, 0.80) * (xEnd - x0));
-    }
-    const hasCliff = xWin < xEnd - 14;
-
-    const yNow = yOf(forecast.reservoirHours);
-    const yWinDone = yOf(forecast.rAtWindowEndIfDone);
-    const yDoneEod = yOf(forecast.eodIfWindowCompleted);
-    const yWinMiss = yOf(forecast.rAtWindowEnd);
-    const yMissEod = yOf(forecast.eodIfMissedPace);
-    const yMaxAbs = yOf(forecast.maxEodAbsolute);
-
-    const donePath = hasCliff
-        ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod}`
-        : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod}`;
-    const maxPath = hasCliff
-        ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMaxAbs}`
-        : `M ${x0} ${yNow} L ${xEnd} ${yMaxAbs}`;
-
-    let missPath = '';
-    let wedgePath = '';
-    let crashPt = null;
-
-    if (forecast.flatlinesBeforeWindowEnd) {
-        const denom = Math.max(0.01, forecast.reservoirHours - forecast.rAtWindowEndRaw);
-        const frac = clamp(forecast.reservoirHours / denom, 0.08, 0.96);
-        const xCrash = r1(x0 + frac * ((hasCliff ? xWin : xEnd) - x0));
-        crashPt = { x: xCrash, y: yZero };
-        missPath = `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} Z`;
-    } else if (forecast.paceWipesTonightIfMissed) {
-        const denom = Math.max(0.01, forecast.rAtWindowEnd - forecast.eodIfMissedPaceRaw);
-        const frac = clamp(forecast.rAtWindowEnd / denom, 0.08, 0.96);
-        const xCrash = hasCliff ? r1(xWin + frac * (xEnd - xWin)) : xEnd;
-        crashPt = { x: xCrash, y: yZero };
-        missPath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xCrash} ${yZero}`
-            : `M ${x0} ${yNow} L ${xCrash} ${yZero}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yZero} L ${xCrash} ${yZero} L ${xWin} ${yWinMiss} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xCrash} ${yZero} Z`;
-    } else {
-        missPath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinMiss} L ${xEnd} ${yMissEod}`
-            : `M ${x0} ${yNow} L ${xEnd} ${yMissEod}`;
-        wedgePath = hasCliff
-            ? `M ${x0} ${yNow} L ${xWin} ${yWinDone} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} L ${xWin} ${yWinMiss} Z`
-            : `M ${x0} ${yNow} L ${xEnd} ${yDoneEod} L ${xEnd} ${yMissEod} Z`;
-    }
-
-    const missColor = crashPt ? '#ff4d5e' : '#fbbf24';
-
-    // Circadian multiplier ribbon across [curHr .. 24]
-    const curHr = clamp(Number(forecast.circadian.currentHourFloat ?? 12), 0, 24);
-    const spanHr = Math.max(0.5, 24 - curHr);
-    const xOfHr = (hr) => r1(x0 + clamp((hr - curHr) / spanHr, 0, 1) * (xEnd - x0));
-    const bands = [
-        { s: 0, e: 5, color: '#a864ff', op: 0.45 },
-        { s: 5, e: 14, color: '#7dd3fc', op: 0.65 },
-        { s: 14, e: 17, color: '#94a3b8', op: 0.50 },
-        { s: 17, e: 24, color: '#fbbf24', op: 0.55 },
-    ];
-    const ribbonRects = bands.map((b) => {
-        const lo = Math.max(curHr, b.s);
-        const hi = Math.min(24, b.e);
-        if (hi <= lo) return '';
-        const bx = xOfHr(lo);
-        const bw = Math.max(2, r1(xOfHr(hi) - bx));
-        return `<rect x="${bx}" y="109" width="${bw}" height="5" rx="1" fill="${b.color}" fill-opacity="${b.op}" />`;
-    }).join('');
-
-    const rightLabels = _resolveSvgLabelPositions([
-        { key: 'done', y: yDoneEod, text: `DONE ${forecast.eodIfWindowCompleted.toFixed(1)}h`, color: '#6ee7b7' },
-        { key: 'max', y: yMaxAbs, text: `MAX ${forecast.maxEodAbsolute.toFixed(1)}h`, color: '#93c5fd' },
-        { key: 'miss', y: crashPt ? yZero : yMissEod, text: crashPt ? 'MISS 0h' : `MISS ${forecast.eodIfMissedPace.toFixed(1)}h`, color: missColor },
-    ], 13, 14, 104);
-
-    const cliffUi = hasCliff
-        ? `<line x1="${xWin}" y1="${yTop}" x2="${xWin}" y2="${yZero}" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="3 3" />
-           <text x="${xWin}" y="10" text-anchor="middle" class="hb-fc-svg-tag">×${forecast.circadian.multiplier.toFixed(2)} → ${forecast.circadian.afterFreshMult.toFixed(2)} @ ${_escapeHtml(forecast.circadian.endHHMM)}</text>`
-        : `<text x="${xEnd}" y="10" text-anchor="end" class="hb-fc-svg-tag">×${forecast.circadian.multiplier.toFixed(2)} UNTIL ${_escapeHtml(forecast.circadian.endHHMM)}</text>`;
-
-    const cliffTick = hasCliff && xWin < xEnd - 36 && xWin > x0 + 34
-        ? `<text x="${xWin}" y="129" text-anchor="middle" class="hb-fc-svg-axis">${_escapeHtml(forecast.circadian.endHHMM)}</text>`
-        : '';
-
-    return `<svg class="hb-fc-chart" viewBox="0 0 480 136" width="100%" height="136" aria-hidden="true">
-        <line x1="${x0}" y1="${yTop}" x2="${xEnd}" y2="${yTop}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-        <line x1="${x0}" y1="${yMid}" x2="${xEnd}" y2="${yMid}" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2 3" />
-        <line x1="${x0}" y1="${yZero}" x2="${xEnd}" y2="${yZero}" stroke="rgba(255,77,94,0.45)" stroke-width="1" />
-        <text x="${x0 - 5}" y="${yTop + 3}" text-anchor="end" class="hb-fc-svg-axis">${Math.round(yMax)}h</text>
-        <text x="${x0 - 5}" y="${yMid + 3}" text-anchor="end" class="hb-fc-svg-axis">${Math.round(yMax / 2)}h</text>
-        <text x="${x0 - 5}" y="${yZero + 3}" text-anchor="end" class="hb-fc-svg-axis is-zero">0h</text>
-        ${cliffUi}
-        <path d="${wedgePath}" fill="rgba(255, 77, 94, 0.13)" stroke="none" />
-        <path d="${maxPath}" fill="none" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="4 3" stroke-opacity="0.85" />
-        <path d="${donePath}" fill="none" stroke="#6ee7b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <path d="${missPath}" fill="none" stroke="${missColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="${x0}" cy="${yNow}" r="3" fill="#ffffff" />
-        <circle cx="${xEnd}" cy="${yDoneEod}" r="2.8" fill="#6ee7b7" />
-        <circle cx="${xEnd}" cy="${yMaxAbs}" r="2.4" fill="#93c5fd" />
-        ${crashPt
-            ? `<circle cx="${crashPt.x}" cy="${yZero}" r="5.5" fill="rgba(255,77,94,0.28)" />
-               <circle cx="${crashPt.x}" cy="${yZero}" r="2.8" fill="#ff4d5e" />
-               <text x="${crashPt.x}" y="${yZero - 8}" text-anchor="middle" fill="#ff4d5e" class="hb-fc-svg-lbl">✕ WIPE</text>`
-            : `<circle cx="${xEnd}" cy="${yMissEod}" r="2.8" fill="${missColor}" />`}
-        ${rightLabels.map(l => `<text x="${xEnd + 6}" y="${r1(l.y + 3)}" fill="${l.color}" class="hb-fc-svg-lbl">${l.text}</text>`).join('')}
-        ${ribbonRects}
-        <text x="${x0}" y="129" text-anchor="start" class="hb-fc-svg-axis">NOW</text>
-        ${cliffTick}
-        <text x="${xEnd}" y="129" text-anchor="end" class="hb-fc-svg-axis">00:00</text>
-    </svg>`;
-}
-
-function _renderMortalityHud(v, forecast) {
+function _renderDeloadNote(v) {
     if (typeof document === 'undefined') return;
-    const hud = document.getElementById('hb-mortality-hud');
     const noteEl = document.getElementById('hb-deload-note');
     const noteTxt = document.getElementById('hb-deload-note-text');
-    const meso = forecast.mesocycle || v.mesocycle || getMesocycleStatus();
+    if (!noteEl) return;
+    const meso = v.mesocycle || getMesocycleStatus();
 
     if (meso.timersHidden) {
-        if (hud) hud.hidden = true;
-        _lastMortHudKey = null;
-        if (noteEl) {
-            if (meso.showResumeTomorrowNote) {
-                noteEl.hidden = false;
-                if (noteTxt) noteTxt.textContent = 'Live Fire resumes tomorrow at full health · Set Sleep Seal tonight';
-            } else if (meso.awaitingResumeSleepEnd) {
-                noteEl.hidden = false;
-                if (noteTxt) noteTxt.textContent = 'Sleep freeze active · Live Fire begins when sleep ends';
-            } else {
-                noteEl.hidden = true;
-            }
+        if (meso.showResumeTomorrowNote) {
+            noteEl.hidden = false;
+            if (noteTxt) noteTxt.textContent = 'Live Fire resumes tomorrow at full health · Set Sleep Seal tonight';
+        } else if (meso.awaitingResumeSleepEnd) {
+            noteEl.hidden = false;
+            if (noteTxt) noteTxt.textContent = 'Sleep freeze active · Live Fire begins when sleep ends';
+        } else {
+            noteEl.hidden = true;
         }
         return;
     }
 
-    if (noteEl) noteEl.hidden = true;
-    if (!hud) return;
-    hud.hidden = false;
-    const kickerEl = hud.querySelector('.hb-mort-kicker span:last-child');
-    const rateEl = document.getElementById('hb-mort-rate');
-    const stampEl = document.getElementById('hb-mort-stamp');
-    const winEl = document.getElementById('hb-mort-window');
-    const diagEl = document.getElementById('hb-mort-diagram');
-    const barsEl = document.getElementById('hb-mort-bars');
-    const discEl = document.getElementById('hb-mort-disclaimer');
-
-    const ss = forecast.sleepSeal || v.sleepSeal || getSleepSealStatus();
-    const kickerText = meso.isDeload
-        ? `DELOAD · WK 4 (${meso.dayInPhase}/7)`
-        : 'EXPECTED DEATH';
-    const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
-    const rateText = ss.active
-        ? 'SLEEP SEAL'
-        : (v.pactFrozen ? 'FROZEN' : (meso.isDeload ? '70% VOL' : `${netSign}${Math.abs(forecast.netDailyHours).toFixed(1)}h/d`));
-    const stampText = ss.active
-        ? 'SLEEP SEALED'
-        : (v.pactFrozen ? 'PAUSED · PACT' : forecast.deathLabel);
-    const sev = forecast.severity || 'calm';
-
-    const barsKey = SUBJECTS.map(s => `${forecast.windowPct[s]}:${forecast.windowRemUnits[s].toFixed(1)}`).join(',');
-    const renderKey = `${sev}|${kickerText}|${rateText}|${stampText}|${forecast.windowLine}|${barsKey}|${forecast.shortVerdict}|${forecast.reservoirHours.toFixed(2)}|${forecast.eodIfWindowCompleted.toFixed(2)}|${forecast.eodIfMissedPace.toFixed(2)}`;
-    if (_lastMortHudKey === renderKey) return;
-    _lastMortHudKey = renderKey;
-
-    hud.setAttribute('data-severity', sev);
-    if (kickerEl) kickerEl.textContent = kickerText;
-    if (rateEl) rateEl.textContent = rateText;
-    if (stampEl) stampEl.textContent = stampText;
-    if (winEl) winEl.textContent = forecast.windowLine;
-    if (diagEl) diagEl.innerHTML = _buildMiniForkSvg(forecast);
-    if (barsEl) {
-        barsEl.innerHTML = SUBJECTS.map((s) => {
-            const lbl = s === 'physics' ? 'P' : (s === 'chemistry' ? 'C' : 'M');
-            const pct = forecast.windowPct[s] || 0;
-            const rem = forecast.windowRemUnits[s] || 0;
-            const done = !forecast.circadian.isPreMorningWait && rem <= 0.05;
-            const valTxt = forecast.circadian.isPreMorningWait
-                ? `${forecast.windowTarget[s].toFixed(0)}u`
-                : (done ? '✓' : `${Math.ceil(rem)}u`);
-            return `<div class="hb-mort-bar-item${done ? ' is-done' : ''}">
-                <span class="hb-mort-bar-lbl">${lbl}</span>
-                <span class="hb-mort-bar-track"><span class="hb-mort-bar-fill" style="width:${pct}%"></span></span>
-                <span class="hb-mort-bar-val">${valTxt}</span>
-            </div>`;
-        }).join('');
-    }
-    if (discEl) discEl.textContent = forecast.shortVerdict;
+    noteEl.hidden = true;
 }
 
 function _renderVitals() {
     if (typeof document === 'undefined') return;
     const v = getVitals();
-    const forecast = getMortalityForecast(undefined, { vitals: v });
-    const { gaps, verdict, critical } = getDiagnosticPrescription(v);
     try {
         document.documentElement.style.setProperty('--hb-spectrum-color', v.spectrum.css);
     } catch (_) {}
 
     const meso = v.mesocycle || getMesocycleStatus();
-    const ss = v.sleepSeal || getSleepSealStatus();
     const vitalsBtn = document.getElementById('hb-vitals-btn');
     if (vitalsBtn && vitalsBtn.classList) {
         vitalsBtn.classList.toggle('is-frozen', v.frozen || Boolean(meso.timersHidden));
     }
     _syncVitalsPfp(v);
     _renderSleepControls(v);
-    _renderMortalityHud(v, forecast);
-    _syncDocumentTitle(v, forecast);
+    _renderDeloadNote(v);
+    _syncDocumentTitle(v);
 
     if (!_vitalsOpen) return;
-    const clockEl = document.getElementById('hb-vitals-clock');
-    const subEl = document.getElementById('hb-vitals-sub');
+    const overlayEl = document.getElementById('heartbeat-vitals-overlay');
     const stageEl = document.getElementById('hb-vitals-stage');
-    const gridEl = document.getElementById('hb-vitals-grid');
-    const forecastEl = document.getElementById('hb-forecast-panel');
-    const prescEl = document.getElementById('hb-prescription');
+    const clockEl = document.getElementById('hb-vitals-clock');
+    const barsEl = document.getElementById('hb-vitals-bars');
+    const weekEl = document.getElementById('hb-vitals-week');
+    const fluxCard = document.getElementById('hb-vitals-flux-card');
+    const rateEl = document.getElementById('hb-vitals-rate');
+    const fluxBarsEl = document.getElementById('hb-vitals-flux-bars');
+
+    const accent = _getVitalsAccent(v, meso);
+    if (overlayEl && overlayEl.style) {
+        overlayEl.style.setProperty('--hb-accent', accent.hex);
+        overlayEl.style.setProperty('--hb-accent-rgb', accent.rgb);
+    }
 
     if (meso.timersHidden) {
-        if (clockEl) clockEl.textContent = meso.isDeload ? 'DELOAD WEEK' : 'SLEEP FREEZE';
-        if (subEl) {
-            if (meso.showResumeTomorrowNote) {
-                subEl.textContent = 'FINAL DELOAD DAY (7/7) · LIVE FIRE RESUMES TOMORROW AT FULL HEALTH';
-            } else if (meso.isDeload) {
-                subEl.textContent = `DAY ${meso.dayInPhase} OF ${MESOCYCLE_DELOAD_DAYS} · 70% VOLUME · PERMADEATH OFF`;
-            } else {
-                subEl.textContent = 'FULL HEALTH READY · TIMERS RETURN WHEN SLEEP FREEZE ENDS';
-            }
-        }
-        if (stageEl) {
-            stageEl.textContent = meso.isDeload ? 'DELOAD RECOVERY' : 'SLEEP FREEZE';
-            stageEl.style.color = '#7dd3fc';
-            stageEl.style.borderColor = '#7dd3fc';
-        }
-        if (gridEl) gridEl.hidden = true;
-        if (forecastEl) forecastEl.hidden = true;
-    } else {
-        if (gridEl) gridEl.hidden = false;
-        if (forecastEl) forecastEl.hidden = false;
-        const lockedSub = v.lockedPactHours > 0.05
-            ? ` · +${v.lockedPactHours.toFixed(2)}h LOCKED (feed ${v.weakestSubject})`
-            : '';
-        const freezeLabel = v.freezeReason === 'pact'
-            ? 'FROZEN IN PACT'
-            : (v.freezeReason === 'sleep'
-                ? (ss.active ? `SLEEP SEALED (${_formatCountdownShort(ss.remainingActiveMs)} LEFT)` : 'SLEEP FREEZE (00:00–08:00)')
-                : (ss.mode === 'flex' ? '−1.0h / HR · FLEX 8H SEAL' : '−1.0h / HR · 00–08 SLEEP FREEZE'));
-        const rateLabel = `RATE ×${v.circadian.multiplier.toFixed(2)} (${v.circadian.label})`;
-        if (clockEl) clockEl.textContent = _formatCountdown(v.reservoirHours);
-        if (subEl) subEl.textContent = `${v.reservoirHours.toFixed(2)}h / ${MAX_RESERVOIR_HOURS.toFixed(1)}h · ${freezeLabel} · ${rateLabel} · +${v.creditedHoursToday.toFixed(2)}h TODAY${lockedSub}`;
-        if (stageEl) {
-            stageEl.textContent = v.spectrum.name;
-            stageEl.style.color = v.spectrum.css;
-            stageEl.style.borderColor = v.spectrum.css;
-        }
-
-        if (gridEl) {
-            const multPct = Math.round((v.pactMultiplier ?? (0.25 + 0.75 * (v.minP || 0))) * 100);
-            gridEl.innerHTML = `
-                <div class="hb-vital-box">
-                    <div class="hb-vital-top"><span>SPEED</span><span class="hb-vital-val">${v.speed.toFixed(2)} / 1.00</span></div>
-                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.speed * 100)}%"></div></div>
-                    <div class="hb-vital-desc">18h reservoir life remaining (${Math.round(v.reservoirRatio * 100)}%). Decays toward 0.05 stutter.</div>
-                </div>
-                <div class="hb-vital-box">
-                    <div class="hb-vital-top"><span>LUMINESCENCE</span><span class="hb-vital-val">${v.luminescence.toFixed(2)} / 1.00</span></div>
-                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.luminescence * 100)}%"></div></div>
-                    <div class="hb-vital-desc">3-subject balance (${Math.round(v.parity * 100)}% parity · ${multPct}% Pact pay). Full release at weakest subject floor.</div>
-                </div>
-                <div class="hb-vital-box">
-                    <div class="hb-vital-top"><span>PERSISTENCE</span><span class="hb-vital-val">${v.persistence.toFixed(2)} / 1.00</span></div>
-                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round(v.persistence * 100)}%"></div></div>
-                    <div class="hb-vital-desc">Deep Pact endurance + difficulty-weighted solves &amp; Vault dissections.</div>
-                </div>
-                <div class="hb-vital-box">
-                    <div class="hb-vital-top"><span>SPREAD</span><span class="hb-vital-val">${v.spread.toFixed(2)} / 0.50</span></div>
-                    <div class="hb-vital-bar"><div class="hb-vital-bar-fill" style="width:${Math.round((v.spread / 0.50) * 100)}%"></div></div>
-                    <div class="hb-vital-desc">Aizawa volume (${v.spread.toFixed(2)} max 0.50). Collapses inward toward 0.00 as health dies.</div>
-                </div>
-            `;
-        }
+        _vitalsFluxOpen = false;
     }
 
-    if (forecastEl && !meso.timersHidden) {
-        const netSign = forecast.netDailyHours >= 0 ? '+' : '−';
-        const netAbs = Math.abs(forecast.netDailyHours).toFixed(1);
-        const sevCls = forecast.rawSeverity === 'deload'
-            ? 'is-deload'
-            : (forecast.rawSeverity === 'doomed'
-                ? 'is-doomed'
-                : (forecast.rawSeverity === 'danger' ? 'is-danger' : (forecast.rawSeverity === 'warn' ? 'is-warn' : '')));
-        const scaleMax = Math.max(MAX_RESERVOIR_HOURS, forecast.reservoirHours, forecast.eodIfWindowCompleted, forecast.maxEodAbsolute, 18);
-        const barPct = (h) => clamp(Math.round(((Number.isFinite(h) ? h : 0) / scaleMax) * 100), 0, 100);
-
-        const gaugesHtml = SUBJECTS.map((s) => {
-            const name = s === 'physics' ? 'PHYSICS' : (s === 'chemistry' ? 'CHEM' : 'MATHS');
-            const done = forecast.windowDoneUnits[s] || 0;
-            const target = forecast.windowTarget[s] || 0;
-            const rem = forecast.windowRemUnits[s] || 0;
-            const pct = forecast.windowPct[s] || 0;
-            const isComplete = !forecast.circadian.isPreMorningWait && rem <= 0.05;
-            const rightTxt = forecast.circadian.isPreMorningWait
-                ? `05:00 (${target.toFixed(0)}u)`
-                : (isComplete ? '✓ SECURED' : `−${rem.toFixed(1)}u (~${Math.ceil(rem)}Q)`);
-            return `<div class="hb-fc-gauge${isComplete ? ' is-done' : ''}">
-                <div class="hb-fc-gauge-top">
-                    <span>${name}</span>
-                    <span>${done.toFixed(1)}/${target.toFixed(0)}u</span>
-                </div>
-                <div class="hb-fc-gauge-track"><div class="hb-fc-gauge-fill" style="width:${pct}%"></div></div>
-                <div class="hb-fc-gauge-sub">${rightTxt}</div>
-            </div>`;
-        }).join('');
-
-        const qOnlyPct = barPct(forecast.maxEodQuestionsOnly);
-        const missBarCls = forecast.paceWipesTonightIfMissed ? 'is-zero' : 'is-warn';
-        const maxBarCls = forecast.noQuestionsCanSave ? 'is-zero' : 'is-max';
-
-        forecastEl.innerHTML = `
-            <div class="hb-fc-head">
-                <div>
-                    <div class="hb-fc-kicker">EXPECTED DEATH · ${_escapeHtml(forecast.paceBadge.toUpperCase())}</div>
-                    <div class="hb-fc-death-row">
-                        <span class="hb-fc-death ${sevCls}">${_escapeHtml(forecast.deathLabel)}</span>
-                        <span class="hb-fc-rate-pill">${netSign}${netAbs}h/d</span>
-                    </div>
-                </div>
-                <div class="hb-fc-meta">
-                    <div>IF IDLE NOW: <b>${_escapeHtml(forecast.idleStamp)}</b></div>
-                    <div>WINDOW: <b>×${forecast.circadian.multiplier.toFixed(2)} (${_escapeHtml(forecast.circadian.windowCountdown)})</b></div>
-                </div>
-            </div>
-            <div class="hb-fc-chart-wrap">${_buildVitalsCurveSvg(forecast)}</div>
-            <div class="hb-fc-legend">
-                <span><i class="hb-fc-dot is-done"></i>Finish window</span>
-                <span><i class="hb-fc-dot is-miss"></i>Miss (${_escapeHtml(forecast.paceBadge)})</span>
-                <span><i class="hb-fc-dot is-max"></i>Hard max</span>
-                <span><i class="hb-fc-dot is-zero"></i>0h Wipe</span>
-            </div>
-            <div class="hb-fc-gauges">${gaugesHtml}</div>
-            <div class="hb-fc-eod-bars">
-                <div class="hb-fc-eod-row">
-                    <span class="hb-fc-eod-lbl">IF WINDOW DONE</span>
-                    <div class="hb-fc-eod-track"><div class="hb-fc-eod-fill is-done" style="width:${barPct(forecast.eodIfWindowCompleted)}%"></div></div>
-                    <span class="hb-fc-eod-val">${forecast.eodIfWindowCompleted.toFixed(1)}h</span>
-                </div>
-                <div class="hb-fc-eod-row">
-                    <span class="hb-fc-eod-lbl">IF MISSED (PACE)</span>
-                    <div class="hb-fc-eod-track"><div class="hb-fc-eod-fill ${missBarCls}" style="width:${barPct(forecast.eodIfMissedPace)}%"></div></div>
-                    <span class="hb-fc-eod-val ${forecast.paceWipesTonightIfMissed ? 'is-zero' : ''}">${forecast.eodIfMissedPace.toFixed(1)}h · ${_escapeHtml(forecast.missedStamp)}</span>
-                </div>
-                <div class="hb-fc-eod-row">
-                    <span class="hb-fc-eod-lbl">HARD MAX IF MISSED</span>
-                    <div class="hb-fc-eod-track">
-                        <div class="hb-fc-eod-fill ${maxBarCls}" style="width:${barPct(forecast.maxEodAbsolute)}%"></div>
-                        <span class="hb-fc-qtick" style="left:${qOnlyPct}%" title="Questions-only max: ${forecast.maxEodQuestionsOnly.toFixed(1)}h"></span>
-                    </div>
-                    <span class="hb-fc-eod-val ${forecast.noQuestionsCanSave ? 'is-zero' : ''}">${forecast.maxEodAbsolute.toFixed(1)}h (Q:${forecast.maxEodQuestionsOnly.toFixed(1)}h)</span>
-                </div>
-            </div>
-            <div class="hb-forecast-disclaimer ${sevCls}">${_escapeHtml(forecast.vitalsVerdict)}</div>
-        `;
+    if (clockEl) {
+        clockEl.textContent = meso.timersHidden
+            ? (meso.isDeload ? 'DELOAD WEEK' : 'SLEEP FREEZE')
+            : _formatCountdown(v.reservoirHours);
+        clockEl.disabled = Boolean(meso.timersHidden);
+        clockEl.setAttribute('aria-expanded', meso.timersHidden ? 'false' : String(_vitalsFluxOpen));
     }
 
-    if (prescEl) {
-        const SUBJ_META = {
-            physics: { name: 'PHYSICS', short: 'PHYS' },
-            chemistry: { name: 'CHEMISTRY', short: 'CHEM' },
-            maths: { name: 'MATHS', short: 'MATH' },
-        };
-        const L = v.leash || {
-            epoch: 1,
-            dayInEpoch: 1,
-            epochDays: LEASH_EPOCH_DAYS,
-            pendingCount: 0,
-            floors: { physics: DAILY_UNIT_TARGET, chemistry: DAILY_UNIT_TARGET, maths: DAILY_UNIT_TARGET },
-            hoursPerUnit: { physics: HOURS_PER_UNIT, chemistry: HOURS_PER_UNIT, maths: HOURS_PER_UNIT },
-            trailingAvgs: null,
-            projectedFloors: { physics: DAILY_UNIT_TARGET, chemistry: DAILY_UNIT_TARGET, maths: DAILY_UNIT_TARGET },
-            lastCalibration: null,
-        };
-        const pct = (val, tgt) => clamp(Math.round((val / tgt) * 100), 0, 100);
-        const cls = (val, tgt) => val >= tgt ? 'is-complete' : (val < tgt * 0.4 ? 'is-lagging' : '');
-        const lockedRow = (!meso.timersHidden && v.lockedPactHours > 0.05)
-            ? `<div class="hb-presc-locked">+${v.lockedPactHours.toFixed(2)}h LOCKED — feed ${v.weakestSubject} to release</div>`
-            : '';
-        const subjRowsHtml = SUBJECTS.map(s => {
-            const val = v.units[s];
-            const tgt = L.floors[s];
-            const gap = gaps[s];
-            return `
-                <div class="hb-presc-row">
-                    <span class="hb-presc-lbl">${SUBJ_META[s].name}</span>
-                    <div class="hb-presc-track"><div class="hb-presc-fill ${cls(val, tgt)}" style="width:${pct(val, tgt)}%"></div></div>
-                    <span class="hb-presc-num">${val.toFixed(1)} / ${tgt.toFixed(1)}u${gap > 0 ? ` (−${gap.toFixed(1)})` : ' ✓'}</span>
+    const showFlux = !meso.timersHidden && _vitalsFluxOpen;
+    if (stageEl && stageEl.classList) {
+        stageEl.classList.toggle('is-flux-open', showFlux);
+    }
+    if (fluxCard) {
+        fluxCard.hidden = !showFlux;
+    }
+
+    const L = v.leash || {
+        floors: { physics: DAILY_UNIT_TARGET, chemistry: DAILY_UNIT_TARGET, maths: DAILY_UNIT_TARGET },
+        pactTargetMins: DAILY_PACT_TARGET_MINS,
+    };
+    const pactTargetMins = (L && L.pactTargetMins) || DAILY_PACT_TARGET_MINS;
+    const lockedHours = (!meso.timersHidden && v.lockedPactHours > 0.05) ? v.lockedPactHours : 0;
+
+    if (barsEl) {
+        const barsKey = `${v.units.physics.toFixed(2)}|${v.units.chemistry.toFixed(2)}|${v.units.maths.toFixed(2)}|${L.floors.physics}|${L.floors.chemistry}|${L.floors.maths}|${Math.round(v.pactMins)}|${pactTargetMins}|${lockedHours.toFixed(2)}|${v.weakestSubject || ''}`;
+        if (_lastVitalsBarsKey !== barsKey) {
+            _lastVitalsBarsKey = barsKey;
+            const rows = [
+                { label: 'Physics', val: v.units.physics, tgt: L.floors.physics, txt: `${_formatBarNum(v.units.physics)}/${_formatBarNum(L.floors.physics)}` },
+                { label: 'Chemistry', val: v.units.chemistry, tgt: L.floors.chemistry, txt: `${_formatBarNum(v.units.chemistry)}/${_formatBarNum(L.floors.chemistry)}` },
+                { label: 'Maths', val: v.units.maths, tgt: L.floors.maths, txt: `${_formatBarNum(v.units.maths)}/${_formatBarNum(L.floors.maths)}` },
+                { label: 'Deep Pact', val: v.pactMins, tgt: pactTargetMins, txt: `${Math.round(v.pactMins)}/${pactTargetMins}m` },
+            ];
+            const rowsHtml = rows.map((r) => {
+                const pct = clamp(Math.round((r.val / Math.max(0.01, r.tgt)) * 100), 0, 100);
+                const doneCls = r.val >= r.tgt ? ' is-complete' : '';
+                return `<div class="hb-v-row${doneCls}">
+                    <span class="hb-v-lbl">${r.label}</span>
+                    <div class="hb-v-track"><div class="hb-v-fill" style="width:${pct}%"></div></div>
+                    <span class="hb-v-val">${r.txt}</span>
                 </div>`;
-        }).join('');
-        const leashCellsHtml = SUBJECTS.map(s => {
-            const fl = L.floors[s];
-            const hpu = L.hoursPerUnit[s];
-            const avg = L.trailingAvgs ? L.trailingAvgs[s] : null;
-            const proj = L.projectedFloors ? L.projectedFloors[s] : fl;
-            const tightenedCls = fl > LEASH_MIN_FLOOR ? ' is-tightened' : '';
-            let trendHtml = `<div class="hb-leash-trend">CALIBRATING (${L.dayInEpoch}/${L.epochDays})</div>`;
-            if (avg !== null && avg !== undefined) {
-                trendHtml = proj > fl
-                    ? `<div class="hb-leash-trend is-rising">AVG ${avg.toFixed(1)}u → ↑ ${proj.toFixed(1)}u</div>`
-                    : `<div class="hb-leash-trend">AVG ${avg.toFixed(1)}u → HOLD</div>`;
-            }
-            const yieldLine = meso.timersHidden
-                ? '70% DELOAD TARGET'
-                : `${hpu.toFixed(2)}h / u · +${SUBJECT_TARGET_HOURS.toFixed(1)}h floor`;
-            return `
-                <div class="hb-leash-cell${tightenedCls}">
-                    <div class="hb-leash-top">
-                        <span class="hb-leash-subj">${SUBJ_META[s].short}</span>
-                        <span class="hb-leash-floor">${fl.toFixed(1)}u</span>
-                    </div>
-                    <div class="hb-leash-yield">${yieldLine}</div>
-                    ${trendHtml}
-                </div>`;
-        }).join('');
-        const cal = L.lastCalibration;
-        const calLogHtml = (cal && Array.isArray(cal.tightened) && cal.tightened.length > 0)
-            ? `<div class="hb-leash-log">EPOCH ${String(cal.epoch).padStart(2, '0')} TIGHTENED: ${cal.tightened.map(s => `${SUBJ_META[s].short} +${(cal.nextFloors[s] - cal.prevFloors[s]).toFixed(1)}u`).join(' · ')}</div>`
-            : '';
-        const pactTargetMins = (L && L.pactTargetMins) || DAILY_PACT_TARGET_MINS;
-        const prescKey = `${verdict}|${critical}|${v.units.physics}|${v.units.chemistry}|${v.units.maths}|${Math.round(v.pactMins)}|${meso.timersHidden ? 0 : v.lockedPactHours}|${L.epoch}|${L.dayInEpoch}|${meso.dayInCycle}|${meso.cycleNumber}|${Boolean(meso.timersHidden)}|${Boolean(meso.showSleepControl)}|${Boolean(meso.showResumeTomorrowNote)}|${Boolean(ss.waitingForTonightRollover)}|${ss.mode}|${ss.active}|${ss.usedTonight}|${ss.canSeal}`;
-        if (_lastPrescKey !== prescKey) {
-            _lastPrescKey = prescKey;
-            const mesoWeeksHtml = [1, 2, 3, 4].map((wk) => {
-                const isDeloadWk = wk === 4;
-                const isCurr = meso.weekInCycle === wk;
-                const isPast = meso.weekInCycle > wk;
-                const lbl = isDeloadWk ? 'W4 DELOAD 70%' : `W${wk} LIVE`;
-                return `<div class="hb-meso-wk${isDeloadWk ? ' is-deload' : ''}${isCurr ? ' is-current' : ''}${isPast ? ' is-past' : ''}">${lbl}</div>`;
             }).join('');
-            const mesoBadge = meso.showResumeTomorrowNote
-                ? 'RESUMES TOMORROW · FULL HEALTH'
-                : (meso.isDeload ? 'PERMADEATH OFF · 70% VOL' : `LIVE FIRE · ${meso.daysUntilPhaseChange}D TO DELOAD`);
-            const mesoTitle = meso.isDeload
-                ? `3:1 MESOCYCLE // DELOAD DAY ${meso.dayInPhase}/${MESOCYCLE_DELOAD_DAYS}`
-                : `3:1 MESOCYCLE // CYCLE ${String(meso.cycleNumber).padStart(2, '0')} · DAY ${meso.dayInCycle}/${MESOCYCLE_LENGTH_DAYS}`;
-            const mesoHtml = `
-                <div class="hb-meso-panel">
-                    <div class="hb-meso-head">
-                        <span class="hb-presc-title">${mesoTitle}</span>
-                        <span class="hb-leash-badge">${mesoBadge}</span>
-                    </div>
-                    <div class="hb-meso-bar">${mesoWeeksHtml}</div>
-                </div>
-            `;
-            const sleepVitalsSub = ss.waitingForTonightRollover
-                ? "Tonight's seal opens 16:00 · Live Fire tomorrow"
-                : (ss.active
-                    ? (meso.timersHidden ? 'Sleep Seal active · Live Fire begins when sleep ends' : `Sealed (${_formatCountdownShort(ss.remainingActiveMs)} left)`)
-                    : (ss.usedTonight ? 'Used tonight · next opens 16:00' : (ss.canSeal ? `${(ss.availableMs / 3600000).toFixed(1)}h ready tonight` : '00–08 budget used tonight')));
-            const sleepRowHtml = meso.showSleepControl ? `
-                <div class="hb-sleep-card">
-                    <div>
-                        <div class="hb-presc-title">SLEEP SEAL // ${ss.mode === 'flex' ? 'FLEX 8H SEAL' : 'AUTO 00–08'}</div>
-                        <div class="hb-int-sub">${sleepVitalsSub}</div>
-                    </div>
-                    <div class="hb-integrity-banner-btns">
-                        <button type="button" class="hb-int-btn" id="hb-vitals-sleep-mode-btn">${ss.mode === 'flex' ? 'SWITCH AUTO' : 'USE FLEX 8H'}</button>
-                        ${ss.active
-                            ? '<button type="button" class="hb-int-btn is-primary" id="hb-vitals-sleep-wake-btn">WAKE EARLY</button>'
-                            : `<button type="button" class="hb-int-btn is-primary" id="hb-vitals-sleep-seal-btn" ${ss.canSeal ? '' : 'disabled'}>${ss.waitingForTonightRollover ? 'OPENS 16:00' : 'SEAL 8H'}</button>`}
-                    </div>
-                </div>
-            ` : '';
-            const intHtml = `<div class="hb-integrity-card is-claimed">
-                        <span class="hb-presc-title">INTEGRITY ENGINE // ACTIVE · EXISTING HOURS PRESERVED</span>
-                        <button type="button" class="hb-int-btn" id="hb-vitals-rules-btn">VIEW RULES</button>
-                   </div>`;
+            const lockedHtml = lockedHours > 0
+                ? `<div class="hb-v-locked">+${lockedHours.toFixed(2)}h LOCKED — feed ${_escapeHtml(v.weakestSubject)}</div>`
+                : '';
+            barsEl.innerHTML = rowsHtml + lockedHtml;
+        }
+    }
 
-            const stdTitle = meso.timersHidden
-                ? 'DELOAD VOLUME TARGETS (70% · PERMADEATH OFF)'
-                : 'DAILY RECHARGE STANDARD (+13.0H BASE · +16.4H OVERFLOW · SLEEP SEAL)';
-            prescEl.innerHTML = `
-                <div class="hb-presc-title">${stdTitle}</div>
-                <div class="hb-presc-rows">
-                    ${subjRowsHtml}
-                    <div class="hb-presc-row">
-                        <span class="hb-presc-lbl">DEEP PACT</span>
-                        <div class="hb-presc-track"><div class="hb-presc-fill ${cls(v.pactMins, pactTargetMins)}" style="width:${pct(v.pactMins, pactTargetMins)}%"></div></div>
-                        <span class="hb-presc-num">${Math.round(v.pactMins)} / ${pactTargetMins}m${gaps.pactMins > 0 ? ` (−${gaps.pactMins}m)` : ' ✓'}</span>
-                    </div>
-                    ${lockedRow}
-                </div>
-                <div class="hb-presc-verdict ${critical ? 'is-critical' : ''}">${verdict}</div>
-                ${mesoHtml}
-                ${sleepRowHtml}
-                <div class="hb-leash-panel">
-                    <div class="hb-leash-head">
-                        <span class="hb-presc-title">7-DAY LEASH // EPOCH ${String(L.epoch).padStart(2, '0')} · DAY ${L.dayInEpoch}/${L.epochDays}</span>
-                        <span class="hb-leash-badge">${meso.isDeload ? 'PAUSED IN DELOAD' : 'ONE-WAY RATCHET'}</span>
-                    </div>
-                    <div class="hb-leash-grid">${leashCellsHtml}</div>
-                    ${calLogHtml}
-                </div>
-                ${intHtml}
-            `;
-            document.getElementById('hb-vitals-sleep-mode-btn')?.addEventListener('click', () => {
-                setSleepMode(ss.mode === 'flex' ? 'auto' : 'flex');
-            });
-            document.getElementById('hb-vitals-sleep-seal-btn')?.addEventListener('click', () => {
-                const r = activateSleepSeal();
-                if (r && r.sealed && typeof window.__jmaxAppToast === 'function') {
-                    window.__jmaxAppToast(`☾ Sleep sealed for ${r.durationHours.toFixed(1)}h.`);
-                }
-            });
-            document.getElementById('hb-vitals-sleep-wake-btn')?.addEventListener('click', () => {
-                const r = wakeFromSleepSeal();
-                if (r && r.woke && typeof window.__jmaxAppToast === 'function') {
-                    window.__jmaxAppToast(`☀ Woke from Sleep Seal (${r.sleptHours.toFixed(2)}h frozen).`);
-                }
-            });
-            document.getElementById('hb-vitals-rules-btn')?.addEventListener('click', () => {
-                openIntegrityBriefing();
-            });
+    if (weekEl) {
+        weekEl.textContent = meso.isDeload ? 'WEEK 4 · DELOAD' : `WEEK ${meso.weekInCycle}`;
+        if (weekEl.classList) weekEl.classList.toggle('is-deload', Boolean(meso.isDeload));
+        weekEl.title = meso.isDeload
+            ? `Deload Day ${meso.dayInPhase}/${MESOCYCLE_DELOAD_DAYS}`
+            : `Cycle ${String(meso.cycleNumber).padStart(2, '0')} · Day ${meso.dayInCycle}/${MESOCYCLE_LENGTH_DAYS}`;
+    }
+
+    if (showFlux) {
+        if (rateEl) {
+            rateEl.textContent = _formatRatePill(v.circadian.multiplier);
+            rateEl.title = v.circadian.label || '';
+        }
+        if (fluxBarsEl) {
+            const fluxKey = `${v.speed.toFixed(3)}|${v.persistence.toFixed(3)}|${v.luminescence.toFixed(3)}|${v.spread.toFixed(3)}`;
+            if (_lastVitalsFluxKey !== fluxKey) {
+                _lastVitalsFluxKey = fluxKey;
+                const fluxRows = [
+                    { label: 'Speed', pct: clamp(Math.round(v.speed * 100), 0, 100), val: v.speed.toFixed(2) },
+                    { label: 'Persistence', pct: clamp(Math.round(v.persistence * 100), 0, 100), val: v.persistence.toFixed(2) },
+                    { label: 'Luminescence', pct: clamp(Math.round(v.luminescence * 100), 0, 100), val: v.luminescence.toFixed(2) },
+                    { label: 'Spread', pct: clamp(Math.round((v.spread / 0.50) * 100), 0, 100), val: v.spread.toFixed(2) },
+                ];
+                fluxBarsEl.innerHTML = fluxRows.map((r) => `<div class="hb-v-row">
+                    <span class="hb-v-lbl">${r.label}</span>
+                    <div class="hb-v-track"><div class="hb-v-fill" style="width:${r.pct}%"></div></div>
+                    <span class="hb-v-val">${r.val}</span>
+                </div>`).join('');
+            }
         }
     }
 }
@@ -6913,6 +6444,9 @@ export function openVitals() {
     if (_chronicleOpen) closeChronicle({ silent: true });
     _ensureDomContainers();
     _vitalsOpen = true;
+    _vitalsFluxOpen = false;
+    _lastVitalsBarsKey = null;
+    _lastVitalsFluxKey = null;
     const overlay = document.getElementById('heartbeat-vitals-overlay');
     if (overlay) overlay.hidden = false;
     _renderVitals();
@@ -6989,6 +6523,7 @@ export function isChronicleOpen() {
 
 export function closeVitals() {
     _vitalsOpen = false;
+    _vitalsFluxOpen = false;
     const overlay = document.getElementById('heartbeat-vitals-overlay');
     if (overlay) overlay.hidden = true;
 }
@@ -7333,15 +6868,6 @@ export async function initHeartbeat() {
         if (canvas && !_voidEngine) {
             _voidEngine = _createVoidEngine(canvas);
         }
-        const mortHud = document.getElementById('hb-mortality-hud');
-        if (mortHud && !mortHud.dataset.hbBound) {
-            mortHud.dataset.hbBound = '1';
-            mortHud.addEventListener('click', (e) => {
-                e.stopPropagation();
-                try { HeartbeatAudio.playClick(); } catch (_) {}
-                openVitals();
-            });
-        }
         const deloadNote = document.getElementById('hb-deload-note');
         if (deloadNote && !deloadNote.dataset.hbBound) {
             deloadNote.dataset.hbBound = '1';
@@ -7349,6 +6875,14 @@ export async function initHeartbeat() {
                 e.stopPropagation();
                 try { HeartbeatAudio.playClick(); } catch (_) {}
                 openVitals();
+            });
+        }
+        if (document.body && !document.body.dataset.hbEscBound) {
+            document.body.dataset.hbEscBound = '1';
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && _vitalsOpen) {
+                    closeVitals();
+                }
             });
         }
         const sleepBtn = document.getElementById('hb-sleep-btn');

@@ -81,15 +81,16 @@ try {
     const freshLaunch = await page.evaluate(() => ({
         meso: window.Heartbeat.getMesocycleStatus(),
         stateMeso: window.Heartbeat.getState().mesocycle,
-        hudHidden: Boolean(document.getElementById('hb-mortality-hud')?.hidden),
+        hudAbsent: !document.getElementById('hb-mortality-hud'),
         sleepHidden: Boolean(document.getElementById('hb-sleep-btn')?.hidden),
         vitalsClock: document.getElementById('hb-vitals-clock')?.textContent?.trim(),
-        vitalsText: document.getElementById('heartbeat-vitals-overlay')?.innerText || '',
+        vitalsWeek: document.getElementById('hb-vitals-week')?.textContent?.trim(),
+        fluxHidden: Boolean(document.getElementById('hb-vitals-flux-card')?.hidden),
     }));
     await page.click('#hb-vitals-close');
 
-    check(freshLaunch.meso.isDeload === true && freshLaunch.meso.dayInPhase === 1 && freshLaunch.meso.timersHidden === true && freshLaunch.stateMeso.rolloutId === 'deload-launch-v1' && freshLaunch.hudHidden && freshLaunch.sleepHidden && freshLaunch.vitalsClock === 'DELOAD WEEK' && freshLaunch.vitalsText.includes('DELOAD DAY 1/7'),
-        `Fresh launch immediately starts on Deload Day 1/7 ("${freshLaunch.vitalsClock}", rolloutId=${freshLaunch.stateMeso.rolloutId})`);
+    check(freshLaunch.meso.isDeload === true && freshLaunch.meso.dayInPhase === 1 && freshLaunch.meso.timersHidden === true && freshLaunch.stateMeso.rolloutId === 'deload-launch-v1' && freshLaunch.hudAbsent && freshLaunch.sleepHidden && freshLaunch.vitalsClock === 'DELOAD WEEK' && freshLaunch.vitalsWeek === 'WEEK 4 · DELOAD' && freshLaunch.fluxHidden,
+        `Fresh launch immediately starts on Deload Day 1/7 ("${freshLaunch.vitalsClock}", "${freshLaunch.vitalsWeek}", rolloutId=${freshLaunch.stateMeso.rolloutId})`);
 
     // Pre-update existing user on Day 10 Live Fire with stale 24h lastTickAt & partial units/floors
     await page.goto(`http://127.0.0.1:${PORT}/__offline_gap`, { waitUntil: 'domcontentloaded' });
@@ -141,10 +142,10 @@ try {
         stateMeso: window.Heartbeat.getState().mesocycle,
         v: window.Heartbeat.getVitals(),
         flatlined: window.Heartbeat.isFlatlined(),
-        hudHidden: Boolean(document.getElementById('hb-mortality-hud')?.hidden),
+        hudAbsent: !document.getElementById('hb-mortality-hud'),
         sleepHidden: Boolean(document.getElementById('hb-sleep-btn')?.hidden),
     }));
-    check(!legacyMigrated.flatlined && legacyMigrated.meso.isDeload === true && legacyMigrated.meso.dayInPhase === 1 && legacyMigrated.stateMeso.rolloutId === 'deload-launch-v1' && legacyMigrated.v.units.physics === 5 && legacyMigrated.v.units.chemistry === 6 && legacyMigrated.v.units.maths === 7 && legacyMigrated.v.leash.baseFloors.physics === 24 && legacyMigrated.v.leash.floors.physics === 17 && legacyMigrated.hudHidden && legacyMigrated.sleepHidden,
+    check(!legacyMigrated.flatlined && legacyMigrated.meso.isDeload === true && legacyMigrated.meso.dayInPhase === 1 && legacyMigrated.stateMeso.rolloutId === 'deload-launch-v1' && legacyMigrated.v.units.physics === 5 && legacyMigrated.v.units.chemistry === 6 && legacyMigrated.v.units.maths === 7 && legacyMigrated.v.leash.baseFloors.physics === 24 && legacyMigrated.v.leash.floors.physics === 17 && legacyMigrated.hudAbsent && legacyMigrated.sleepHidden,
         `Pre-update user migrates to Deload Day 1/7 with zero wipe, preserving 5/6/7 units & 24u->17u 70% floors`);
 
     // Already-migrated record on Deload Day 3/7 stays on Day 3/7 across reload (idempotent)
@@ -244,25 +245,26 @@ try {
         const sleepBtn = document.getElementById('hb-sleep-btn');
         const note = document.getElementById('hb-deload-note');
         const forecastEl = document.getElementById('hb-forecast-panel');
-        const gridEl = document.getElementById('hb-vitals-grid');
+        const fluxEl = document.getElementById('hb-vitals-flux-card');
+        const clockEl = document.getElementById('hb-vitals-clock');
         return {
-            hudHidden: Boolean(hud && hud.hidden && getComputedStyle(hud).display === 'none'),
+            hudAbsent: !hud,
             sleepHidden: Boolean(sleepBtn && sleepBtn.hidden && getComputedStyle(sleepBtn).display === 'none'),
             noteHidden: Boolean(note && note.hidden && getComputedStyle(note).display === 'none'),
-            vitalsClock: document.getElementById('hb-vitals-clock')?.textContent?.trim(),
-            vitalsSub: document.getElementById('hb-vitals-sub')?.textContent?.trim(),
-            forecastHidden: Boolean(forecastEl && forecastEl.hidden && getComputedStyle(forecastEl).display === 'none'),
-            gridHidden: Boolean(gridEl && gridEl.hidden && getComputedStyle(gridEl).display === 'none'),
-            hasSleepSealBtn: Boolean(document.getElementById('hb-vitals-sleep-seal-btn')),
+            vitalsClock: clockEl?.textContent?.trim(),
+            clockDisabled: Boolean(clockEl?.disabled),
+            vitalsWeek: document.getElementById('hb-vitals-week')?.textContent?.trim(),
+            forecastAbsent: !forecastEl,
+            fluxHidden: Boolean(fluxEl && fluxEl.hidden && getComputedStyle(fluxEl).display === 'none'),
             vitalsText: document.getElementById('heartbeat-vitals-overlay')?.innerText || '',
         };
     });
     await page.click('#hb-vitals-close');
 
-    check(deloadVitalsDom.hudHidden && deloadVitalsDom.sleepHidden && deloadVitalsDom.noteHidden,
-        'Day 22 hides #hb-mortality-hud, #hb-sleep-btn, and #hb-deload-note');
-    check(deloadVitalsDom.vitalsClock === 'DELOAD WEEK' && deloadVitalsDom.forecastHidden && deloadVitalsDom.gridHidden && !deloadVitalsDom.hasSleepSealBtn && !deloadVitalsDom.vitalsText.includes('+13.0H'),
-        `Day 22 Vitals hides timers/forecast/grid/Sleep card ("${deloadVitalsDom.vitalsClock}")`);
+    check(deloadVitalsDom.hudAbsent && deloadVitalsDom.sleepHidden && deloadVitalsDom.noteHidden,
+        'Day 22 removes #hb-mortality-hud and hides #hb-sleep-btn and #hb-deload-note');
+    check(deloadVitalsDom.vitalsClock === 'DELOAD WEEK' && deloadVitalsDom.clockDisabled && deloadVitalsDom.vitalsWeek === 'WEEK 4 · DELOAD' && deloadVitalsDom.forecastAbsent && deloadVitalsDom.fluxHidden && !deloadVitalsDom.vitalsText.includes('EXPECTED DEATH'),
+        `Day 22 Vitals shows minimal Deload view ("${deloadVitalsDom.vitalsClock}", "${deloadVitalsDom.vitalsWeek}")`);
 
     const deloadLiveTest = await page.evaluate(() => {
         const hb = window.Heartbeat;
@@ -274,9 +276,12 @@ try {
         hb.tickClock(tFuture);
         const vAfterDrain = hb.getVitals(tFuture);
 
-        // Advance clock to 14:00 on Day 23 and solve 14u P/C/M + 168m Pact -> clears 70% Deload targets
+        // Advance clock to 14:00 on Day 23+ (always >= tFuture) and solve 14u P/C/M + 168m Pact -> clears 70% Deload targets
         const neutralDay = new Date(tFuture);
         neutralDay.setHours(14, 0, 0, 0);
+        if (neutralDay.getTime() < tFuture) {
+            neutralDay.setDate(neutralDay.getDate() + 1);
+        }
         const nt = neutralDay.getTime();
         hb.tickClock(nt);
         window._pomoRunning = true;
@@ -373,14 +378,14 @@ try {
         const noteText = document.getElementById('hb-deload-note-text')?.textContent?.trim() || '';
         const sleepBtn = document.getElementById('hb-sleep-btn');
         return {
-            hudHidden: Boolean(hud && hud.hidden && getComputedStyle(hud).display === 'none'),
+            hudAbsent: !hud,
             noteVisible: Boolean(note && !note.hidden && getComputedStyle(note).display !== 'none'),
             noteText,
             sleepVisible: Boolean(sleepBtn && !sleepBtn.hidden && getComputedStyle(sleepBtn).display !== 'none'),
         };
     });
-    check(day28Dom.hudHidden && day28Dom.noteVisible && /resumes tomorrow at full health/i.test(day28Dom.noteText) && day28Dom.sleepVisible,
-        `Day 28 keeps timers hidden, shows home note ("${day28Dom.noteText}"), and re-shows Sleep button`);
+    check(day28Dom.hudAbsent && day28Dom.noteVisible && /resumes tomorrow at full health/i.test(day28Dom.noteText) && day28Dom.sleepVisible,
+        `Day 28 omits mortality HUD, shows home note ("${day28Dom.noteText}"), and re-shows Sleep button`);
 
     // Auto 00:00–08:00 handoff on Day 29 using explicit future timestamps relative to anchorDate
     const autoHandoff = await page.evaluate(async () => {
@@ -717,7 +722,7 @@ try {
             },
             leash: { epoch: 1, floors: { physics: 20, chemistry: 20, maths: 20 }, pendingDays: [], history: [], lastCalibration: null },
             mesocycle: { anchorDate: mod.todayLocalKey(new Date(now)), resumedCycle: 1, rolloutId: 'deload-launch-v1', rolloutAt: now },
-            sleep: { mode: 'auto', flexSinceNight: null, active: false, startedAt: null, endsAt: null, activeNightKey: null, seals: [] },
+            sleep: { mode: 'flex', flexSinceNight: '2020-01-01', active: false, startedAt: null, endsAt: null, activeNightKey: null, seals: [] },
         };
         localStorage.setItem('jeemax_heartbeat_v1', JSON.stringify(raw));
         await mod.idbSet('jeemax_heartbeat_v1', raw);
@@ -728,24 +733,40 @@ try {
 
     await page.click('#hb-sleep-btn');
     await page.waitForSelector('#heartbeat-sleep-popover:not([hidden])');
-    await page.click('[data-sleep-mode="flex"]');
     await page.waitForSelector('#hb-sp-seal:not([disabled])');
     await page.click('#hb-sp-seal');
     await page.waitForFunction(() => document.getElementById('hb-sleep-btn')?.classList.contains('is-sleeping'));
     const sleepUi = await page.evaluate(() => ({
-        hudSev: document.getElementById('hb-mortality-hud')?.getAttribute('data-severity'),
-        hudStamp: document.getElementById('hb-mort-stamp')?.textContent?.trim(),
+        hudAbsent: !document.getElementById('hb-mortality-hud'),
+        sleepBtnActive: Boolean(document.getElementById('hb-sleep-btn')?.classList.contains('is-sleeping')),
         title: document.title,
         sleepStatus: window.Heartbeat.getSleepSealStatus(),
     }));
-    check(sleepUi.hudSev === 'frozen' && sleepUi.hudStamp === 'SLEEP SEALED' && sleepUi.title.includes('SLEEP SEALED'),
-        `UI Sleep Seal sets #hb-mortality-hud="${sleepUi.hudStamp}" (${sleepUi.hudSev}) and title="${sleepUi.title}" (active=${sleepUi.sleepStatus.active})`);
+    check(sleepUi.hudAbsent && sleepUi.sleepBtnActive && sleepUi.title.includes('SLEEP SEALED') && sleepUi.sleepStatus.active,
+        `UI Sleep Seal activates .is-sleeping and sets title="${sleepUi.title}" (active=${sleepUi.sleepStatus.active})`);
 
     await page.click('#hb-vitals-btn');
     await page.waitForSelector('#heartbeat-vitals-overlay:not([hidden])');
-    const vitalsMesoText = await page.locator('#heartbeat-vitals-overlay').innerText();
-    check(vitalsMesoText.includes('3:1 MESOCYCLE') && vitalsMesoText.includes('W4 DELOAD 70%') && vitalsMesoText.includes('SLEEP SEAL'),
-        'Vitals modal renders 4-week 3:1 Mesocycle bar and Sleep Seal controls');
+    const vitalsCollapsed = await page.evaluate(() => {
+        const ov = document.getElementById('heartbeat-vitals-overlay');
+        return {
+            accent: ov ? getComputedStyle(ov).getPropertyValue('--hb-accent').trim().toLowerCase() : '',
+            week: document.getElementById('hb-vitals-week')?.textContent?.trim(),
+            fluxHidden: Boolean(document.getElementById('hb-vitals-flux-card')?.hidden),
+            barsText: document.getElementById('hb-vitals-bars')?.innerText || '',
+        };
+    });
+    check(vitalsCollapsed.accent === '#6ee7b7' && vitalsCollapsed.week === 'WEEK 1' && vitalsCollapsed.fluxHidden && vitalsCollapsed.barsText.includes('Physics') && vitalsCollapsed.barsText.includes('Deep Pact'),
+        `Minimal Vitals opens collapsed with frozen accent (${vitalsCollapsed.accent}), "${vitalsCollapsed.week}", and 4 bars`);
+
+    await page.click('#hb-vitals-clock');
+    await page.waitForSelector('#hb-vitals-flux-card:not([hidden])');
+    const vitalsExpanded = await page.evaluate(() => ({
+        rate: document.getElementById('hb-vitals-rate')?.textContent?.trim(),
+        fluxText: document.getElementById('hb-vitals-flux-bars')?.innerText || '',
+    }));
+    check(/×$/.test(vitalsExpanded.rate || '') && ['Speed', 'Persistence', 'Luminescence', 'Spread'].every((k) => vitalsExpanded.fluxText.includes(k)),
+        `Clicking Time expands Flux card (${vitalsExpanded.rate}) with Speed, Persistence, Luminescence, Spread`);
     await page.click('#hb-vitals-close');
 
     check(errors.length === 0, `Zero console/page errors (${errors.length} errors)`);
