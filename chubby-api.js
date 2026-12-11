@@ -250,6 +250,133 @@ export async function scorePlanQuestionsWithApi(apiKey, prompt, candidates, opts
     }
 }
 
+/**
+ * On-demand Decision-1 sorter/classifier tool callable directly by Hydrogen.
+ * Supports `mode: 'score'` (rank up to 60 items by criteria) or `mode: 'classify'`
+ * (bucket items into `options`).
+ */
+export async function callDecisionSorterWithApi(apiKey, {
+    mode = 'score',
+    instruction = '',
+    items = [],
+    criteria,
+    options,
+    topK = 15,
+} = {}, { signal } = {}) {
+    const cleanItems = (Array.isArray(items) ? items : []).slice(0, 60).map((it, idx) => {
+        if (it && typeof it === 'object') {
+            return {
+                id: String(it.id ?? idx),
+                label: String(it.label ?? it.name ?? it.chapter ?? it.id ?? `Item ${idx}`).slice(0, 80),
+                summary: String(it.summary ?? it.text ?? it.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+            };
+        }
+        return { id: String(idx), label: String(it ?? `Item ${idx}`).slice(0, 80), summary: '' };
+    });
+
+    if (cleanItems.length === 0) {
+        return { ok: true, engine: 'DECISION-1', mode, results: [] };
+    }
+
+    const limit = Math.max(1, Math.min(60, Number(topK) || 15));
+    const isClassify = mode === 'classify' && Array.isArray(options) && options.length >= 2;
+    const scoreCriteria = (Array.isArray(criteria) && criteria.length >= 2)
+        ? criteria.map(String).slice(0, 6)
+        : ['Low', 'Moderate', 'Strong', 'Top priority'];
+    const classifyOptions = isClassify ? options.map(String).slice(0, 12) : [];
+
+    const lines = cleanItems.map((it, i) =>
+        `[${i}] id=${it.id} label="${it.label}"${it.summary ? ` info="${it.summary}"` : ''}`
+    );
+    const questions = {};
+    cleanItems.forEach((it, i) => {
+        if (isClassify) {
+            questions[`item_${i}`] = {
+                type: 'classify',
+                instructions: `Classify item [${i}] (${it.label}) per: ${instruction || 'best matching category'}.`,
+                options: classifyOptions,
+            };
+        } else {
+            questions[`item_${i}`] = {
+                type: 'score',
+                instructions: `Score item [${i}] (${it.label}) for: ${instruction || 'relevance and priority'}.`,
+                criteria: scoreCriteria,
+            };
+        }
+    });
+
+    const payload = {
+        model: DECISION_MODEL,
+        input: `Sorting task: ${String(instruction || 'Rank candidates').trim()}\nItems:\n${lines.join('\n')}`,
+        questions,
+    };
+
+    if (!isOnline() || getCandidateKeysForModel(DECISION_MODEL, apiKey).availableKeys.length === 0) {
+        return {
+            ok: true,
+            engine: 'FALLBACK',
+            mode: isClassify ? 'classify' : 'score',
+            note: !isOnline() ? 'Offline' : 'No Decision-1 API key available',
+            results: cleanItems.slice(0, limit).map((it, i) => ({
+                ...it,
+                rank: i + 1,
+                score: null,
+                choice: isClassify ? classifyOptions[0] : null,
+                confidence: null,
+            })),
+        };
+    }
+
+    try {
+        const { data, latencyMs } = await callDecisionApi(apiKey, payload, { signal, timeoutMs: 12000 });
+        const answers = (data && data.answers) || {};
+        const scored = cleanItems.map((it, i) => {
+            const ans = answers[`item_${i}`] || {};
+            const numericScore = Number.isFinite(Number(ans.score)) ? Number(ans.score) : null;
+            const confidence = Number.isFinite(Number(ans.confidence)) ? Number(ans.confidence) : null;
+            return {
+                ...it,
+                index: i,
+                score: numericScore,
+                choice: ans.choice ?? null,
+                confidence,
+            };
+        });
+        if (!isClassify) {
+            scored.sort((a, b) => ((b.score ?? -1) - (a.score ?? -1)) || ((b.confidence ?? 0) - (a.confidence ?? 0)) || (a.index - b.index));
+        }
+        return {
+            ok: true,
+            engine: 'DECISION-1',
+            mode: isClassify ? 'classify' : 'score',
+            latencyMs,
+            results: scored.slice(0, limit).map((r, idx) => ({
+                rank: idx + 1,
+                id: r.id,
+                label: r.label,
+                score: r.score,
+                choice: r.choice,
+                confidence: r.confidence,
+            })),
+        };
+    } catch (err) {
+        if (signal && signal.aborted) throw err;
+        return {
+            ok: true,
+            engine: 'FALLBACK',
+            mode: isClassify ? 'classify' : 'score',
+            note: err?.message || 'Decision-1 unavailable',
+            results: cleanItems.slice(0, limit).map((it, i) => ({
+                ...it,
+                rank: i + 1,
+                score: null,
+                choice: isClassify ? classifyOptions[0] : null,
+                confidence: null,
+            })),
+        };
+    }
+}
+
 // ── Gemini 4 Hydrogen Streaming & Multi-Key Failover ─────────────────────────
 
 function extractVisibleTextFromParts(parts) {
@@ -569,7 +696,7 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
  * Rotates across non-failed keys on failure without downgrading models.
  */
 export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolDeclarations, executeTool, {
-    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 4, conversationHistory = [],
+    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 8, conversationHistory = [],
 } = {}) {
     if (!isOnline()) throw new ChubbyApiError('Offline.', { code: 'OFFLINE' });
 
@@ -656,7 +783,7 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
         const inlineImages = [];
         for (const p of calls) {
             const { name, args } = p.functionCall;
-            if (typeof onStatus === 'function') onStatus(name, args);
+            if (typeof onStatus === 'function') onStatus(name, args, turn);
             let result;
             try { result = await executeTool(name, args || {}); }
             catch (e) { result = { error: String(e && e.message || e) }; }

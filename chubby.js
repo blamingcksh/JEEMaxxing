@@ -50,6 +50,7 @@ import {
     scorePlanQuestionsWithApi,
     streamHydrogenSynthesis,
     runHydrogenAgentLoop,
+    callDecisionSorterWithApi,
 } from './chubby-api.js';
 import {
     CHUBBY_TOOL_DECLARATIONS,
@@ -57,6 +58,29 @@ import {
     executeChubbyAction,
     undoChubbyAction,
 } from './chubby-actions.js';
+import {
+    CHUBBY_AGENT_TOOL_DECLARATIONS,
+    GATED_AGENT_TOOLS,
+    readAppMap,
+    buildAgentSystemPrompt,
+    createTempMod,
+    listTempMods,
+    removeTempMod,
+    clearAllTempMods,
+    bootPinnedMods,
+    pinMod,
+    unpinMod,
+    toggleModEnabled,
+    disableAllMods,
+    wipePinnedMods,
+    isModSafeMode,
+    getModSafeModeInfo,
+    setModSafeMode,
+    executeAppConsole,
+    runChubbyOcrBatch,
+    bulkImportQuestions,
+    getOcrBatch,
+} from './chubby-agent.js';
 import {
     buildQuestionTagMap,
     parseIntelligentTagDate,
@@ -68,6 +92,7 @@ import {
 
 const HISTORY_IDB_KEY = 'chubby_history';
 const WAKE_PREF_KEY = 'jeemax_chubby_wake_v1';
+const AGENT_MODE_PREF_KEY = 'jeemax_chubby_agent_mode';
 const MAX_HISTORY_ENTRIES = 500;
 const HOLD_DURATION_MS = 550;
 const HOLD_MOVE_TOLERANCE_PX = 40;
@@ -128,6 +153,15 @@ let _planGridSubject = 'all'; // 'all' | 'physics' | 'chemistry' | 'maths'
 let _expandedPracticeId = null;
 let _practiceFilter = 'all'; // 'all' | 'completed' | 'timed_out' | 'aborted'
 let _abortController = null;
+let _agentMode = (() => {
+    try {
+        return localStorage.getItem(AGENT_MODE_PREF_KEY) === 'classic' ? 'classic' : 'agent';
+    } catch (_) {
+        return 'agent';
+    }
+})();
+let _attachedImages = []; // [{ id, name, mimeType, dataUrl, sizeKb }]
+let _pendingApproval = null; // { resolve, kind, signal }
 let _blockedTimer = null;
 let _closeTimer = null;
 let _focusTimer = null;
@@ -728,11 +762,21 @@ function ensureMounted() {
                                 <span>HISTORY</span>
                                 <span class="chubby-rail-count" id="chubby-log-count">0</span>
                             </button>
+                            <button type="button" class="chubby-rail-btn" id="chubby-tab-mods">
+                                <span>MODS</span>
+                                <span class="chubby-rail-count" id="chubby-mods-count">0</span>
+                            </button>
                         </nav>
                     </div>
                     <div class="chubby-rail-foot">
                         <button type="button" class="chubby-rail-util" id="chubby-new-btn" title="New prompt / clear view">
                             <span>NEW</span><span class="chubby-hide-mob">CLR</span>
+                        </button>
+                        <button type="button" class="chubby-rail-util is-agent" id="chubby-mode-toggle" title="Toggle Hydrogen-first Agent mode vs Classic router">
+                            <span>AGENT</span>
+                        </button>
+                        <button type="button" class="chubby-rail-util chubby-mods-pill" id="chubby-mods-pill" title="Clear active session mods" hidden>
+                            <span>MODS · 0</span>
                         </button>
                         <button type="button" class="chubby-rail-util" id="chubby-open-schedule-btn" title="Open Void Schedule Calendar">
                             <span>SCHEDULE</span><span class="chubby-hide-mob">↗</span>
@@ -753,8 +797,11 @@ function ensureMounted() {
                                     <input id="chubby-input" type="text" maxlength="400"
                                         placeholder="Ask Chubby anything..."
                                         aria-label="Ask Chubby a question about your study stats" />
+                                    <button type="button" class="chubby-photo-btn" id="chubby-photo-btn" title="Attach question photos for OCR (uses multimodal OCR hierarchy)">IMG</button>
+                                    <input type="file" id="chubby-photo-input" accept="image/*" multiple hidden />
                                     <button type="submit" class="chubby-ask-btn" id="chubby-ask-btn" aria-label="Ask Chubby">↵</button>
                                 </form>
+                                <div class="chubby-attachments-bar" id="chubby-attachments-bar" hidden></div>
                                 <div id="chubby-hydrogen-bar" aria-hidden="true"></div>
                                 <div class="chubby-thread-bar" id="chubby-thread-bar" hidden></div>
                             </div>
@@ -773,6 +820,7 @@ function ensureMounted() {
 
                     <section id="chubby-tags-pane" hidden></section>
                     <section id="chubby-logbook-pane" hidden></section>
+                    <section id="chubby-mods-pane" hidden></section>
                 </main>
             </div>
         `;
@@ -837,6 +885,9 @@ function ensureMounted() {
     }
 
     syncWakeUi();
+    syncAgentModeUi();
+    syncModsPill();
+    renderAttachmentsBar();
     updateTagsCountBadge();
 }
 
@@ -1411,7 +1462,7 @@ function syncPromptHasText() {
     const form = document.getElementById('chubby-prompt-form');
     const input = document.getElementById('chubby-input');
     if (form && input) {
-        form.classList.toggle('has-text', Boolean(input.value && input.value.trim().length > 0));
+        form.classList.toggle('has-text', Boolean((input.value && input.value.trim().length > 0) || _attachedImages.length > 0));
     }
 }
 
@@ -1426,6 +1477,25 @@ function renderMiniReply() {
 
     const r = _activeResult;
     reply.hidden = false;
+
+    if (r.lane === 'permission' && r.permission) {
+        const perm = r.permission;
+        const canPin = perm.kind === 'create_temp_mod';
+        reply.innerHTML = `
+            <div class="chubby-mini-res chubby-perm-mini">
+                <div class="chubby-mini-head-line">${escapeHtml(perm.title || 'PERMISSION REQUIRED')}</div>
+                <div class="chubby-mini-sub">${escapeHtml(perm.explanation || '')}</div>
+                ${perm.code ? `<pre class="chubby-code-preview is-mini">${escapeHtml(perm.code.slice(0, 420))}${perm.code.length > 420 ? '\n…' : ''}</pre>` : ''}
+                <div class="chubby-mini-actions">
+                    <button type="button" class="chubby-foot-link is-uv" data-perm-approve="1">Approve &amp; Run</button>
+                    ${canPin ? `<button type="button" class="chubby-foot-link is-uv" data-perm-approve-pin="1">Approve &amp; Pin</button>` : ''}
+                    <button type="button" class="chubby-foot-link" data-perm-deny="1">Deny</button>
+                    <button type="button" class="chubby-foot-link" data-mini-expand="1">Inspect ↗</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
 
     if (r.lane === 'action') {
         const a = r.action || {};
@@ -1667,12 +1737,37 @@ function renderActiveResult() {
     if (greet) greet.hidden = true;
 
     const r = _activeResult;
+    if (r.lane === 'permission' && r.permission) {
+        const perm = r.permission;
+        const canPin = perm.kind === 'create_temp_mod';
+        slot.innerHTML = `
+        <div class="chubby-result chubby-perm-card" data-perm-kind="${escapeHtml(perm.kind || '')}">
+            <div class="chubby-perm-head">
+                <span class="chubby-perm-badge">${escapeHtml(perm.badge || 'PERMISSION')}</span>
+                <span class="chubby-headline">${escapeHtml(perm.title || 'Approval Required')}</span>
+            </div>
+            ${perm.explanation ? `<div class="chubby-perm-explain">${escapeHtml(perm.explanation)}</div>` : ''}
+            ${perm.code ? `<pre class="chubby-code-preview"><code>${escapeHtml(perm.code)}</code></pre>` : ''}
+            <div class="chubby-action-btns">
+                <button type="button" class="chubby-foot-link is-uv" data-perm-approve="1">Approve &amp; Run</button>
+                ${canPin ? `<button type="button" class="chubby-foot-link is-uv" data-perm-approve-pin="1">Approve &amp; Pin</button>` : ''}
+                <button type="button" class="chubby-foot-link" data-perm-deny="1">Deny</button>
+            </div>
+        </div>`;
+        if (_isMiniOpen) renderMiniReply();
+        return;
+    }
+
     if (r.lane === 'action') {
         const a = r.action || {};
         const isPending = r.state === 'pending';
         const isRefused = r.state === 'refused';
         const evMap = buildEvidenceLookup(null, r.rows);
+        const traceHtml = (Array.isArray(r.toolTrace) && r.toolTrace.length > 0)
+            ? `<div class="chubby-tool-trace">${r.toolTrace.map(t => `<span class="chubby-trace-chip">${escapeHtml(t)}</span>`).join('')}</div>`
+            : '';
         const body = [
+            traceHtml,
             r.agentText ? `<div class="chubby-synth-panel"><div class="chubby-synth-body">${renderSafeSynthesisHtml(r.agentText, Array.from(evMap.keys()), evMap)}</div></div>` : '',
             r.summary ? `<div class="chubby-q-sub" style="padding:4px 0;">${escapeHtml(r.summary)}</div>` : '',
             (Array.isArray(r.rows) && r.rows.length > 0) ? buildQuestionGridHtml(r.rows, 'total_time') : '',
@@ -2315,35 +2410,385 @@ async function handleFastAction(fast, prompt, snapshot) {
     }
 }
 
-async function runAgentTurn(prompt, snapshot, signal) {
+function syncAgentModeUi() {
+    const btn = document.getElementById('chubby-mode-toggle');
+    if (btn) {
+        const isAgent = _agentMode === 'agent';
+        btn.classList.toggle('is-agent', isAgent);
+        const span = btn.querySelector('span');
+        if (span) span.textContent = isAgent ? 'AGENT' : 'CLASSIC';
+        else btn.textContent = isAgent ? 'AGENT' : 'CLASSIC';
+        btn.title = isAgent
+            ? 'Agent Mode ON (Hydrogen orchestrates + calls Decision-1 & OCR hierarchy). Click for Classic.'
+            : 'Classic Mode ON (Decision-1 front-door router). Click for Agent Mode.';
+    }
+    const input = document.getElementById('chubby-input');
+    if (input) {
+        input.placeholder = _agentMode === 'agent'
+            ? 'Ask Chubby anything or attach photos (IMG)…'
+            : 'Ask Chubby anything...';
+    }
+}
+
+function syncModsPill() {
+    const mods = listTempMods();
+    const activeMods = mods.filter(m => m.enabled);
+    const safeInfo = getModSafeModeInfo();
+
+    const countEl = document.getElementById('chubby-mods-count');
+    if (countEl) countEl.textContent = String(mods.length);
+
+    const pill = document.getElementById('chubby-mods-pill');
+    if (!pill) return;
+    if (safeInfo.active) {
+        pill.hidden = false;
+        pill.classList.add('is-safemode');
+        const span = pill.querySelector('span');
+        if (span) span.textContent = 'SAFE MODE';
+        else pill.textContent = 'SAFE MODE';
+        pill.title = 'Safe Mode is active (mods paused). Click to inspect MODS.';
+        return;
+    }
+
+    pill.classList.remove('is-safemode');
+    pill.hidden = activeMods.length === 0;
+    const span = pill.querySelector('span');
+    const lbl = `MODS · ${activeMods.length}`;
+    if (span) span.textContent = lbl;
+    else pill.textContent = lbl;
+    if (activeMods.length > 0) {
+        const hasSession = activeMods.some(m => !m.pinned);
+        pill.title = hasSession
+            ? `Active mods: ${activeMods.map(m => m.name).join(', ')}. Click to clear session mods.`
+            : `Pinned mods active: ${activeMods.map(m => m.name).join(', ')}. Click to open MODS.`;
+    }
+}
+
+function renderModsPane() {
+    const pane = document.getElementById('chubby-mods-pane');
+    if (!pane) return;
+    const mods = listTempMods();
+    const activeCount = mods.filter(m => m.enabled).length;
+    const pinnedCount = mods.filter(m => m.pinned).length;
+    const sessionCount = mods.filter(m => !m.pinned).length;
+    const safeInfo = getModSafeModeInfo();
+
+    const reasonLabel = safeInfo.reason === 'url'
+        ? 'URL flag (?safemode=1)'
+        : (safeInfo.reason === 'crash_guard' ? 'automatic boot crash guard' : 'manual Safe Mode toggle');
+
+    const safeBannerHtml = safeInfo.active
+        ? `<div class="chubby-safemode-banner">
+            <div class="chubby-safemode-banner-title">SAFE MODE ACTIVE (${escapeHtml(reasonLabel)})</div>
+            <div class="chubby-safemode-banner-copy">All mod CSS &amp; JS execution is paused so you can inspect, unpin, or delete any broken mod safely.${safeInfo.reason === 'url' ? ' Remove <code>?safemode=1</code> from the URL to resume normal boot.' : ''}</div>
+        </div>`
+        : '';
+
+    const listHtml = mods.length === 0
+        ? `<div class="chubby-mods-empty">No mods yet. Ask Chubby in <strong>AGENT</strong> mode to create a runtime CSS/JS mod, then click <em>Approve &amp; Run</em> (session) or <em>Approve &amp; Pin</em> (persists across reloads). Recovery URL: <code>?safemode=1</code>.</div>`
+        : mods.map(m => {
+            const dotClass = m.lastError ? 'is-err' : (m.enabled ? 'is-live' : 'is-paused');
+            const statusText = m.lastError ? 'ERROR' : (m.enabled ? 'ACTIVE' : 'PAUSED');
+            const scopeText = m.pinned ? 'PINNED' : 'SESSION';
+            const kindBits = [m.hasCss ? 'CSS' : '', m.hasJs ? 'JS' : ''].filter(Boolean).join(' + ');
+            const codePreview = [
+                m.css ? `/* CSS */\n${m.css}` : '',
+                m.js ? `// JS\n${m.js}` : '',
+                m.cleanupJs ? `// Cleanup JS\n${m.cleanupJs}` : '',
+            ].filter(Boolean).join('\n\n');
+            return `
+            <div class="chubby-mod-card ${m.enabled ? 'is-enabled' : 'is-paused'}" data-mod-id="${escapeHtml(m.id)}">
+                <div class="chubby-mod-head">
+                    <span class="chubby-mod-dot ${dotClass}" aria-hidden="true"></span>
+                    <span class="chubby-mod-name">${escapeHtml(m.name)}</span>
+                    <span class="chubby-mod-badge ${m.pinned ? 'is-pinned' : ''}">${scopeText}</span>
+                    ${kindBits ? `<span class="chubby-mod-badge">${escapeHtml(kindBits)}</span>` : ''}
+                    <span class="chubby-mod-status">${statusText}</span>
+                </div>
+                ${m.description ? `<div class="chubby-mod-desc">${escapeHtml(m.description)}</div>` : ''}
+                ${m.lastError ? `<div class="chubby-mod-err">Error: ${escapeHtml(m.lastError)}</div>` : ''}
+                ${codePreview ? `<details class="chubby-mod-code"><summary>Inspect code</summary><pre class="chubby-code-preview is-mini"><code>${escapeHtml(codePreview)}</code></pre></details>` : ''}
+                <div class="chubby-mod-actions">
+                    <button type="button" class="chubby-foot-link ${m.enabled ? '' : 'is-uv'}" data-mod-toggle="${escapeHtml(m.id)}" ${(safeInfo.active && !m.enabled) ? 'disabled' : ''}>${m.enabled ? 'pause' : 'enable'}</button>
+                    <button type="button" class="chubby-foot-link ${m.pinned ? 'is-active' : ''}" data-mod-pin="${escapeHtml(m.id)}">${m.pinned ? 'unpin' : 'pin across reloads'}</button>
+                    <button type="button" class="chubby-foot-link" data-mod-del="${escapeHtml(m.id)}">delete</button>
+                </div>
+            </div>`;
+        }).join('');
+
+    pane.innerHTML = `
+        <div class="chubby-mods-header">
+            <div>
+                <div class="chubby-headline">RUNTIME MODS</div>
+                <div class="chubby-q-sub">${activeCount} active · ${pinnedCount} pinned · ${sessionCount} session</div>
+            </div>
+            <div class="chubby-mods-toolbar">
+                <button type="button" class="chubby-safemode-btn ${safeInfo.active ? 'is-on' : ''}" id="chubby-safemode-toggle">${safeInfo.active ? 'SAFE MODE · ON' : 'SAFE MODE · OFF'}</button>
+                ${activeCount > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-mods-disable-all">pause all</button>` : ''}
+                ${sessionCount > 0 ? `<button type="button" class="chubby-foot-link" id="chubby-mods-clear-session">clear session</button>` : ''}
+            </div>
+        </div>
+        ${safeBannerHtml}
+        <div class="chubby-mods-list">${listHtml}</div>
+    `;
+}
+
+function renderAttachmentsBar() {
+    const bar = document.getElementById('chubby-attachments-bar');
+    if (!bar) return;
+    if (!_attachedImages.length) {
+        bar.hidden = true;
+        bar.innerHTML = '';
+        return;
+    }
+    bar.hidden = false;
+    bar.innerHTML = _attachedImages.map((img, idx) => `
+        <div class="chubby-attach-chip" data-attach-idx="${idx}">
+            <img class="chubby-attach-thumb" src="${escapeHtml(img.dataUrl)}" alt="${escapeHtml(img.name)}" />
+            <span class="chubby-attach-name">${escapeHtml(img.name)}</span>
+            <button type="button" class="chubby-attach-rm" data-remove-attach="${idx}" aria-label="Remove photo">×</button>
+        </div>
+    `).join('');
+}
+
+async function addAttachedImageFiles(fileList) {
+    const files = Array.from(fileList || []).filter(f => f && String(f.type || '').startsWith('image/'));
+    if (!files.length) return;
+    for (const file of files) {
+        if (_attachedImages.length >= 12) break;
+        const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(file);
+        });
+        if (!dataUrl) continue;
+        _attachedImages.push({
+            id: `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            name: file.name || `photo_${_attachedImages.length + 1}.png`,
+            mimeType: file.type || 'image/png',
+            dataUrl,
+            sizeKb: Math.max(1, Math.round((file.size || dataUrl.length * 0.75) / 1024)),
+        });
+    }
+    renderAttachmentsBar();
+    syncPromptHasText();
+}
+
+function resolvePendingApproval(approved, { aborted = false, pin = false } = {}) {
+    const pending = _pendingApproval;
+    if (!pending) return false;
+    _pendingApproval = null;
+    try {
+        pending.resolve({ approved: Boolean(approved), aborted: Boolean(aborted), pin: Boolean(pin) });
+    } catch (_) {}
+    return true;
+}
+
+function requestUserApproval({ kind, badge, title, explanation, code = '', signal } = {}) {
+    if (signal && signal.aborted) {
+        return Promise.resolve({ approved: false, aborted: true });
+    }
+    if (_pendingApproval) {
+        resolvePendingApproval(false, { aborted: true });
+    }
+    return new Promise((resolve) => {
+        const onAbort = () => {
+            resolvePendingApproval(false, { aborted: true });
+        };
+        if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+        _pendingApproval = {
+            kind,
+            resolve: (res) => {
+                if (signal) signal.removeEventListener('abort', onAbort);
+                resolve(res);
+            },
+        };
+        _activeResult = {
+            id: `perm_${Date.now()}`,
+            prompt: title || 'Approval Required',
+            lane: 'permission',
+            permission: {
+                kind,
+                badge: badge || 'PERMISSION',
+                title: title || 'Approval Required',
+                explanation: explanation || '',
+                code: code || '',
+            },
+        };
+        setMood('exact', 'Awaiting your approval…');
+        renderActiveResult();
+    });
+}
+
+async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = {}) {
     let pendingBlitz = null;
-    let pendingTier2 = null;
     let surfacedRows = [];
-    const vp = snapshot.viewport || {};
-    const studyTagNames = Array.isArray(snapshot.studyTags)
-        ? snapshot.studyTags.filter(t => t && t.name).slice(0, 20).map(t => t.name)
-        : [];
-    const contextBits = [];
-    if (vp.activeTab) {
-        contextBits.push(`User context: view=${vp.activeTab}${vp.activeChapter ? `, chapter="${vp.activeChapter}"` : ''}${vp.lastQuestionId ? `, currentQuestion=${vp.lastQuestionId}` : ''}.`);
-    }
-    if (studyTagNames.length > 0) {
-        contextBits.push(`Existing Study Tags: ${studyTagNames.map(n => `"${n}"`).join(', ')}.`);
-    }
-    const contextNote = contextBits.join(' ');
-    const systemText = [
-        'You are Chubby, the JEEMaxxing Horological Study Workbench agent.',
-        'Use tools to read live bank/telemetry, inspect solved/Vault questions, tag/schedule questions, or build Blitzes.',
-        'Never invent question IDs or falsify ELO, Heartbeat, or solve history. Be concise and direct.',
-        contextNote,
-    ].filter(Boolean).join(' ');
+    let lastUndoId = null;
+    const toolTrace = [];
+    const pushTrace = (lbl) => {
+        if (lbl && !toolTrace.includes(lbl)) toolTrace.push(lbl);
+    };
+
+    const systemText = buildAgentSystemPrompt(snapshot, {
+        attachedImages,
+        activeMods: listTempMods(),
+    });
 
     const exec = async (name, args) => {
+        if (name === 'read_app_map') {
+            pushTrace('APP ATLAS');
+            return readAppMap(args.section);
+        }
+        if (name === 'call_decision_sorter') {
+            setMood('synthesizing', 'Decision-1 · sorting candidates…');
+            const sorted = await callDecisionSorterWithApi(AppState.geminiApiKey, args, { signal });
+            pushTrace(sorted.engine === 'DECISION-1' ? 'DECISION-1' : 'SORTER');
+            return sorted;
+        }
+        if (name === 'ocr_question_images') {
+            const imgs = (Array.isArray(args.imageIndices) && args.imageIndices.length > 0)
+                ? args.imageIndices.map(i => attachedImages[Number(i)]).filter(Boolean)
+                : attachedImages;
+            if (!imgs.length) {
+                return { ok: false, error: 'No attached photos found in this request.' };
+            }
+            const ocrRes = await runChubbyOcrBatch(imgs, {
+                apiKey: AppState.geminiApiKey,
+                hint: args.hint || prompt,
+                signal,
+                onStatus: (msg) => setMood('synthesizing', msg),
+            });
+            if (ocrRes.ok) {
+                pushTrace(`OCR · ${ocrRes.modelLabel || ocrRes.model}`);
+            }
+            return ocrRes;
+        }
+        if (name === 'manage_temp_mods') {
+            const act = String(args.action || 'list').toLowerCase();
+            if (act === 'safe_mode_status') {
+                return { ok: true, ...getModSafeModeInfo(), mods: listTempMods() };
+            }
+            if (act === 'remove') {
+                const res = await removeTempMod(args.modId);
+                syncModsPill();
+                return res;
+            }
+            if (act === 'clear_all') {
+                const res = await clearAllTempMods({ includePinned: false });
+                syncModsPill();
+                return res;
+            }
+            if (act === 'unpin') {
+                const res = await unpinMod(args.modId);
+                syncModsPill();
+                return res;
+            }
+            if (act === 'disable') {
+                const res = await toggleModEnabled(args.modId, false);
+                syncModsPill();
+                return res;
+            }
+            if (act === 'pin' || act === 'enable') {
+                const decision = await requestUserApproval({
+                    kind: 'manage_temp_mods',
+                    badge: act === 'pin' ? 'PIN MOD' : 'ENABLE MOD',
+                    title: `${act === 'pin' ? 'Pin Mod Across Reloads' : 'Enable Mod'} (${args.modId || ''})`,
+                    explanation: act === 'pin'
+                        ? 'Persist this runtime mod in IndexedDB so it automatically runs on future reloads.'
+                        : 'Activate this paused runtime mod for the current session.',
+                    code: JSON.stringify(args, null, 2),
+                    signal,
+                });
+                if (!decision.approved) {
+                    return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+                }
+                const res = act === 'pin' ? await pinMod(args.modId) : await toggleModEnabled(args.modId, true);
+                syncModsPill();
+                return res;
+            }
+            return { ok: true, safeMode: getModSafeModeInfo(), mods: listTempMods() };
+        }
+        if (name === 'run_app_console') {
+            const code = String(args.code || '');
+            const explanation = String(args.explanation || 'Execute JavaScript in live app console.');
+            const decision = await requestUserApproval({
+                kind: 'run_app_console',
+                badge: 'CONSOLE EXEC',
+                title: 'Run App Console',
+                explanation,
+                code,
+                signal,
+            });
+            if (!decision.approved) {
+                return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+            }
+            setMood('synthesizing', 'Executing approved console snippet…');
+            const res = await executeAppConsole(code, { explanation });
+            if (res.undoId) lastUndoId = res.undoId;
+            if (res.ok) pushTrace('CONSOLE');
+            return res;
+        }
+        if (name === 'create_temp_mod') {
+            const codePreview = [
+                args.css ? `/* CSS */\n${args.css}` : '',
+                args.js ? `// JS\n${args.js}` : '',
+                args.cleanupJs ? `// Cleanup JS\n${args.cleanupJs}` : '',
+            ].filter(Boolean).join('\n\n');
+            const decision = await requestUserApproval({
+                kind: 'create_temp_mod',
+                badge: 'RUNTIME MOD',
+                title: `Mod · ${args.name || 'Mod'}`,
+                explanation: String(args.description || 'Apply runtime UI/behavior mod. Choose Approve & Run (this session) or Approve & Pin (persists across reloads).'),
+                code: codePreview,
+                signal,
+            });
+            if (!decision.approved) {
+                return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+            }
+            const shouldPin = Boolean(decision.pin || args.pinned);
+            setMood('synthesizing', shouldPin ? 'Pinning & applying mod…' : 'Applying session mod…');
+            const res = await createTempMod({ ...args, pinned: shouldPin });
+            syncModsPill();
+            if (res.ok) pushTrace(shouldPin ? 'PINNED MOD' : 'TEMP MOD');
+            return res;
+        }
+        if (name === 'bulk_import_questions') {
+            const batch = args.batchId ? getOcrBatch(args.batchId) : null;
+            const list = batch ? batch.items : (Array.isArray(args.items) ? args.items : []);
+            const targetSubj = String(args.subject || AppState.currentSubject || 'physics').toUpperCase();
+            const targetChap = String(args.chapter || AppState.currentChapter || 'General');
+            const previewLines = list.slice(0, 8).map((q, idx) =>
+                `${idx + 1}. [${q.type || 'q'}] ${truncateMathSafe(q.extractedText || q.text || '', 96, { inlineOnly: true })}`
+            );
+            if (list.length > 8) previewLines.push(`… and ${list.length - 8} more question(s).`);
+            const decision = await requestUserApproval({
+                kind: 'bulk_import_questions',
+                badge: 'BULK IMPORT',
+                title: `Import ${list.length} Question(s) → ${targetSubj} · ${targetChap}`,
+                explanation: args.studyTag
+                    ? `One-shot import of ${list.length} question(s) into ${targetSubj} / ${targetChap} tagged "${args.studyTag}".`
+                    : `One-shot import of ${list.length} question(s) into ${targetSubj} / ${targetChap}.`,
+                code: previewLines.join('\n'),
+                signal,
+            });
+            if (!decision.approved) {
+                return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+            }
+            setMood('synthesizing', `Importing ${list.length} question(s)…`);
+            const res = await bulkImportQuestions(args);
+            if (res.undoId) lastUndoId = res.undoId;
+            if (res.ok) pushTrace(`IMPORT · ${res.importedCount}`);
+            return res;
+        }
         if (name === 'query_bank') {
             const qr = executeQuery({ ...DEFAULT_FILTERS, intent: 'find_questions', ...args }, snapshot);
             const lim = Math.min(30, Math.max(1, Number(args.limit) || 15));
             const rows = (qr.rows || []).slice(0, lim);
             surfacedRows = rows;
+            pushTrace('BANK QUERY');
             return {
                 headline: qr.headline,
                 aggregates: qr.aggregates,
@@ -2365,6 +2810,7 @@ async function runAgentTurn(prompt, snapshot, signal) {
         if (name === 'get_telemetry') {
             const intent = TELEMETRY_DOMAIN_INTENT[args.domain] || 'heartbeat_status';
             const qr = executeQuery({ ...DEFAULT_FILTERS, intent }, snapshot);
+            pushTrace(`TELEMETRY · ${String(args.domain || 'heartbeat').toUpperCase()}`);
             return {
                 headline: qr.headline,
                 subtitle: qr.subtitle,
@@ -2381,30 +2827,44 @@ async function runAgentTurn(prompt, snapshot, signal) {
         }
         if (name === 'prepare_blitz_preview') {
             pendingBlitz = buildBlitzPlanFromIds(args.questionIds, args.title, (Number(args.durationMinutes) || 0) * 60, snapshot, prompt);
+            pushTrace('BLITZ');
             return { ok: true, count: pendingBlitz.questions.length };
         }
         if (name === 'inspect_question') {
+            pushTrace('INSPECT');
             return await executeChubbyAction({ tier: 1, kind: 'inspect_question', questionId: args.questionId });
         }
-        const fast = { tier: ['toggle_sleep_seal', 'bulk_tag_questions', 'tag_questions', 'set_chapter_weight', 'set_exam_date'].includes(name) ? 2 : 1, kind: name, ...args };
-        if (fast.tier === 2) {
-            fast.title = fast.title || name.replace(/_/g, ' ');
-            fast.summary = fast.summary || `Run ${name.replace(/_/g, ' ')}. Undo available for 10s.`;
-            pendingTier2 = fast;
-            return { pending_user_confirmation: true };
+
+        const isGated = GATED_AGENT_TOOLS.has(name);
+        const fast = { tier: isGated ? 2 : 1, kind: name, ...args };
+        if (isGated) {
+            const decision = await requestUserApproval({
+                kind: name,
+                badge: 'STATE EDIT',
+                title: name.replace(/_/g, ' ').toUpperCase(),
+                explanation: `Run ${name.replace(/_/g, ' ')} with args: ${JSON.stringify(args || {}).slice(0, 200)}`,
+                code: JSON.stringify(args || {}, null, 2),
+                signal,
+            });
+            if (!decision.approved) {
+                return { ok: false, approved: false, message: decision.aborted ? 'Aborted.' : 'User denied permission.' };
+            }
         }
         const r = await executeChubbyAction(fast);
-        return { ok: r.ok, summary: r.summary };
+        if (r.undoId) lastUndoId = r.undoId;
+        if (r.ok) pushTrace(name.toUpperCase().replace(/_/g, ' '));
+        return { ok: r.ok, summary: r.summary, undoId: r.undoId || null };
     };
 
     const out = await runHydrogenAgentLoop(
         AppState.geminiApiKey,
         systemText,
         prompt,
-        CHUBBY_TOOL_DECLARATIONS,
+        CHUBBY_AGENT_TOOL_DECLARATIONS,
         exec,
         {
             signal,
+            maxTurns: 8,
             conversationHistory: _sessionTurns,
             onStatus: (toolName) => setMood('synthesizing', `TOOL · ${String(toolName || '').toUpperCase().replace(/_/g, ' ')}`),
         }
@@ -2416,13 +2876,27 @@ async function runAgentTurn(prompt, snapshot, signal) {
         if (_sessionTurns.length > 12) _sessionTurns = _sessionTurns.slice(-12);
     }
 
+    if (attachedImages.length > 0) {
+        _attachedImages = [];
+        renderAttachmentsBar();
+    }
+
     const id = `agent_${Date.now()}`;
     if (pendingBlitz && pendingBlitz.questions.length) {
         _activeResult = { id, prompt, lane: 'blitz-preview', blitzPlan: pendingBlitz };
-    } else if (pendingTier2) {
-        _activeResult = { id, prompt, lane: 'action', action: pendingTier2, state: 'pending', summary: pendingTier2.summary, agentText: out.text, rows: surfacedRows };
     } else if (out.text || out.toolCalls.length) {
-        _activeResult = { id, prompt, lane: 'action', action: { title: 'CHUBBY' }, state: 'done', summary: '', agentText: out.text || out.toolCalls.map(t => t.result && t.result.summary).filter(Boolean).join(' '), rows: surfacedRows };
+        _activeResult = {
+            id,
+            prompt,
+            lane: 'action',
+            action: { title: 'HYDROGEN AGENT' },
+            state: 'done',
+            summary: '',
+            agentText: out.text || out.toolCalls.map(t => t.result && t.result.summary).filter(Boolean).join(' '),
+            rows: surfacedRows,
+            undoId: lastUndoId,
+            toolTrace,
+        };
     } else {
         return false;
     }
@@ -2487,9 +2961,16 @@ async function openSessionFromPlanBlock(subjectOrAll, snapshotOverride = null) {
 }
 
 async function runAskPrompt(rawPrompt, opts = {}) {
-    const prompt = String(rawPrompt || '').trim();
+    let prompt = String(rawPrompt || '').trim();
+    const attachedSnapshot = [..._attachedImages];
+    if (!prompt && attachedSnapshot.length > 0) {
+        prompt = 'OCR attached photos and bulk import them.';
+    }
     if (!prompt) return;
 
+    if (_pendingApproval) {
+        resolvePendingApproval(false, { aborted: true });
+    }
     if (_abortController) {
         try { _abortController.abort(); } catch (_) {}
     }
@@ -2502,7 +2983,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
     if (miniAskBtn) miniAskBtn.disabled = true;
 
     try {
-        setMood('routing', 'Scanning question bank…');
+        setMood('routing', attachedSnapshot.length > 0 ? 'Preparing attached photos…' : 'Scanning question bank…');
         const snapshot = await buildDataSnapshot(prompt);
 
         const activeContext = (_activePlan || _sessionTurns.length > 0)
@@ -2514,6 +2995,32 @@ async function runAskPrompt(rawPrompt, opts = {}) {
                 lastPrompt: _activeResult?.prompt || '',
             }
             : null;
+
+        // Hydrogen-first Agentic Mode (default when online + API key present)
+        if (!opts.forcedFilters && _agentMode === 'agent' && AppState.geminiApiKey && !isOfflineNow()) {
+            if (attachedSnapshot.length === 0) {
+                const blitzPlan = parseBlitzCommand(prompt, _workingSet, snapshot);
+                if (blitzPlan) {
+                    _activeResult = {
+                        id: `blitz_prev_${Date.now()}`,
+                        prompt,
+                        lane: 'blitz-preview',
+                        blitzPlan,
+                    };
+                    renderActiveResult();
+                    setMood(blitzPlan.questions.length ? 'exact' : 'error', blitzPlan.questions.length ? '' : 'No matching questions found');
+                    return;
+                }
+                const fast = parseFastAction(prompt, _workingSet, snapshot);
+                if (fast && (fast.tier === 3 || (fast.tier === 1 && fast.kind !== 'blitz_preview'))) {
+                    await handleFastAction(fast, prompt, snapshot);
+                    return;
+                }
+            }
+            setMood('synthesizing', 'Hydrogen Agent thinking…');
+            const handled = await runAgentTurn(prompt, snapshot, signal, { attachedImages: attachedSnapshot });
+            if (handled) return;
+        }
 
         // Handle explicit active-plan launch replies BEFORE standalone command parsing ("yes start chemistry")
         if (!opts.forcedFilters && _activePlan) {
@@ -2844,6 +3351,16 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             _activeResult.isStreaming = false;
             _activeResult.synthError = msg;
             renderActiveResult();
+        } else {
+            _activeResult = {
+                id: `err_${Date.now()}`,
+                prompt,
+                lane: 'action',
+                action: { title: 'CHUBBY' },
+                state: 'refused',
+                summary: msg,
+            };
+            renderActiveResult();
         }
         setMood(err && err.code === 'OFFLINE' ? 'offline' : 'error', msg.slice(0, 72));
     } finally {
@@ -2882,6 +3399,8 @@ function switchChubbyTab(tab) {
         _activeTab = 'tags';
     } else if (tab === 'logbook') {
         _activeTab = 'logbook';
+    } else if (tab === 'mods') {
+        _activeTab = 'mods';
     } else {
         _activeTab = 'ask';
     }
@@ -2889,35 +3408,63 @@ function switchChubbyTab(tab) {
     const askPane = document.getElementById('chubby-ask-pane');
     const tagsPane = document.getElementById('chubby-tags-pane');
     const logPane = document.getElementById('chubby-logbook-pane');
+    const modsPane = document.getElementById('chubby-mods-pane');
     const askBtn = document.getElementById('chubby-tab-ask');
     const tagsBtn = document.getElementById('chubby-tab-tags');
     const logBtn = document.getElementById('chubby-tab-logbook');
+    const modsBtn = document.getElementById('chubby-tab-mods');
 
     if (askPane) askPane.hidden = (_activeTab !== 'ask');
     if (tagsPane) tagsPane.hidden = (_activeTab !== 'tags');
     if (logPane) logPane.hidden = (_activeTab !== 'logbook');
+    if (modsPane) modsPane.hidden = (_activeTab !== 'mods');
 
     if (askBtn) askBtn.classList.toggle('is-active', _activeTab === 'ask');
     if (tagsBtn) tagsBtn.classList.toggle('is-active', _activeTab === 'tags');
     if (logBtn) logBtn.classList.toggle('is-active', _activeTab === 'logbook');
+    if (modsBtn) modsBtn.classList.toggle('is-active', _activeTab === 'mods');
 
     if (_activeTab === 'tags') renderTagsPane();
     else if (_activeTab === 'logbook') {
         _reconcileStalePracticesInState();
         void renderLogbook();
+    } else if (_activeTab === 'mods') {
+        renderModsPane();
     }
 }
 
 function bindOverlayEvents(ov) {
     document.getElementById('chubby-close-btn')?.addEventListener('click', () => closeChubby());
     document.getElementById('chubby-wake-toggle')?.addEventListener('click', () => toggleWakeWord());
+    document.getElementById('chubby-mode-toggle')?.addEventListener('click', () => {
+        _agentMode = _agentMode === 'agent' ? 'classic' : 'agent';
+        try { localStorage.setItem(AGENT_MODE_PREF_KEY, _agentMode); } catch (_) {}
+        syncAgentModeUi();
+    });
+    document.getElementById('chubby-mods-pill')?.addEventListener('click', async () => {
+        if (isModSafeMode()) {
+            switchChubbyTab('mods');
+            return;
+        }
+        const activeSession = listTempMods().filter(m => m.enabled && !m.pinned);
+        if (activeSession.length > 0) {
+            const res = await clearAllTempMods({ includePinned: false });
+            syncModsPill();
+            setMood('exact', res.removed ? `Cleared ${res.removed} session mod(s)` : '');
+        } else {
+            switchChubbyTab('mods');
+        }
+    });
     document.getElementById('chubby-new-btn')?.addEventListener('click', () => {
+        if (_pendingApproval) resolvePendingApproval(false, { aborted: true });
         _activeResult = null;
         _prevFilters = null;
         _workingSet = null;
         _sessionTurns = [];
         _activePlan = null;
         _planGridSubject = 'all';
+        _attachedImages = [];
+        renderAttachmentsBar();
         const inp = document.getElementById('chubby-input');
         if (inp) inp.value = '';
         syncPromptHasText();
@@ -2955,9 +3502,36 @@ function bindOverlayEvents(ov) {
         switchChubbyTab('tags');
     });
     document.getElementById('chubby-tab-logbook')?.addEventListener('click', () => switchChubbyTab('logbook'));
+    document.getElementById('chubby-tab-mods')?.addEventListener('click', () => switchChubbyTab('mods'));
 
     const form = document.getElementById('chubby-prompt-form');
     const input = document.getElementById('chubby-input');
+    const photoBtn = document.getElementById('chubby-photo-btn');
+    const photoInput = document.getElementById('chubby-photo-input');
+    const attachBar = document.getElementById('chubby-attachments-bar');
+    if (photoBtn && photoInput) {
+        photoBtn.addEventListener('click', () => {
+            try { photoInput.click(); } catch (_) {}
+        });
+        photoInput.addEventListener('change', async () => {
+            if (photoInput.files && photoInput.files.length > 0) {
+                await addAttachedImageFiles(photoInput.files);
+                photoInput.value = '';
+            }
+        });
+    }
+    if (attachBar) {
+        attachBar.addEventListener('click', (e) => {
+            const rm = e.target.closest('[data-remove-attach]');
+            if (!rm) return;
+            const idx = Number(rm.getAttribute('data-remove-attach'));
+            if (Number.isInteger(idx) && idx >= 0 && idx < _attachedImages.length) {
+                _attachedImages.splice(idx, 1);
+                renderAttachmentsBar();
+                syncPromptHasText();
+            }
+        });
+    }
     if (input) {
         input.addEventListener('focus', () => {
             if (_mood === 'idle') setMood('listening');
@@ -2966,8 +3540,30 @@ function bindOverlayEvents(ov) {
             if (_mood === 'listening') setMood('idle');
         });
         input.addEventListener('input', syncPromptHasText);
+        input.addEventListener('paste', async (e) => {
+            const items = Array.from(e.clipboardData?.items || []);
+            const imgFiles = items.filter(it => it.kind === 'file' && String(it.type || '').startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
+            if (imgFiles.length > 0) {
+                e.preventDefault();
+                await addAttachedImageFiles(imgFiles);
+            }
+        });
     }
     if (form && input) {
+        form.addEventListener('dragover', (e) => {
+            if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+                e.preventDefault();
+                form.classList.add('is-dragover');
+            }
+        });
+        form.addEventListener('dragleave', () => form.classList.remove('is-dragover'));
+        form.addEventListener('drop', async (e) => {
+            form.classList.remove('is-dragover');
+            if (e.dataTransfer?.files?.length) {
+                e.preventDefault();
+                await addAttachedImageFiles(e.dataTransfer.files);
+            }
+        });
         form.addEventListener('submit', (e) => {
             e.preventDefault();
             syncPromptHasText();
@@ -3035,6 +3631,55 @@ function bindOverlayEvents(ov) {
     });
 
     ov.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-perm-approve-pin]')) { resolvePendingApproval(true, { pin: true }); return; }
+        if (e.target.closest('[data-perm-approve]')) { resolvePendingApproval(true); return; }
+        if (e.target.closest('[data-perm-deny]')) { resolvePendingApproval(false); return; }
+        if (e.target.closest('#chubby-safemode-toggle')) {
+            await setModSafeMode(!isModSafeMode());
+            syncModsPill();
+            renderModsPane();
+            return;
+        }
+        if (e.target.closest('#chubby-mods-disable-all')) {
+            await disableAllMods();
+            syncModsPill();
+            renderModsPane();
+            return;
+        }
+        if (e.target.closest('#chubby-mods-clear-session')) {
+            await clearAllTempMods({ includePinned: false });
+            syncModsPill();
+            renderModsPane();
+            return;
+        }
+        const modToggleBtn = e.target.closest('[data-mod-toggle]');
+        if (modToggleBtn) {
+            const mid = modToggleBtn.getAttribute('data-mod-toggle');
+            const res = await toggleModEnabled(mid);
+            syncModsPill();
+            renderModsPane();
+            if (!res.ok && res.error) setMood('error', res.error.slice(0, 72));
+            return;
+        }
+        const modPinBtn = e.target.closest('[data-mod-pin]');
+        if (modPinBtn) {
+            const mid = modPinBtn.getAttribute('data-mod-pin');
+            const existing = listTempMods().find(m => m.id === mid);
+            if (existing) {
+                if (existing.pinned) await unpinMod(mid);
+                else await pinMod(mid);
+                syncModsPill();
+                renderModsPane();
+            }
+            return;
+        }
+        const modDelBtn = e.target.closest('[data-mod-del]');
+        if (modDelBtn) {
+            await removeTempMod(modDelBtn.getAttribute('data-mod-del'));
+            syncModsPill();
+            renderModsPane();
+            return;
+        }
         if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
         if (e.target.closest('[data-action-dismiss]')) { _activeResult = null; renderActiveResult(); return; }
         const undoBtn = e.target.closest('[data-action-undo]');
@@ -3751,6 +4396,9 @@ function bindMiniEvents(mini) {
     const reply = document.getElementById('chubby-mini-reply');
     if (reply) {
         reply.addEventListener('click', async (e) => {
+            if (e.target.closest('[data-perm-approve-pin]')) { resolvePendingApproval(true, { pin: true }); return; }
+            if (e.target.closest('[data-perm-approve]')) { resolvePendingApproval(true); return; }
+            if (e.target.closest('[data-perm-deny]')) { resolvePendingApproval(false); return; }
             if (e.target.closest('[data-mini-expand]')) { expandMiniToFull(); return; }
             if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
             if (e.target.closest('[data-action-dismiss]')) { _activeResult = null; renderActiveResult(); return; }
@@ -4012,6 +4660,9 @@ export async function openMiniChubby(opts = {}) {
 }
 
 export function closeMiniChubby(opts = {}) {
+    if (!opts.preserveResult && _pendingApproval) {
+        resolvePendingApproval(false, { aborted: true });
+    }
     if (!opts.preserveResult && _abortController) {
         try { _abortController.abort(); } catch (_) {}
         _abortController = null;
@@ -4126,6 +4777,9 @@ export async function openChubby(opts = {}) {
 }
 
 export function closeChubby() {
+    if (_pendingApproval) {
+        resolvePendingApproval(false, { aborted: true });
+    }
     if (_abortController) {
         try { _abortController.abort(); } catch (_) {}
         _abortController = null;
@@ -4481,7 +5135,17 @@ function installGlobalTriggers() {
         }
     } catch (_) {}
 
+    document.addEventListener('jmax:temp-mods-changed', () => {
+        syncModsPill();
+        if (_isOpen && _activeTab === 'mods') renderModsPane();
+    });
+
     window.addEventListener('jmax:wipe', () => {
+        if (_pendingApproval) resolvePendingApproval(false, { aborted: true });
+        void wipePinnedMods();
+        _attachedImages = [];
+        renderAttachmentsBar();
+        syncModsPill();
         _history = [];
         _historyLoaded = true;
         _noticeAck = false;
@@ -4537,14 +5201,69 @@ export const Chubby = {
     getHistory: async () => { await loadHistory(); return [..._history]; },
     setMood,
     poke: () => { _ferro.pokeAt = performance.now() / 1000; },
+    setAgentMode: (mode) => {
+        _agentMode = mode === 'classic' ? 'classic' : 'agent';
+        try { localStorage.setItem(AGENT_MODE_PREF_KEY, _agentMode); } catch (_) {}
+        syncAgentModeUi();
+        return _agentMode;
+    },
+    getAgentMode: () => _agentMode,
+    getTempMods: () => listTempMods(),
+    clearTempMods: async (opts = {}) => {
+        const res = await clearAllTempMods(opts);
+        syncModsPill();
+        return res;
+    },
+    pinMod: async (id) => {
+        const res = await pinMod(id);
+        syncModsPill();
+        return res;
+    },
+    unpinMod: async (id) => {
+        const res = await unpinMod(id);
+        syncModsPill();
+        return res;
+    },
+    toggleModEnabled: async (id, enabled = null) => {
+        const res = await toggleModEnabled(id, enabled);
+        syncModsPill();
+        return res;
+    },
+    isModSafeMode,
+    setModSafeMode: async (enabled, opts) => {
+        const res = await setModSafeMode(enabled, opts);
+        syncModsPill();
+        return res;
+    },
+    bootPinnedMods: async () => {
+        const res = await bootPinnedMods();
+        syncModsPill();
+        return res;
+    },
+    attachImagesForTest: (images) => {
+        _attachedImages = (Array.isArray(images) ? images : []).slice(0, 12).map((img, i) => ({
+            id: `test_img_${i}`,
+            name: String(img?.name || `photo_${i + 1}.png`),
+            mimeType: String(img?.mimeType || 'image/png'),
+            dataUrl: String(img?.dataUrl || ''),
+            sizeKb: Number(img?.sizeKb) || 12,
+        })).filter(x => x.dataUrl);
+        renderAttachmentsBar();
+        syncPromptHasText();
+        return _attachedImages.length;
+    },
 };
 
 if (typeof window !== 'undefined') {
     window.Chubby = Chubby;
     installGlobalTriggers();
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => { ensureMounted(); }, { once: true });
-    } else {
+    const bootChubby = () => {
         ensureMounted();
+        void bootPinnedMods().then(() => syncModsPill());
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootChubby, { once: true });
+    } else {
+        bootChubby();
     }
 }

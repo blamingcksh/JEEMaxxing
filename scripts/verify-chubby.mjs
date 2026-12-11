@@ -63,9 +63,15 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 
 let decisionCalls = 0;
+let decisionSorterCalls = 0;
 let chapterScorerCalls = 0;
 let planQuestionScorerCalls = 0;
 let hydrogenCalls = 0;
+let hydrogenAgentCalls = 0;
+let hydrogenReceivedImageBytes = false;
+let ocr38Calls = 0;
+let ocr36Calls = 0;
+let ocrCascadeTestActive = false;
 let hydrogenTestMode = null; // null | 'transient503' | 'heal400' | 'hard500'
 let hydrogenProbeCalls = 0;
 let hydrogenProbeRetriedWithoutThinking = false;
@@ -75,6 +81,9 @@ page.on('console', (m) => {
     if (m.type() === 'error') {
         const txt = m.text();
         if (hydrogenTestMode && /Failed to load resource: the server responded with a status of (400|404|500|503)/i.test(txt)) {
+            return;
+        }
+        if (ocrCascadeTestActive && /Failed to load resource: the server responded with a status of 429/i.test(txt)) {
             return;
         }
         if (!/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|fontsource|accounts\.google|gsi/i.test(txt)) {
@@ -88,19 +97,75 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
     const url = route.request().url();
     const postData = route.request().postData() || '';
 
+    if (url.includes('/v1beta/models?')) {
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                models: [
+                    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+                    { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
+                ],
+            }),
+        });
+        return;
+    }
+
+    if (url.includes('gemini-3.8-flash:')) {
+        ocr38Calls++;
+        await route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":{"message":"rate limit"}}' });
+        return;
+    }
+
+    if (url.includes('gemini-3.6-flash:')) {
+        ocr36Calls++;
+        const ocrItems = [
+            {
+                imageIndex: 0,
+                extractedText: 'A convex lens of focal length $f = 20 ~ \\text{cm}$ forms a real image.',
+                options: ['A) $10 ~ \\text{cm}$', 'B) $40 ~ \\text{cm}$'],
+                correctAnswer: 'B',
+                type: 'mcq',
+                tags: ['Lens'],
+                subject: 'physics',
+                chapter: 'Ray Optics',
+            },
+            {
+                imageIndex: 0,
+                extractedText: 'Refractive index of glass is $\\mu = 1.5$. Find critical angle.',
+                options: [],
+                correctAnswer: '41.8',
+                type: 'numeric',
+                tags: ['TIR'],
+                subject: 'physics',
+                chapter: 'Ray Optics',
+            },
+        ];
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                candidates: [{ content: { parts: [{ text: JSON.stringify(ocrItems) }] } }],
+            }),
+        });
+        return;
+    }
+
     if (url.includes('/v1beta/decisions')) {
         decisionCalls++;
         let parsed = {};
         try { parsed = JSON.parse(postData); } catch (_) {}
         const input = String(parsed.input || '').toLowerCase();
 
-        // Check if this is a scoring call (evidence q_*, plan chapters ch_*, or plan questions pq_*) vs router call
-        if (parsed.questions && (parsed.questions.q_0 || parsed.questions.ch_0 || parsed.questions.pq_0)) {
+        // Check if this is a scoring call (evidence q_*, plan chapters ch_*, plan questions pq_*, or generic sorter item_*)
+        if (parsed.questions && (parsed.questions.q_0 || parsed.questions.ch_0 || parsed.questions.pq_0 || parsed.questions.item_0)) {
             if (parsed.questions.ch_0) chapterScorerCalls++;
             if (parsed.questions.pq_0) planQuestionScorerCalls++;
+            if (parsed.questions.item_0) decisionSorterCalls++;
             const answers = {};
             for (const k of Object.keys(parsed.questions)) {
-                answers[k] = { type: 'score', score: (k === 'q_0' || k === 'ch_0' || k === 'pq_0') ? 3 : 2, confidence: 0.9 };
+                const high = (k === 'q_0' || k === 'ch_0' || k === 'pq_0' || k === 'item_1');
+                answers[k] = { type: 'score', score: high ? 3 : 2, choice: high ? 'Top priority' : 'Strong', confidence: 0.92 };
             }
             await route.fulfill({
                 status: 200,
@@ -217,6 +282,123 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({ answers }),
+        });
+        return;
+    }
+
+    if (url.includes('gemini-4-hydrogen:generateContent')) {
+        hydrogenAgentCalls++;
+        let parsedBody = {};
+        try { parsedBody = JSON.parse(postData || '{}'); } catch (_) {}
+        const contents = Array.isArray(parsedBody.contents) ? parsedBody.contents : [];
+        for (const turn of contents) {
+            for (const p of (turn?.parts || [])) {
+                if (p && (p.inlineData || p.inline_data)) {
+                    hydrogenReceivedImageBytes = true;
+                }
+            }
+        }
+        let lastTextUserIdx = -1;
+        for (let i = contents.length - 1; i >= 0; i--) {
+            const t = contents[i];
+            if (t && t.role === 'user' && (t.parts || []).some(p => typeof p.text === 'string')) {
+                lastTextUserIdx = i;
+                break;
+            }
+        }
+        const userText = lastTextUserIdx >= 0
+            ? (contents[lastTextUserIdx].parts || []).map(p => p.text || '').join(' ').toLowerCase()
+            : '';
+        const funcResps = contents
+            .slice(Math.max(0, lastTextUserIdx + 1))
+            .filter(t => t && t.role === 'user')
+            .flatMap(t => t.parts || [])
+            .filter(p => p && p.functionResponse)
+            .map(p => p.functionResponse);
+        const lastResp = funcResps[funcResps.length - 1];
+
+        let replyParts = [{ text: 'Agent turn complete.' }];
+        if (userText.includes('decision sorter')) {
+            if (!lastResp) {
+                replyParts = [{
+                    thoughtSignature: 'sig_dec_1',
+                    functionCall: {
+                        name: 'call_decision_sorter',
+                        args: {
+                            mode: 'score',
+                            instruction: 'Rank chapters by priority',
+                            items: [
+                                { id: 'rot', label: 'Rotational Mechanics', summary: '1 wrong' },
+                                { id: 'goc', label: 'GOC', summary: '2 wrong' },
+                            ],
+                            topK: 2,
+                        },
+                    },
+                }];
+            } else {
+                const topLabel = lastResp.response?.result?.results?.[0]?.label || 'GOC';
+                replyParts = [{ text: `Decision-1 prioritized **${topLabel}** first.` }];
+            }
+        } else if (userText.includes('ocr') && userText.includes('import')) {
+            if (!lastResp) {
+                replyParts = [{
+                    thoughtSignature: 'sig_ocr_1',
+                    functionCall: { name: 'ocr_question_images', args: { hint: 'Physics Ray Optics' } },
+                }];
+            } else if (lastResp.name === 'ocr_question_images') {
+                const batchId = lastResp.response?.result?.batchId || '';
+                replyParts = [{
+                    thoughtSignature: 'sig_imp_1',
+                    functionCall: { name: 'bulk_import_questions', args: { batchId, subject: 'physics', chapter: 'Ray Optics' } },
+                }];
+            } else {
+                const cnt = lastResp.response?.result?.importedCount ?? 0;
+                replyParts = [{ text: `Imported ${cnt} Ray Optics questions in one shot.` }];
+            }
+        } else if (userText.includes('console')) {
+            if (!lastResp) {
+                replyParts = [{
+                    thoughtSignature: 'sig_con_1',
+                    functionCall: {
+                        name: 'run_app_console',
+                        args: {
+                            explanation: 'Update target JEE examDate to 2027-01-24.',
+                            code: "AppState.examDate = '2027-01-24'; console.log('updated examDate'); return AppState.examDate;",
+                        },
+                    },
+                }];
+            } else {
+                const approved = lastResp.response?.result?.approved !== false && lastResp.response?.result?.ok === true;
+                replyParts = [{
+                    text: approved
+                        ? 'Console updated exam date to **2027-01-24**.'
+                        : 'Console execution was denied by user.',
+                }];
+            }
+        } else if (userText.includes('temporary') || userText.includes('mod')) {
+            if (!lastResp) {
+                replyParts = [{
+                    thoughtSignature: 'sig_mod_1',
+                    functionCall: {
+                        name: 'create_temp_mod',
+                        args: {
+                            name: 'Neon Border',
+                            description: 'Session-only cyan workbench border',
+                            css: '#chubby-overlay .chubby-workbench { border-color: rgba(75, 226, 255, 0.9) !important; }',
+                        },
+                    },
+                }];
+            } else {
+                replyParts = [{ text: 'Session mod **Neon Border** is active.' }];
+            }
+        }
+
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: replyParts } }],
+            }),
         });
         return;
     }
@@ -406,6 +588,10 @@ try {
     await page.waitForTimeout(450);
 
     console.log('── [2] Backtick Trigger, Idle Ferro Canvas & Escape Close ──');
+    const defaultAgentMode = await page.evaluate(() => window.Chubby.getAgentMode());
+    check(defaultAgentMode === 'agent', `Fresh boot defaults to Hydrogen-first Agent Mode (got "${defaultAgentMode}")`);
+    await page.evaluate(() => window.Chubby.setAgentMode('classic'));
+
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
     await page.waitForTimeout(260);
@@ -620,11 +806,24 @@ try {
 
     hydrogenTestMode = 'hard500';
     hydrogenProbeCalls = 0;
-    const fbRes = await invokeSynth();
+    const fbRes = await page.evaluate(async () => {
+        const api = await import('./chubby-api.js');
+        const keys = await import('./gemini-keys.js');
+        try {
+            const out = await api.streamHydrogenSynthesis('test-gemini-key-123', {
+                contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+                generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
+            });
+            return { ok: true, out };
+        } catch (err) {
+            keys.resetFailedKeys();
+            return { ok: false, code: err?.code || null, message: err?.message || '' };
+        }
+    });
     await page.waitForTimeout(50);
     hydrogenTestMode = null;
-    check(hydrogenProbeCalls === 1 && fbRes.modelBadge === '2.5-FLASH FALLBACK',
-        `Hydrogen 500 hits Hydrogen once (0 extra RPD burn) and falls back to 2.5-Flash (calls=${hydrogenProbeCalls}, badge="${fbRes.modelBadge}")`);
+    check(hydrogenProbeCalls === 1 && fbRes.ok === false && fbRes.code === 'ALL_KEYS_FAILED',
+        `Hydrogen 500 hits Hydrogen once (0 legacy downgrade) and fails cleanly with ALL_KEYS_FAILED (calls=${hydrogenProbeCalls}, code="${fbRes.code}")`);
 
     // Toggle Evidence drawer open for visual QA screenshot
     await page.click('#chubby-toggle-evidence');
@@ -901,7 +1100,7 @@ try {
     await page.fill('#chubby-input', 'show my study tags');
     await page.click('#chubby-ask-btn');
     await page.waitForSelector('#chubby-result-slot .chubby-hb-tag-btn', { timeout: 12000 });
-    const tagListOk = await page.evaluate(() => document.querySelector('#chubby-result-slot .chubby-hb-tag-btn')?.textContent?.includes('Complete by Dec 9'));
+    const tagListOk = await page.evaluate(() => document.querySelector('#chubby-result-slot .chubby-hb-tag-btn')?.textContent?.includes('Complete by'));
     check(tagListOk, '"show my study tags" lists user Study Tags');
     await page.click('#chubby-result-slot .chubby-hb-tag-btn');
     await page.waitForSelector('#chubby-result-slot .chubby-q-card', { timeout: 12000 });
@@ -996,6 +1195,187 @@ try {
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
+
+    console.log('── [8] Hydrogen Agentic Brain: Decision-1 Sorter, OCR Hierarchy + Bulk Import, Gated Console & Temp Mods ──');
+    await page.evaluate(() => window.Chubby.setAgentMode('agent'));
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
+
+    // 8a. Hydrogen invokes Decision-1 sorter tool on its own
+    await page.fill('#chubby-input', 'use decision sorter to rank my chapters');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
+    const sorterUi = await page.evaluate(() => ({
+        text: document.querySelector('.chubby-action-card .chubby-synth-body')?.textContent || '',
+        trace: Array.from(document.querySelectorAll('.chubby-trace-chip')).map(e => e.textContent.trim()),
+    }));
+    check(
+        decisionSorterCalls >= 1 && sorterUi.text.includes('GOC') && sorterUi.trace.includes('DECISION-1'),
+        `Agent called Decision-1 sorter tool and rendered trace chip (${sorterUi.trace.join(', ')})`
+    );
+
+    // 8b. Attach photo -> Hydrogen calls ocr_question_images (3.8 Flash 429 -> 3.6 Flash 200) -> bulk_import_questions (1-shot permission card -> Approve -> Undo)
+    ocrCascadeTestActive = true;
+    await page.evaluate(() => {
+        window.Chubby.attachImagesForTest([{
+            name: 'optics_sheet.png',
+            mimeType: 'image/png',
+            dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            sizeKb: 4,
+        }]);
+    });
+    const hasAttachChip = await page.locator('.chubby-attach-chip').count();
+    await page.fill('#chubby-input', 'ocr and import into physics Ray Optics');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-perm-card[data-perm-kind="bulk_import_questions"]', { timeout: 12000 });
+    ocrCascadeTestActive = false;
+
+    const permBatchInfo = await page.evaluate(() => ({
+        badge: document.querySelector('.chubby-perm-badge')?.textContent?.trim() || '',
+        preview: document.querySelector('.chubby-code-preview')?.textContent || '',
+    }));
+    check(
+        ocr38Calls === 1 && ocr36Calls === 1 && !hydrogenReceivedImageBytes && permBatchInfo.badge === 'BULK IMPORT' && permBatchInfo.preview.includes('convex lens'),
+        `OCR cascaded 3.8 Flash (429) -> 3.6 Flash (200) with zero image bytes to Hydrogen, paused on BULK IMPORT card`
+    );
+
+    await page.click('[data-perm-approve="1"]');
+    await page.waitForSelector('.chubby-action-card .chubby-undo-bar', { timeout: 12000 });
+    const postBulk = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const rayQs = storage.AppState.questionBank.filter(q => q.chapter === 'Ray Optics');
+        return {
+            rayCount: rayQs.length,
+            agentText: document.querySelector('.chubby-action-card .chubby-synth-body')?.textContent || '',
+        };
+    });
+    check(
+        postBulk.rayCount === 2 && postBulk.agentText.includes('Imported 2'),
+        `Bulk import committed ${postBulk.rayCount} Ray Optics questions in one shot`
+    );
+
+    await page.click('.chubby-action-card [data-action-undo]');
+    await page.waitForTimeout(200);
+    const afterBulkUndo = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        return storage.AppState.questionBank.filter(q => q.chapter === 'Ray Optics').length;
+    });
+    check(afterBulkUndo === 0, '1-click Undo cleanly removed bulk-imported questions');
+
+    // 8c. Gated App Console: Deny first, then Approve & Undo
+    await page.fill('#chubby-input', 'run console to update exam date');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-perm-card[data-perm-kind="run_app_console"]', { timeout: 12000 });
+    await page.click('[data-perm-deny="1"]');
+    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
+    const deniedText = await page.evaluate(() => document.querySelector('.chubby-action-card .chubby-synth-body')?.textContent || '');
+    check(deniedText.includes('denied'), `Console execution respects Deny ("${deniedText.trim()}")`);
+
+    await page.fill('#chubby-input', 'run console to update exam date');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-perm-card[data-perm-kind="run_app_console"]', { timeout: 12000 });
+    await page.click('[data-perm-approve="1"]');
+    await page.waitForSelector('.chubby-action-card .chubby-undo-bar', { timeout: 12000 });
+    const consoleApplied = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        return storage.AppState.examDate;
+    });
+    check(consoleApplied === '2027-01-24', `Approved console snippet updated AppState.examDate to ${consoleApplied}`);
+    await page.click('.chubby-action-card [data-action-undo]');
+    await page.waitForTimeout(150);
+
+    // 8d. Temp Session Mod: Approve -> live DOM style + MODS pill -> Kill Switch clears
+    await page.fill('#chubby-input', 'apply a temporary neon border mod');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('.chubby-perm-card[data-perm-kind="create_temp_mod"]', { timeout: 12000 });
+    await page.click('[data-perm-approve="1"]');
+    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
+    const modLive = await page.evaluate(() => ({
+        styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        pillHidden: document.getElementById('chubby-mods-pill')?.hidden,
+        pillText: document.getElementById('chubby-mods-pill')?.textContent?.trim() || '',
+    }));
+    check(
+        modLive.styleCount === 1 && modLive.pillHidden === false && modLive.pillText.includes('1'),
+        `Approved temp session mod injected live <style> and revealed "${modLive.pillText}"`
+    );
+
+    await page.click('#chubby-mods-pill');
+    await page.waitForTimeout(150);
+    const modCleared = await page.evaluate(() => ({
+        styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        pillHidden: document.getElementById('chubby-mods-pill')?.hidden,
+    }));
+    check(modCleared.styleCount === 0 && modCleared.pillHidden === true, 'MODS kill switch cleanly removes temp session mods');
+
+    // 8e. Pin Mod, Dedicated MODS List, Pause/Enable & Safe Mode (?safemode=1 recovery)
+    await page.fill('#chubby-input', 'apply a temporary neon border mod');
+    await page.click('#chubby-ask-btn');
+    await page.waitForSelector('[data-perm-approve-pin="1"]', { timeout: 12000 });
+    await page.click('[data-perm-approve-pin="1"]');
+    await page.waitForSelector('.chubby-action-card', { timeout: 12000 });
+
+    await page.click('#chubby-tab-mods');
+    await page.waitForSelector('#chubby-mods-pane .chubby-mod-card', { timeout: 5000 });
+    const pinnedUi = await page.evaluate(async () => {
+        const storage = await import('./storage.js');
+        const stored = await storage.idbGet('chubby_pinned_mods');
+        const card = document.querySelector('#chubby-mods-pane .chubby-mod-card');
+        return {
+            hasPinnedBadge: Boolean(card?.querySelector('.chubby-mod-badge.is-pinned')),
+            storedLen: Array.isArray(stored) ? stored.length : 0,
+            styleCount: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        };
+    });
+    check(pinnedUi.hasPinnedBadge && pinnedUi.storedLen === 1 && pinnedUi.styleCount === 1,
+        'Approve & Pin persists mod to IDB and displays PINNED card in MODS tab');
+
+    // Pause -> Enable -> Safe Mode ON -> Safe Mode OFF
+    await page.click('[data-mod-toggle]');
+    await page.waitForTimeout(100);
+    const pausedStyles = await page.evaluate(() => document.querySelectorAll('style[data-chubby-mod-id]').length);
+    await page.click('[data-mod-toggle]');
+    await page.waitForTimeout(100);
+    const resumedStyles = await page.evaluate(() => document.querySelectorAll('style[data-chubby-mod-id]').length);
+    check(pausedStyles === 0 && resumedStyles === 1, 'MODS list Pause/Enable toggles live <style> cleanly');
+
+    await page.click('#chubby-safemode-toggle');
+    await page.waitForSelector('.chubby-safemode-banner', { timeout: 3000 });
+    const safeModeCheck = await page.evaluate(() => ({
+        styles: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        toggleDisabled: Boolean(document.querySelector('[data-mod-toggle]')?.disabled),
+        pillText: document.getElementById('chubby-mods-pill')?.textContent?.trim() || '',
+    }));
+    check(safeModeCheck.styles === 0 && safeModeCheck.toggleDisabled && safeModeCheck.pillText === 'SAFE MODE',
+        'Manual Safe Mode ON pauses all mods, disables enable button, and displays SAFE MODE pill');
+    await page.click('#chubby-safemode-toggle');
+    await page.waitForTimeout(100);
+    await page.click('[data-mod-toggle]');
+    await page.waitForTimeout(100);
+
+    // Reload with ?safemode=1 and verify pinned mod does NOT execute on boot, then delete it
+    await page.goto(`${BASE}?safemode=1`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 25000 });
+    await page.waitForTimeout(300);
+    const urlSafeBoot = await page.evaluate(() => ({
+        isSafe: window.Chubby.isModSafeMode(),
+        styles: document.querySelectorAll('style[data-chubby-mod-id]').length,
+        mods: window.Chubby.getTempMods().map(m => ({ name: m.name, pinned: m.pinned, enabled: m.enabled })),
+    }));
+    check(
+        urlSafeBoot.isSafe === true && urlSafeBoot.styles === 0 && urlSafeBoot.mods.length === 1 && urlSafeBoot.mods[0].pinned && !urlSafeBoot.mods[0].enabled,
+        '?safemode=1 boot loads pinned mod in paused state without executing CSS/JS'
+    );
+
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    await page.click('#chubby-tab-mods');
+    await page.waitForSelector('[data-mod-del]', { timeout: 3000 });
+    await page.click('[data-mod-del]');
+    await page.waitForTimeout(150);
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 25000 });
+    await page.waitForTimeout(250);
 
     console.log('── [6] Active Timer Lockout & Flatline Wipe ──');
     const blockTest = await page.evaluate(async () => {

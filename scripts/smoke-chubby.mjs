@@ -696,5 +696,295 @@ console.log('── [13] Pass 4: Decision-1 Plan Scorers, Blueprint, Follow-ups 
         `parseBlitzCommand handles "session" phrasing ("${sessCmd?.title}", dur=${sessCmd?.durationSecs})`);
 }
 
+console.log('── [13] Hydrogen-First Agentic Brain: OCR Hierarchy, Bulk Import, Console, Temp Mods & Decision Sorter ──');
+{
+    const keysMod = await import('../gemini-keys.js');
+    const apiMod = await import('../chubby-api.js');
+    const actionsMod = await import('../chubby-actions.js');
+    const agentMod = await import('../chubby-agent.js');
+    const storageMod = await import('../storage.js');
+
+    // 1. OCR_MODEL_HIERARCHY priority order
+    const ids = keysMod.OCR_MODEL_HIERARCHY.map(t => t.id);
+    ok(
+        ids.length === 7 &&
+        ids[0] === 'gemini-3.8-flash' &&
+        ids[1] === 'gemini-3.6-flash' &&
+        ids[2] === 'gemini-3.5-flash-lite' &&
+        ids[3] === 'gemini-3.1-flash-lite' &&
+        ids[4] === 'gemini-robotics-er-2-preview' &&
+        ids[5] === 'gemma-4-31b-it' &&
+        ids[6] === 'gemma-4-26b-a4b-it',
+        `OCR_MODEL_HIERARCHY preserves exact 7-tier order (${ids.join(' -> ')})`
+    );
+
+    // 2. callOcrHierarchyWithPool cascade + Gemma JSON MIME omission + zero Hydrogen calls
+    const origFetch = globalThis.fetch;
+    const seenUrls = [];
+    const seenBodies = [];
+    try {
+        keysMod.resetFailedKeys();
+        keysMod.resetOcrModelCache();
+        globalThis.fetch = async (url, init = {}) => {
+            seenUrls.push(String(url));
+            seenBodies.push(init.body ? JSON.parse(init.body) : null);
+            if (String(url).includes('gemini-3.8-flash:')) {
+                return new Response('{"error":"rate limit"}', { status: 429 });
+            }
+            if (String(url).includes('gemini-3.6-flash:')) {
+                return new Response(JSON.stringify({
+                    candidates: [{ content: { parts: [{ text: '[{"extractedText":"Find $x$","options":["A) 1","B) 2"],"correctAnswer":"A","type":"mcq"}]' }] } }],
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            return new Response('{"error":"not found"}', { status: 404 });
+        };
+
+        const ocrRes = await keysMod.callOcrHierarchyWithPool(
+            'test-key-ocr-1',
+            [{ text: 'OCR' }, { inline_data: { mime_type: 'image/png', data: 'AAAA' } }],
+            { isJson: true, skipDiscovery: true }
+        );
+        ok(
+            ocrRes.model === 'gemini-3.6-flash' &&
+            seenUrls.some(u => u.includes('gemini-3.8-flash:')) &&
+            !seenUrls.some(u => u.includes('gemini-4-hydrogen')),
+            `callOcrHierarchyWithPool cascades 3.8 Flash (429) -> 3.6 Flash (200) without touching Hydrogen`
+        );
+
+        // Cascade all the way down to Gemma 4 31B and verify responseMimeType is omitted
+        keysMod.resetFailedKeys();
+        seenUrls.length = 0;
+        seenBodies.length = 0;
+        globalThis.fetch = async (url, init = {}) => {
+            seenUrls.push(String(url));
+            seenBodies.push(init.body ? JSON.parse(init.body) : null);
+            if (String(url).includes('gemma-4-31b-it:')) {
+                return new Response(JSON.stringify({
+                    candidates: [{ content: { parts: [{ text: '[{"extractedText":"Mass $m$","options":[]}]' }] } }],
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            return new Response('{"error":"rate limit"}', { status: 429 });
+        };
+        const gemmaRes = await keysMod.callOcrHierarchyWithPool(
+            'test-key-ocr-2',
+            [{ text: 'OCR' }, { inline_data: { mime_type: 'image/png', data: 'AAAA' } }],
+            { isJson: true, skipDiscovery: true }
+        );
+        const gemmaIdx = seenUrls.findIndex(u => u.includes('gemma-4-31b-it:'));
+        const gemmaGenCfg = gemmaIdx >= 0 ? seenBodies[gemmaIdx]?.generationConfig : null;
+        ok(
+            gemmaRes.model === 'gemma-4-31b-it' && gemmaGenCfg && !('responseMimeType' in gemmaGenCfg),
+            'Gemma 4 fallback omits responseMimeType from generationConfig'
+        );
+
+        // 3. callDecisionSorterWithApi score & classify payloads
+        let decisionReqBody = null;
+        globalThis.fetch = async (_url, init = {}) => {
+            decisionReqBody = JSON.parse(init.body || '{}');
+            return new Response(JSON.stringify({
+                answers: {
+                    item_0: { score: 1, choice: 'Low', confidence: 0.7 },
+                    item_1: { score: 3, choice: 'Top priority', confidence: 0.95 },
+                },
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const sortedScore = await apiMod.callDecisionSorterWithApi('test-key-dec', {
+            mode: 'score',
+            instruction: 'Rank chapters by urgency',
+            items: [
+                { id: 'ch0', label: 'Electrostatics', summary: 'acc 85%' },
+                { id: 'ch1', label: 'Rotational Mechanics', summary: 'acc 40%' },
+            ],
+            criteria: ['Low', 'Moderate', 'Strong', 'Top priority'],
+            topK: 2,
+        });
+        ok(
+            decisionReqBody?.questions?.item_0?.type === 'score' &&
+            Array.isArray(decisionReqBody?.questions?.item_0?.criteria) &&
+            sortedScore.engine === 'DECISION-1' &&
+            sortedScore.results[0].id === 'ch1',
+            'callDecisionSorterWithApi sends score criteria and sorts descending by Decision-1 score'
+        );
+
+        const sortedClassify = await apiMod.callDecisionSorterWithApi('test-key-dec', {
+            mode: 'classify',
+            instruction: 'Bucket error reason',
+            items: [{ id: 'q1', label: 'Torque slip' }],
+            options: ['CALC', 'CONCEPT'],
+        });
+        ok(
+            decisionReqBody?.questions?.item_0?.type === 'classify' &&
+            Array.isArray(decisionReqBody?.questions?.item_0?.options) &&
+            sortedClassify.results[0].choice === 'Low',
+            'callDecisionSorterWithApi supports classify mode with options'
+        );
+    } finally {
+        globalThis.fetch = origFetch;
+        keysMod.resetFailedKeys();
+        keysMod.resetOcrModelCache();
+    }
+
+    // 4. App Atlas & Constitution System Prompt
+    const allMap = agentMod.readAppMap('all');
+    const ocrMap = agentMod.readAppMap('ocr');
+    const sysPrompt = agentMod.buildAgentSystemPrompt(
+        { questions: fixtureQuestions, chapters: { physics: ['Rotational Mechanics'] }, studyTags: [] },
+        {
+            attachedImages: [{ name: 'page1.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,SECRETRAWBYTES', sizeKb: 42 }],
+            activeMods: [{ id: 'mod_1', name: 'Compact Grid' }],
+        }
+    );
+    ok(
+        allMap.ok && ocrMap.ok && Array.isArray(ocrMap.details.hierarchy) &&
+        sysPrompt.includes('ANTI-CHEAT') &&
+        sysPrompt.includes('page1.png') &&
+        !sysPrompt.includes('SECRETRAWBYTES') &&
+        sysPrompt.includes('Compact Grid'),
+        'readAppMap & buildAgentSystemPrompt include constitution, image metadata (without raw base64), and active mods'
+    );
+
+    // 5. One-shot bulkImportQuestions + dedupe + Undo
+    storageMod.AppState.questionBank = fixtureQuestions.map(q => ({ ...q }));
+    storageMod.AppState.chapters = { physics: ['Rotational Mechanics', 'Electrostatics'], chemistry: ['GOC'], maths: [] };
+    storageMod.AppState.studyTags = [];
+    storageMod.AppState.examDate = '2027-01-20';
+
+    const impRes = await agentMod.bulkImportQuestions({
+        subject: 'physics',
+        chapter: 'Wave Optics',
+        studyTag: 'Weekend Wave Drill',
+        items: [
+            { extractedText: 'In YDSE, fringe width \\beta = \\frac{\\lambda D}{d}.', options: ['A) 1 mm', 'B) 2 mm'], correctAnswer: 'A', type: 'mcq' },
+            { extractedText: 'Find phase difference at path difference $\\lambda / 4$.', options: [], correctAnswer: '1.57', type: 'numeric' },
+        ],
+    });
+    const impDupe = await agentMod.bulkImportQuestions({
+        subject: 'physics',
+        chapter: 'Wave Optics',
+        items: [
+            { extractedText: 'In YDSE, fringe width \\beta = \\frac{\\lambda D}{d}.', options: ['A) 1 mm', 'B) 2 mm'], correctAnswer: 'A' },
+        ],
+    });
+    ok(
+        impRes.ok && impRes.importedCount === 2 &&
+        impDupe.importedCount === 0 && impDupe.skippedDupes === 1 &&
+        storageMod.AppState.chapters.physics.includes('Wave Optics') &&
+        storageMod.AppState.studyTags.some(t => t.name === 'Weekend Wave Drill' && t.questionIds.length === 2),
+        'bulkImportQuestions imports 2 questions in 1 shot, deduplicates repeats, registers chapter, and applies Study Tag'
+    );
+
+    const undoImp = await actionsMod.undoChubbyAction(impRes.undoId);
+    ok(
+        undoImp.ok &&
+        storageMod.AppState.questionBank.length === fixtureQuestions.length &&
+        !storageMod.AppState.chapters.physics.includes('Wave Optics') &&
+        storageMod.AppState.studyTags.length === 0,
+        'undoChubbyAction cleanly reverts bulk import, new chapter, and study tag'
+    );
+
+    // 6. executeAppConsole (logs, anti-cheat redaction, invariant block, Undo)
+    const consoleRead = await agentMod.executeAppConsole(`
+        const bank = app.getBank();
+        const unsolved = bank.find(q => q.id === 'jee-phys-rot-q3');
+        console.log('read-count=' + bank.length);
+        return { text: unsolved.extractedText, directTry: 'SECRET UNSOLVED PROBLEM TEXT THAT MUST NEVER LEAK TO HYDROGEN' };
+    `, { explanation: 'Inspect bank safely' });
+    ok(
+        consoleRead.ok &&
+        consoleRead.logs[0] === `read-count=${fixtureQuestions.length}` &&
+        consoleRead.result.text === '[REDACTED_UNSOLVED]' &&
+        consoleRead.result.directTry === '[REDACTED_UNSOLVED]',
+        'executeAppConsole captures logs and redacts unsolved question text even on direct output'
+    );
+
+    const consoleRefuse = await agentMod.executeAppConsole(`AppState.elo = { physics: 9999 };`, { explanation: 'Forge ELO' });
+    ok(consoleRefuse.refused === true && consoleRefuse.ok === false, 'executeAppConsole blocks ELO forgery attempts');
+
+    const consoleMut = await agentMod.executeAppConsole(`
+        AppState.examDate = '2027-04-05';
+        return AppState.examDate;
+    `, { explanation: 'Update target exam date' });
+    ok(
+        consoleMut.ok && consoleMut.mutated === true && storageMod.AppState.examDate === '2027-04-05' && Boolean(consoleMut.undoId),
+        'executeAppConsole mutates state and issues Undo token'
+    );
+    await actionsMod.undoChubbyAction(consoleMut.undoId);
+    ok(storageMod.AppState.examDate === '2027-01-20', 'undoChubbyAction reverts console mutation');
+
+    // 7. Temp Session Mod lifecycle
+    let cleanedUp = false;
+    const modRes = await agentMod.createTempMod({
+        name: 'Session Boost',
+        description: 'Pure Node mod lifecycle test',
+        js: 'globalThis.__testModRan = true; return () => { globalThis.__testModCleaned = true; };',
+        cleanupJs: 'globalThis.__testModCleanupJs = true;',
+    });
+    const activeList = agentMod.listTempMods();
+    await agentMod.clearAllTempMods();
+    cleanedUp = Boolean(globalThis.__testModRan && globalThis.__testModCleaned && globalThis.__testModCleanupJs);
+    delete globalThis.__testModRan;
+    delete globalThis.__testModCleaned;
+    delete globalThis.__testModCleanupJs;
+    ok(
+        modRes.ok && activeList.length === 1 && agentMod.listTempMods().length === 0 && cleanedUp,
+        'createTempMod / listTempMods / clearAllTempMods execute JS and cleanup cleanly'
+    );
+
+    // 8. Pin Mods, Pause/Resume & Safe Mode Kill-Switch
+    const pinnedMod = await agentMod.createTempMod({
+        name: 'Pinned Accent',
+        description: 'Persists across reloads',
+        css: '.test-pin { color: cyan; }',
+        js: 'globalThis.__pinRuns = (globalThis.__pinRuns || 0) + 1; return () => { globalThis.__pinUnloaded = (globalThis.__pinUnloaded || 0) + 1; };',
+        pinned: true,
+    });
+    const sessionMod = await agentMod.createTempMod({
+        name: 'Ephemeral Mod',
+        description: 'Session only',
+        css: '.test-sess { color: amber; }',
+        pinned: false,
+    });
+    await agentMod.clearAllTempMods({ includePinned: false });
+    const afterClearSess = agentMod.listTempMods();
+    ok(
+        pinnedMod.ok && sessionMod.ok &&
+        afterClearSess.length === 1 &&
+        afterClearSess[0].id === pinnedMod.id &&
+        afterClearSess[0].pinned === true,
+        'clearAllTempMods({ includePinned: false }) removes session mods while keeping pinned mods'
+    );
+
+    await agentMod.toggleModEnabled(pinnedMod.id, false);
+    const pausedState = agentMod.listTempMods()[0];
+    await agentMod.toggleModEnabled(pinnedMod.id, true);
+    const resumedState = agentMod.listTempMods()[0];
+    ok(
+        pausedState.enabled === false && resumedState.enabled === true && globalThis.__pinRuns === 2 && globalThis.__pinUnloaded === 1,
+        'toggleModEnabled pauses and resumes pinned mod cleanly'
+    );
+
+    await agentMod.setModSafeMode(true);
+    const blockedUnderSafe = await agentMod.createTempMod({ name: 'Blocked Mod', css: 'body{}' });
+    const blockedEnable = await agentMod.toggleModEnabled(pinnedMod.id, true);
+    ok(
+        agentMod.isModSafeMode() === true &&
+        agentMod.listTempMods()[0].enabled === false &&
+        blockedUnderSafe.safeModeBlocked === true &&
+        blockedEnable.safeModeBlocked === true,
+        'Safe Mode pauses active mods and blocks new/enabling mods'
+    );
+
+    await agentMod.setModSafeMode(false);
+    await agentMod.unpinMod(pinnedMod.id);
+    const unpinnedState = agentMod.listTempMods()[0];
+    await agentMod.wipePinnedMods();
+    delete globalThis.__pinRuns;
+    delete globalThis.__pinUnloaded;
+    ok(
+        agentMod.isModSafeMode() === false && unpinnedState.pinned === false && agentMod.listTempMods().length === 0,
+        'unpinMod, setModSafeMode(false), and wipePinnedMods clean up completely'
+    );
+}
+
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

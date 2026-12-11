@@ -10,6 +10,24 @@
 export const HYDROGEN_MODEL = 'gemini-4-hydrogen';
 export const DECISION_MODEL = 'gemini-decision-1';
 
+/**
+ * Multimodal OCR model cascade ordered strictly by quality & free-tier quota
+ * from AI Studio (never burns Hydrogen's rate limit on OCR).
+ */
+export const OCR_MODEL_HIERARCHY = Object.freeze([
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', rpm: 5, tpm: 250000, prefixes: ['gemini-3.8-flash'] },
+    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', rpm: 5, tpm: 250000, prefixes: ['gemini-3.6-flash'] },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', rpm: 15, tpm: 250000, prefixes: ['gemini-3.5-flash-lite'] },
+    { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', rpm: 15, tpm: 250000, prefixes: ['gemini-3.1-flash-lite'] },
+    { id: 'gemini-robotics-er-2-preview', label: 'Gemini Robotics ER 2 Preview', rpm: 5, tpm: 250000, prefixes: ['gemini-robotics-er-2'] },
+    { id: 'gemma-4-31b-it', label: 'Gemma 4 31B', rpm: 30, tpm: 16000, prefixes: ['gemma-4-31b'] },
+    { id: 'gemma-4-26b-a4b-it', label: 'Gemma 4 26B', rpm: 30, tpm: 16000, prefixes: ['gemma-4-26b'] },
+]);
+
+const GENERATE_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+let _resolvedOcrCache = null; // { at: number, tiers: Array }
+let _resolvedOcrInflight = null;
+
 const FAILED_STORAGE_KEY = 'jeemax_gemini_failed_keys_v1';
 
 let _keys = [];
@@ -379,4 +397,245 @@ export async function runWithModelKeyPool(
     throw (makeAllFailedError
         ? makeAllFailedError(lastError, allKeys.length)
         : (lastError || new Error(`All ${allKeys.length} API key(s) failed for ${modelId}.`)));
+}
+
+// ── Multimodal OCR Hierarchy & Discovery Cascade ─────────────────────────────
+
+export function resetOcrModelCache() {
+    _resolvedOcrCache = null;
+    _resolvedOcrInflight = null;
+}
+
+function isExcludedOcrVariant(modelId) {
+    const low = String(modelId || '').toLowerCase();
+    return /(?:tts|image|transcribe|audio|embedding|live|robotics-.*audio|veo|lyria)/.test(low);
+}
+
+/**
+ * Query `/v1beta/models` once per session to resolve live preview/instruct model IDs
+ * matching `OCR_MODEL_HIERARCHY` prefixes; falls back cleanly to static IDs.
+ */
+export async function resolveOcrModelHierarchy(explicitKeyOrKeys = null, { signal } = {}) {
+    const staticTiers = OCR_MODEL_HIERARCHY.map(t => ({ ...t }));
+    if (_resolvedOcrCache && (Date.now() - _resolvedOcrCache.at) < 30 * 60 * 1000) {
+        return _resolvedOcrCache.tiers.map(t => ({ ...t }));
+    }
+    if (_resolvedOcrInflight) {
+        return _resolvedOcrInflight;
+    }
+
+    const { allKeys } = getCandidateKeysForModel(OCR_MODEL_HIERARCHY[0].id, explicitKeyOrKeys);
+    const key = allKeys[0];
+    if (!key || typeof fetch !== 'function') {
+        return staticTiers;
+    }
+
+    _resolvedOcrInflight = (async () => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const onUserAbort = () => ctrl.abort();
+        if (signal) {
+            if (signal.aborted) ctrl.abort();
+            else signal.addEventListener('abort', onUserAbort, { once: true });
+        }
+        try {
+            const res = await fetch(`${GENERATE_BASE}?key=${encodeURIComponent(key)}`, {
+                method: 'GET',
+                signal: ctrl.signal,
+            });
+            if (!res.ok) {
+                _resolvedOcrCache = { at: Date.now(), tiers: staticTiers };
+                return staticTiers;
+            }
+            const data = await res.json();
+            const rawModels = Array.isArray(data?.models) ? data.models : [];
+            const usableIds = rawModels
+                .filter(m => {
+                    const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+                    return methods.length === 0 || methods.includes('generateContent');
+                })
+                .map(m => String(m?.name || '').replace(/^models\//, '').trim())
+                .filter(id => id && !isExcludedOcrVariant(id));
+
+            const resolved = staticTiers.map(tier => {
+                if (usableIds.includes(tier.id)) return tier;
+                const matched = usableIds.find(id =>
+                    tier.prefixes.some(pref => id === pref || id.startsWith(`${pref}-`))
+                );
+                return matched ? { ...tier, id: matched } : tier;
+            });
+            _resolvedOcrCache = { at: Date.now(), tiers: resolved };
+            return resolved.map(t => ({ ...t }));
+        } catch (_) {
+            return staticTiers;
+        } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onUserAbort);
+            _resolvedOcrInflight = null;
+        }
+    })();
+
+    return _resolvedOcrInflight;
+}
+
+async function fetchSingleOcrAttempt(modelId, key, payload, signal) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    const onUserAbort = () => ctrl.abort();
+    if (signal) {
+        if (signal.aborted) ctrl.abort();
+        else signal.addEventListener('abort', onUserAbort, { once: true });
+    }
+    try {
+        const res = await fetch(`${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: ctrl.signal,
+        });
+        if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            const err = new Error(`${modelId} failed (${res.status})${errTxt ? `: ${errTxt.slice(0, 100)}` : ''}`);
+            err.status = res.status;
+            err.code = res.status === 429
+                ? 'RATE_LIMIT'
+                : (res.status === 404 ? 'MODEL_NOT_FOUND' : (res.status === 400 ? 'BAD_REQUEST' : 'HTTP_ERROR'));
+            throw err;
+        }
+        const data = await res.json();
+        const parts = data?.candidates?.[0]?.content?.parts;
+        const text = Array.isArray(parts)
+            ? parts.filter(p => p && p.thought !== true && typeof p.text === 'string').map(p => p.text).join('')
+            : '';
+        if (!text || !text.trim()) {
+            const err = new Error(`${modelId} returned empty response`);
+            err.code = 'EMPTY';
+            throw err;
+        }
+        return text;
+    } catch (err) {
+        if (err && err.name === 'AbortError') {
+            const ab = new Error('OCR request aborted or timed out.');
+            ab.code = 'ABORTED';
+            throw ab;
+        }
+        throw err;
+    } finally {
+        clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onUserAbort);
+    }
+}
+
+/**
+ * Execute an OCR / multimodal vision call across `OCR_MODEL_HIERARCHY` with per-model
+ * multi-key failover. Strictly NEVER uses `HYDROGEN_MODEL` (`gemini-4-hydrogen`).
+ */
+export async function callOcrHierarchyWithPool(apiKey, parts, {
+    isJson = true,
+    temperature = 0.0,
+    signal,
+    statusCallback,
+    skipDiscovery = false,
+} = {}) {
+    if (signal && signal.aborted) {
+        const err = new Error('OCR request aborted.');
+        err.code = 'ABORTED';
+        throw err;
+    }
+
+    const tiers = skipDiscovery
+        ? OCR_MODEL_HIERARCHY.map(t => ({ ...t }))
+        : await resolveOcrModelHierarchy(apiKey, { signal });
+
+    const attempts = [];
+    let lastError = null;
+    let hadAnyKey = false;
+
+    for (let tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
+        const tier = tiers[tierIndex];
+        const { allKeys, availableKeys } = getCandidateKeysForModel(tier.id, apiKey);
+        if (allKeys.length > 0) hadAnyKey = true;
+        if (allKeys.length === 0) {
+            throw new Error('No Gemini API key configured.');
+        }
+        if (availableKeys.length === 0) {
+            attempts.push({ model: tier.id, skipped: true, reason: 'all_keys_failed' });
+            continue;
+        }
+
+        const isGemma = tier.id.toLowerCase().startsWith('gemma-');
+        const buildPayload = (withJsonMime) => {
+            const generationConfig = { temperature };
+            if (withJsonMime) {
+                generationConfig.responseMimeType = 'application/json';
+            }
+            return { contents: [{ parts }], generationConfig };
+        };
+
+        let modelNotFound = false;
+        try {
+            const res = await runWithModelKeyPool(
+                tier.id,
+                apiKey,
+                async (key, meta) => {
+                    if (typeof statusCallback === 'function') {
+                        statusCallback(`OCR · ${tier.label} (key #${meta.keyIndex + 1}/${meta.totalKeys})…`, tier, meta);
+                    }
+                    const wantJsonMime = Boolean(isJson && !isGemma);
+                    try {
+                        const text = await fetchSingleOcrAttempt(tier.id, key, buildPayload(wantJsonMime), signal);
+                        return { text, keyIndex: meta.keyIndex };
+                    } catch (err) {
+                        if (err && err.code === 'ABORTED') throw err;
+                        if (err && err.status === 404) {
+                            modelNotFound = true;
+                            throw err;
+                        }
+                        if (err && err.status === 400 && wantJsonMime) {
+                            const text = await fetchSingleOcrAttempt(tier.id, key, buildPayload(false), signal);
+                            return { text, keyIndex: meta.keyIndex };
+                        }
+                        throw err;
+                    }
+                },
+                {
+                    shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.status === 404)),
+                    onKeyFailed: (_key, err, meta) => {
+                        attempts.push({ model: tier.id, keyIndex: meta.keyIndex, status: err?.status || 0, code: err?.code || 'ERR' });
+                        if (typeof statusCallback === 'function') {
+                            statusCallback(`⚠️ ${tier.label} key #${meta.keyIndex + 1} failed (${err?.code || err?.status || 'err'}), cascading…`, tier, meta);
+                        }
+                    },
+                }
+            );
+            attempts.push({ model: tier.id, keyIndex: res.keyIndex, ok: true });
+            if (typeof statusCallback === 'function') {
+                statusCallback(`✅ OCR via ${tier.label} (key #${res.keyIndex + 1})`, tier, { keyIndex: res.keyIndex });
+            }
+            return {
+                text: res.text,
+                model: tier.id,
+                modelLabel: tier.label,
+                tierIndex,
+                keyIndex: res.keyIndex,
+                attempts,
+            };
+        } catch (err) {
+            if (err && err.code === 'ABORTED') throw err;
+            lastError = err;
+            if (modelNotFound) {
+                attempts.push({ model: tier.id, skipped: true, reason: '404_not_found' });
+                if (typeof statusCallback === 'function') {
+                    statusCallback(`⏭ ${tier.label} unavailable (404), trying next tier…`, tier, null);
+                }
+            }
+        }
+    }
+
+    if (!hadAnyKey) {
+        throw new Error('No Gemini API key configured.');
+    }
+    throw new Error(
+        `All OCR model tiers exhausted (${tiers.map(t => t.id).join(' → ')})${lastError ? `: ${lastError.message}` : ''}`
+    );
 }

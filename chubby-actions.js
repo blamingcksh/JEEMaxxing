@@ -214,6 +214,10 @@ function _recordUndoSnapshot(label, restoreFn) {
     return undoId;
 }
 
+export function registerUndoSnapshot(label, restoreFn) {
+    return _recordUndoSnapshot(label, restoreFn);
+}
+
 // ── Fast Zero-API Action Parser ──────────────────────────────────────────────
 
 function _findChapterInPrompt(low, chapters) {

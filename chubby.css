@@ -1879,12 +1879,13 @@ body.chubby-open .hb-void {
     .chubby-rail-btn {
         flex: 1 1 0;
         justify-content: center;
-        padding: 6px 8px;
-        font-size: 9.5px;
-        letter-spacing: 0.12em;
+        padding: 6px 4px;
+        font-size: 9px;
+        letter-spacing: 0.08em;
         border-left: 1px solid transparent;
-        gap: 5px;
+        gap: 3px;
         white-space: nowrap;
+        min-width: 0;
     }
     .chubby-rail-btn.is-active {
         border-left-color: rgba(255, 255, 255, 0.25);
@@ -1910,7 +1911,8 @@ body.chubby-open .hb-void {
     }
     #chubby-ask-pane,
     #chubby-tags-pane,
-    #chubby-logbook-pane {
+    #chubby-logbook-pane,
+    #chubby-mods-pane {
         padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
     }
     #chubby-ask-pane[data-stage-mode="active"] .chubby-stage-header {
@@ -2122,8 +2124,395 @@ body.chubby-open .hb-void {
 
 @media (pointer: coarse) {
     .chubby-subj-card,
-    .chubby-plan-handoff {
+    .chubby-plan-handoff,
+    .chubby-perm-card {
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }
+}
+
+/* ── Agent Mode, Photo OCR Attach, Gated Permission Card & Temp Mods ────── */
+
+.chubby-rail-util.is-agent {
+    border-color: rgba(75, 226, 255, 0.42);
+    color: #7dd3fc;
+    background: rgba(75, 226, 255, 0.08);
+}
+
+.chubby-mods-pill {
+    border-color: rgba(168, 100, 255, 0.5);
+    color: #d8b4fe;
+    background: rgba(168, 100, 255, 0.1);
+}
+
+.chubby-prompt-form.is-dragover {
+    border-color: rgba(75, 226, 255, 0.72);
+    box-shadow: 0 0 0 1px rgba(75, 226, 255, 0.25);
+}
+
+.chubby-photo-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 2px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(182, 208, 240, 0.75);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chubby-photo-btn:hover {
+        border-color: rgba(75, 226, 255, 0.5);
+        color: #e6f4ff;
+        background: rgba(75, 226, 255, 0.08);
+    }
+    .chubby-mods-pill:hover {
+        border-color: rgba(255, 43, 61, 0.55);
+        color: #fda4af;
+        background: rgba(255, 43, 61, 0.1);
+    }
+}
+
+.chubby-attachments-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.chubby-attach-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 190px;
+    padding: 3px 6px 3px 4px;
+    border-radius: 2px;
+    border: 1px solid rgba(75, 226, 255, 0.26);
+    background: rgba(6, 10, 18, 0.78);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    color: rgba(230, 244, 255, 0.88);
+}
+
+.chubby-attach-thumb {
+    width: 20px;
+    height: 20px;
+    object-fit: cover;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    flex-shrink: 0;
+}
+
+.chubby-attach-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chubby-attach-rm {
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: rgba(182, 208, 240, 0.72);
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 2px;
+    cursor: pointer;
+}
+
+.chubby-perm-card {
+    border: 1px solid rgba(255, 198, 92, 0.34);
+    border-radius: 3px;
+    background: rgba(6, 9, 16, 0.88);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chubby-perm-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.chubby-perm-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 198, 92, 0.45);
+    background: rgba(255, 198, 92, 0.12);
+    color: #ffc65c;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+}
+
+.chubby-perm-explain {
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: rgba(228, 238, 252, 0.88);
+}
+
+.chubby-code-preview {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(2, 4, 9, 0.92);
+    color: #bce4ff;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.chubby-code-preview.is-mini {
+    max-height: 120px;
+    font-size: 10px;
+    padding: 7px 9px;
+}
+
+.chubby-tool-trace {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+
+.chubby-trace-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 2px;
+    border: 1px solid rgba(75, 226, 255, 0.24);
+    background: rgba(75, 226, 255, 0.06);
+    color: rgba(182, 224, 255, 0.84);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+}
+
+/* ── Dedicated MODS Pane, Pin Badges & Safe Mode Kill-Switch ─────────────── */
+
+#chubby-mods-pane {
+    padding: 22px 24px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+}
+
+#chubby-mods-pane[hidden] {
+    display: none;
+}
+
+.chubby-mods-pill.is-safemode {
+    border-color: rgba(255, 198, 92, 0.6);
+    color: #ffc65c;
+    background: rgba(255, 198, 92, 0.12);
+}
+
+.chubby-mods-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.chubby-mods-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.chubby-safemode-btn {
+    appearance: none;
+    padding: 4px 10px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(230, 244, 255, 0.84);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.chubby-safemode-btn.is-on {
+    border-color: rgba(255, 198, 92, 0.65);
+    background: rgba(255, 198, 92, 0.16);
+    color: #ffc65c;
+}
+
+.chubby-safemode-banner {
+    padding: 10px 12px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 198, 92, 0.42);
+    background: rgba(255, 198, 92, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.chubby-safemode-banner-title {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: #ffc65c;
+}
+
+.chubby-safemode-banner-copy {
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgba(236, 244, 255, 0.88);
+}
+
+.chubby-mods-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chubby-mods-empty {
+    padding: 16px;
+    border-radius: 3px;
+    border: 1px dashed rgba(255, 255, 255, 0.14);
+    color: rgba(182, 208, 240, 0.72);
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+.chubby-mod-card {
+    padding: 12px 14px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(6, 9, 16, 0.78);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.chubby-mod-card.is-enabled {
+    border-color: rgba(75, 226, 255, 0.28);
+}
+
+.chubby-mod-card.is-paused {
+    opacity: 0.78;
+}
+
+.chubby-mod-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+}
+
+.chubby-mod-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.chubby-mod-dot.is-live {
+    background: #6ee7b7;
+    box-shadow: 0 0 8px rgba(110, 231, 183, 0.65);
+}
+
+.chubby-mod-dot.is-paused {
+    background: rgba(182, 208, 240, 0.42);
+}
+
+.chubby-mod-dot.is-err {
+    background: #ff2b3d;
+}
+
+.chubby-mod-name {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #eef4ff;
+    margin-right: auto;
+}
+
+.chubby-mod-badge {
+    padding: 2px 6px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(182, 208, 240, 0.76);
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+}
+
+.chubby-mod-badge.is-pinned {
+    border-color: rgba(168, 100, 255, 0.45);
+    color: #d8b4fe;
+    background: rgba(168, 100, 255, 0.1);
+}
+
+.chubby-mod-status {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    color: rgba(182, 208, 240, 0.68);
+}
+
+.chubby-mod-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgba(226, 236, 252, 0.82);
+}
+
+.chubby-mod-err {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    color: #fda4af;
+}
+
+.chubby-mod-code summary {
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    color: rgba(125, 211, 252, 0.78);
+    cursor: pointer;
+    user-select: none;
+}
+
+.chubby-mod-code[open] summary {
+    margin-bottom: 6px;
+}
+
+.chubby-mod-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
 }

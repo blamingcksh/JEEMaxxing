@@ -30,6 +30,7 @@ import {
     setApiKeyPool,
     getApiKeyPool,
     runWithModelKeyPool,
+    callOcrHierarchyWithPool,
 } from './gemini-keys.js';
 
 // ---------------------------------------------------------------------------
@@ -2074,8 +2075,17 @@ export function mathOk(s) {
 
 export async function callGeminiWithFallback(apiKey, prompt, imageBase64Data, mimeType, statusCallback, isJson) {
     const parts = [{ text: prompt }];
-    if (imageBase64Data && mimeType) {
-        parts.push({ inline_data: { mime_type: mimeType, data: imageBase64Data.split(',')[1] } });
+    const hasImage = Boolean(imageBase64Data && mimeType);
+    if (hasImage) {
+        const b64 = String(imageBase64Data).includes(',')
+            ? String(imageBase64Data).split(',')[1]
+            : String(imageBase64Data);
+        parts.push({ inline_data: { mime_type: mimeType, data: b64 } });
+        return callOcrHierarchyWithPool(apiKey, parts, {
+            isJson: Boolean(isJson),
+            temperature: 0.0,
+            statusCallback,
+        });
     }
     const payload = { contents: [{ parts }] };
     if (isJson) {

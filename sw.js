@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v190 — Multi-API-Key Pool with Per-Model Failover (Hydrogen & Decision-1 only)
-const VERSION = 'jeemax-v190';
+// v192 — Pinned Runtime Mods, Dedicated MODS List & Safe Mode Kill-Switch
+const VERSION = 'jeemax-v192';
 
 const SHELL = [
   './',
@@ -66,6 +66,7 @@ const SHELL = [
   './chubby-engine.js',
   './chubby-api.js',
   './chubby-actions.js',
+  './chubby-agent.js',
   './study-tags.js',
   './selection-bar.js',
   './schedule-calendar.js',
