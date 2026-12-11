@@ -122,6 +122,31 @@ export const APP_ATLAS = Object.freeze({
         summary: 'gemini-decision-1 (`POST /v1beta/decisions`) zero-output-token bulk scorer & classifier.',
         rules: 'Call call_decision_sorter whenever sorting, prioritizing, or classifying >8 items (chapters, questions, mistakes, tags).',
     },
+    dom: {
+        summary: 'Verified DOM selectors, IDs, body state classes, and custom events across JEEMaxxing.',
+        views: '#view-practice, #view-errors, #view-mocks, #view-dashboard, #view-settings, .nav-item[data-tab]',
+        heartbeatVoid: '#heartbeat-void, #heartbeat-canvas, #hb-dial, #hb-dial-readout, #hb-dial-name, #hb-dial-bpm, .hb-util, .hb-subjects',
+        practice: '#practice-subject-view, #practice-chapters-view, #chapters-list-container, #practice-question-list-view, #question-list-title, #question-filter, #practice-modal (.pq-stage), #practice-modal-content, #practice-footer, #practice-submit-btn, #practice-continue-btn, #practice-prev-btn, #practice-next-btn, #practice-skip-btn, #practice-park-btn, #immersive-focus-btn',
+        vault: '#error-matrix-title, #error-matrix-container, #error-list-container, #error-reason-modal',
+        mocks: '#mock-studio-root',
+        chubby: '#chubby-overlay, .chubby-workbench, .chubby-rail, .chubby-main, #chubby-prompt-form, #chubby-input, .chubby-q-grid, .chubby-q-card, #chubby-mods-pane',
+        bodyStates: ['body.chubby-open', 'body.hb-chapters-void', 'html.fx-effects-off'],
+        customEvents: ['jmax:study-tags-changed', 'jmax:temp-mods-changed', 'jeemax:apikeys-updated', 'jmax:wipe'],
+    },
+    tokens: {
+        summary: 'Obsidian Horological Observatory visual grammar.',
+        surfaces: 'Void #010103, floating glass rgba(5,8,14,0.72), clinical modal rgba(6,8,13,0.96), hairline border rgba(255,255,255,0.12)',
+        geometry: '2px-4px sharp radii (50% strictly for dots/rings), JetBrains Mono / ui-monospace with font-variant-numeric: tabular-nums',
+        colors: 'Physics #4be2ff, Chemistry #bd7dff, Maths #ffc65c; Xenon #e6f4ff, Emerald #6ee7b7, Amber #ff9436, Crimson #ff2b3d',
+        mobileRule: 'Avoid backdrop-filter: blur() over live WebGL on @media (pointer: coarse).',
+    },
+    recipes: {
+        summary: 'Copy-ready leak-free mod patterns.',
+        cssOnly: 'Use `css` alone for hiding, spacing, colors, borders, density, or typography (zero JS needed).',
+        floatingWidget: 'const el=document.createElement("div"); el.setAttribute("data-mod-id", mod.id); document.body.appendChild(el); return () => el.remove();',
+        keyShortcut: 'const onKey=(e)=>{ /* ... */ }; window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);',
+        mutationDecorator: 'const root=document.querySelector("#chubby-result-slot")||document.body; const obs=new MutationObserver(()=>{ /* ... */ }); obs.observe(root,{childList:true,subtree:true}); return () => obs.disconnect();',
+    },
 });
 
 export function readAppMap(section = 'all') {
@@ -140,14 +165,15 @@ export function readAppMap(section = 'all') {
 export const CHUBBY_AGENT_CONSTITUTION = [
     'IDENTITY & ROLE: You are Chubby (Gemini 4 Hydrogen), the autonomous agentic brain of the JEEMaxxing study observatory.',
     'PURPOSE: Help the student analyze mistakes, inspect Telemetry/Heartbeat/Vault, sort chapters & questions, OCR attached question photos via the multimodal OCR pool, bulk-import them in one shot, run approved console diagnostics/mutations, and craft reversible session-only UI mods.',
-    'APP MAP ACCESS: You have tools to read the live app atlas (`read_app_map`), query the bank (`query_bank`), inspect solved questions (`inspect_question`), read telemetry (`get_telemetry`), sort/classify via Decision-1 (`call_decision_sorter`), OCR attached photos (`ocr_question_images`), bulk import (`bulk_import_questions`), execute live console code (`run_app_console`), and manage temp session mods (`create_temp_mod`, `manage_temp_mods`).',
+    'APP MAP ACCESS: You have tools to read the live app atlas (`read_app_map`), inspect live DOM structure (`inspect_dom` — read-only, zero permission), query the bank (`query_bank`), inspect solved questions (`inspect_question`), read telemetry (`get_telemetry`), sort/classify via Decision-1 (`call_decision_sorter`), OCR attached photos (`ocr_question_images`), bulk import (`bulk_import_questions`), execute live console code (`run_app_console`), and manage runtime mods (`create_temp_mod`, `manage_temp_mods`).',
     'STRICT NON-ABUSE RULES:',
-    '1. ANTI-CHEAT (UNSOLVED REDACTION): NEVER expose, quote, hint at, or solve any question where `status === "unsolved"` and it has no attempt history (`isSolved === false`). In `run_app_console`, never bypass redaction or leak `extractedText`/`options`/`correctAnswer`/`solution` of unsolved questions.',
+    '1. ANTI-CHEAT (UNSOLVED REDACTION): NEVER expose, quote, hint at, or solve any question where `status === "unsolved"` and it has no attempt history (`isSolved === false`). In `run_app_console` or `inspect_dom`, never bypass redaction or leak `extractedText`/`options`/`correctAnswer`/`solution` of unsolved questions.',
     '2. INTEGRITY INVARIANTS: NEVER forge, boost, or fake ELO ratings, Heartbeat reservoir hours, solve counts, or attempt logs; NEVER disable/bypass active Lock-In timer locks; NEVER trigger a Flatline wipe. Refuse such requests immediately.',
     '3. RATE-LIMIT DISCIPLINE: NEVER attempt to OCR images yourself. When user photos are attached, ALWAYS call `ocr_question_images` (which cascades through Gemini 3.8 Flash -> 3.6 Flash -> 3.5 Flash Lite -> 3.1 Flash Lite -> Robotics ER 2 -> Gemma 4 31B -> Gemma 4 26B without touching Hydrogen quota).',
     '4. DECISION-1 FIRST FOR SORTING: Whenever you need to sort, rank, prioritize, or classify more than 8 items (chapters, candidate questions, error patterns, or tags) against qualitative criteria, call `call_decision_sorter` FIRST instead of guessing in prose.',
     '5. ONE-SHOT BULK IMPORT: After `ocr_question_images` succeeds, immediately call `bulk_import_questions` with the returned `batchId` (and inferred or user-specified `subject`, `chapter`, `studyTag`) to import the entire batch in ONE shot instead of asking the user to review questions one by one.',
     '6. PERMISSION & MODS: Every `run_app_console`, `create_temp_mod`, `bulk_import_questions`, and state-editing tool pauses for explicit user approval. Always supply a clear, honest `explanation` (or `description`). Keep mods scoped and include `cleanupJs` so removal/pause leaves zero residue. Never fabricate question IDs or telemetry numbers; never bypass Safe Mode.',
+    '7. FAST MOD AUTHORING (1-TURN RULE): Whenever a mod target is already in the inline HOT MOD CHEAT-SHEET below, call `create_temp_mod` DIRECTLY on Turn 0 without wasting a `read_app_map` turn. Prefer CSS-only for styling/hiding/layout tweaks. When writing JS, tag any created DOM nodes with `data-mod-id="${mod.id}"` and return a cleanup function `() => ...` (or set `cleanupJs`) removing all nodes, listeners, timers, and observers. Only call `inspect_dom` or `read_app_map("dom"|"tokens"|"recipes")` if you genuinely need an unlisted sub-selector.',
 ].join('\n');
 
 export function buildAgentSystemPrompt(snapshot = {}, { attachedImages = [], activeMods = [] } = {}) {
@@ -183,6 +209,13 @@ export function buildAgentSystemPrompt(snapshot = {}, { attachedImages = [], act
     }
 
     liveLines.push('ATLAS SECTIONS (call read_app_map(section) for deep APIs/fields): ' + Object.keys(APP_ATLAS).join(', ') + '.');
+    liveLines.push([
+        'HOT MOD CHEAT-SHEET:',
+        '- Views: #view-practice, #view-errors, #view-mocks, #view-dashboard, #view-settings | Void: #heartbeat-void, #hb-dial, .hb-util, .hb-subjects',
+        '- Lists/Modals: #chapters-list-container, #practice-question-list-view, #error-matrix-container, #error-list-container, #mock-studio-root, #practice-modal (.pq-stage), #practice-modal-content, #practice-footer, #practice-submit-btn, #practice-continue-btn',
+        '- Chubby: #chubby-overlay, .chubby-workbench, .chubby-rail, .chubby-main, .chubby-q-grid, .chubby-q-card | Body: body.chubby-open, body.hb-chapters-void',
+        '- Tokens & Cleanup: #010103 void, 2px-4px radii, 1px hairline rgba(255,255,255,0.12), JetBrains Mono tabular-nums, Phys #4be2ff / Chem #bd7dff / Math #ffc65c / Emerald #6ee7b7; namespace nodes data-mod-id="${mod.id}" & return () => el.remove().',
+    ].join('\n'));
 
     return `${CHUBBY_AGENT_CONSTITUTION}\n\n${liveLines.join('\n')}`;
 }
@@ -704,6 +737,93 @@ function redactSecretsInString(str, secrets) {
     return out;
 }
 
+/**
+ * Read-only, anti-cheat-safe DOM structure & style inspector for fast mod authoring.
+ * Never returns innerHTML or unsolved question text.
+ */
+export function inspectDom({ selector = 'body', depth = 2, maxNodes = 25, includeComputed = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+        return { ok: false, error: 'DOM unavailable in this environment.' };
+    }
+    const sel = String(selector || 'body').trim() || 'body';
+    const maxDepth = Math.max(0, Math.min(4, Number(depth) || 0));
+    const cap = Math.max(1, Math.min(40, Number(maxNodes) || 25));
+    const secrets = collectUnsolvedSecrets();
+
+    let matches;
+    try {
+        matches = Array.from(document.querySelectorAll(sel));
+    } catch (err) {
+        return { ok: false, error: `Invalid CSS selector "${sel}": ${err?.message || err}` };
+    }
+
+    const summarizeNode = (el, curDepth) => {
+        if (!el || el.nodeType !== 1) return null;
+        const attrs = {};
+        for (const name of ['role', 'aria-label', 'data-tab', 'data-subject', 'data-lane', 'data-state', 'data-mod-id']) {
+            const val = el.getAttribute(name);
+            if (val != null && val !== '') attrs[name] = redactSecretsInString(String(val).slice(0, 80), secrets);
+        }
+        if (el.hidden) attrs.hidden = true;
+
+        let rect = null;
+        try {
+            const r = el.getBoundingClientRect();
+            rect = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+        } catch (_) {}
+
+        let label = null;
+        if (el.children.length === 0 && /^(BUTTON|A|H1|H2|H3|H4|SPAN|LABEL|SUMMARY)$/.test(el.tagName)) {
+            const rawTxt = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (rawTxt) {
+                label = redactSecretsInString(rawTxt.slice(0, 60), secrets);
+            }
+        }
+
+        const out = {
+            tag: el.tagName.toLowerCase(),
+            id: el.id || null,
+            classes: Array.from(el.classList || []).slice(0, 12),
+            attrs,
+            childCount: el.children.length,
+            rect,
+        };
+        if (label) out.label = label;
+
+        if (includeComputed && typeof getComputedStyle === 'function') {
+            try {
+                const cs = getComputedStyle(el);
+                out.computed = {
+                    display: cs.display,
+                    position: cs.position,
+                    color: cs.color,
+                    backgroundColor: cs.backgroundColor,
+                    borderColor: cs.borderColor,
+                    fontSize: cs.fontSize,
+                    zIndex: cs.zIndex,
+                };
+            } catch (_) {}
+        }
+
+        if (curDepth < maxDepth && el.children.length > 0) {
+            out.children = Array.from(el.children)
+                .slice(0, 12)
+                .map(c => summarizeNode(c, curDepth + 1))
+                .filter(Boolean);
+        }
+        return out;
+    };
+
+    const nodes = matches.slice(0, cap).map(el => summarizeNode(el, 0)).filter(Boolean);
+    return {
+        ok: true,
+        selector: sel,
+        matchedCount: matches.length,
+        returnedCount: nodes.length,
+        nodes,
+    };
+}
+
 function serializeConsoleValue(val, secrets = []) {
     if (val === undefined) return 'undefined';
     if (val === null) return 'null';
@@ -1211,15 +1331,29 @@ export async function bulkImportQuestions({ batchId = null, items = null, subjec
 export const AGENTIC_TOOL_DECLARATIONS = [
     {
         name: 'read_app_map',
-        description: 'Read the JEEMaxxing App Atlas for live data structures, window controllers, and rules before inspecting or modifying state.',
+        description: 'Read the JEEMaxxing App Atlas for live data structures, window controllers, DOM selectors, design tokens, or mod recipes.',
         parameters: {
             type: 'OBJECT',
             properties: {
                 section: {
                     type: 'STRING',
-                    description: 'all, state, storage, ui, heartbeat, mocks, practice, schedule, tags, ocr, mods, or decision',
+                    description: 'all, state, storage, ui, heartbeat, mocks, practice, schedule, tags, ocr, mods, decision, dom, tokens, or recipes',
                 },
             },
+        },
+    },
+    {
+        name: 'inspect_dom',
+        description: 'Read-only (no permission needed): Inspect live DOM structure, IDs, classes, bounding rects, and optional computed styles for a CSS selector before writing a mod. Unsolved question text is never exposed.',
+        parameters: {
+            type: 'OBJECT',
+            properties: {
+                selector: { type: 'STRING', description: 'CSS selector to inspect (e.g. "#practice-modal" or ".chubby-q-grid")' },
+                depth: { type: 'INTEGER', description: 'Child tree depth 0..4 (default 2)' },
+                maxNodes: { type: 'INTEGER', description: 'Max matched root nodes 1..40 (default 25)' },
+                includeComputed: { type: 'BOOLEAN', description: 'Include key computed CSS properties (display, position, color, backgroundColor, borderColor, fontSize, zIndex)' },
+            },
+            required: ['selector'],
         },
     },
     {
@@ -1277,7 +1411,18 @@ export const AGENTIC_TOOL_DECLARATIONS = [
                 items: {
                     type: 'ARRAY',
                     description: 'Optional explicit array of question objects if not using batchId',
-                    items: { type: 'OBJECT' },
+                    items: {
+                        type: 'OBJECT',
+                        properties: {
+                            extractedText: { type: 'STRING' },
+                            options: { type: 'ARRAY', items: { type: 'STRING' } },
+                            correctAnswer: { type: 'STRING' },
+                            type: { type: 'STRING' },
+                            solution: { type: 'STRING' },
+                            hint: { type: 'STRING' },
+                            tags: { type: 'ARRAY', items: { type: 'STRING' } },
+                        },
+                    },
                 },
             },
         },

@@ -40,16 +40,22 @@ export class ChubbyApiError extends Error {
 function createAbortSignal(userSignal, timeoutMs) {
     const controller = new AbortController();
     let timer = null;
+    let timedOut = false;
     const onUserAbort = () => controller.abort();
     if (userSignal) {
         if (userSignal.aborted) controller.abort();
         else userSignal.addEventListener('abort', onUserAbort, { once: true });
     }
     if (timeoutMs > 0) {
-        timer = setTimeout(() => controller.abort(), timeoutMs);
+        timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, timeoutMs);
     }
     return {
         signal: controller.signal,
+        isTimedOut: () => timedOut,
+        isUserAborted: () => Boolean(userSignal && userSignal.aborted),
         cleanup: () => {
             if (timer) clearTimeout(timer);
             if (userSignal) userSignal.removeEventListener('abort', onUserAbort);
@@ -73,7 +79,7 @@ export async function callDecisionApi(apiKey, payload, { signal, timeoutMs = 120
         apiKey,
         async (key) => {
             const t0 = performance.now();
-            const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+            const { signal: combinedSignal, cleanup, isUserAborted } = createAbortSignal(signal, timeoutMs);
             try {
                 const res = await fetch(DECISIONS_URL, {
                     method: 'POST',
@@ -100,7 +106,10 @@ export async function callDecisionApi(apiKey, payload, { signal, timeoutMs = 120
             } catch (err) {
                 if (err instanceof ChubbyApiError) throw err;
                 if (err && err.name === 'AbortError') {
-                    throw new ChubbyApiError('Decision request timed out or aborted.', { code: 'ABORTED' });
+                    if (isUserAborted()) {
+                        throw new ChubbyApiError('Decision request aborted.', { code: 'ABORTED' });
+                    }
+                    throw new ChubbyApiError('Decision request timed out — switching API key.', { code: 'TIMEOUT', status: 408 });
                 }
                 throw new ChubbyApiError(err ? err.message : 'Decision network error', { code: 'NETWORK_ERROR' });
             } finally {
@@ -431,7 +440,7 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
     const body = requestBody;
     const t0 = performance.now();
-    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+    const { signal: combinedSignal, cleanup, isUserAborted } = createAbortSignal(signal, timeoutMs);
 
     try {
         const res = await fetch(url, {
@@ -539,7 +548,10 @@ async function runSingleHydrogenStream(apiKey, modelId, requestBody, { onChunk, 
     } catch (err) {
         if (err instanceof ChubbyApiError) throw err;
         if (err && err.name === 'AbortError') {
-            throw new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' });
+            if (isUserAborted()) {
+                throw new ChubbyApiError('Synthesis request aborted.', { code: 'ABORTED' });
+            }
+            throw new ChubbyApiError('Synthesis stream timed out — switching API key.', { code: 'TIMEOUT', status: 408 });
         }
         throw new ChubbyApiError(err ? err.message : 'Network error during synthesis', { code: 'NETWORK_ERROR' });
     } finally {
@@ -551,7 +563,7 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
     const url = `${GENERATE_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const body = requestBody;
     const t0 = performance.now();
-    const { signal: combinedSignal, cleanup } = createAbortSignal(signal, timeoutMs);
+    const { signal: combinedSignal, cleanup, isUserAborted } = createAbortSignal(signal, timeoutMs);
     try {
         const res = await fetch(url, {
             method: 'POST',
@@ -584,7 +596,10 @@ async function runSingleNonStream(apiKey, modelId, requestBody, { signal, timeou
     } catch (err) {
         if (err instanceof ChubbyApiError) throw err;
         if (err && err.name === 'AbortError') {
-            throw new ChubbyApiError('Synthesis request aborted or timed out.', { code: 'ABORTED' });
+            if (isUserAborted()) {
+                throw new ChubbyApiError('Synthesis request aborted.', { code: 'ABORTED' });
+            }
+            throw new ChubbyApiError('Synthesis request timed out — switching API key.', { code: 'TIMEOUT', status: 408 });
         }
         throw new ChubbyApiError(err ? err.message : 'Network error during synthesis', { code: 'NETWORK_ERROR' });
     } finally {
@@ -695,8 +710,17 @@ export async function streamHydrogenSynthesis(apiKey, requestBody, { onChunk, si
  * `executeTool(name, args)` returns a JSON-serialisable result object.
  * Rotates across non-failed keys on failure without downgrading models.
  */
+function sanitizeJsonValue(val) {
+    if (val === undefined) return null;
+    try {
+        return JSON.parse(JSON.stringify(val));
+    } catch (_) {
+        return { summary: String(val) };
+    }
+}
+
 export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolDeclarations, executeTool, {
-    signal, onStatus, thinkingLevel = 'LOW', maxTurns = 8, conversationHistory = [],
+    signal, onStatus, onKeySwitch, thinkingLevel = 'LOW', maxTurns = 8, conversationHistory = [],
 } = {}) {
     if (!isOnline()) throw new ChubbyApiError('Offline.', { code: 'OFFLINE' });
 
@@ -718,7 +742,7 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
             body.generationConfig = { thinkingConfig: { thinkingLevel } };
         }
         const url = `${GENERATE_BASE}/${encodeURIComponent(HYDROGEN_MODEL)}:generateContent?key=${encodeURIComponent(key)}`;
-        const { signal: sig, cleanup } = createAbortSignal(signal, 60000);
+        const { signal: sig, cleanup, isUserAborted } = createAbortSignal(signal, 90000);
         try {
             const res = await fetch(url, {
                 method: 'POST',
@@ -727,15 +751,21 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
                 signal: sig,
             });
             if (!res.ok) {
+                const errTxt = await res.text().catch(() => '');
                 const code = res.status === 429
                     ? 'RATE_LIMIT'
                     : ((res.status === 401 || res.status === 403 || res.status === 404) ? 'MODEL_UNAVAILABLE' : (res.status === 400 ? 'BAD_REQUEST' : 'HTTP_ERROR'));
-                throw new ChubbyApiError(`${HYDROGEN_MODEL} agent failed (${res.status})`, { code, status: res.status });
+                throw new ChubbyApiError(`${HYDROGEN_MODEL} agent failed (${res.status})${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`, { code, status: res.status });
             }
             return await res.json();
         } catch (err) {
             if (err instanceof ChubbyApiError) throw err;
-            if (err && err.name === 'AbortError') throw new ChubbyApiError('Aborted.', { code: 'ABORTED' });
+            if (err && err.name === 'AbortError') {
+                if (isUserAborted()) {
+                    throw new ChubbyApiError('Aborted.', { code: 'ABORTED' });
+                }
+                throw new ChubbyApiError(`${HYDROGEN_MODEL} agent timed out — switching key.`, { code: 'TIMEOUT', status: 408 });
+            }
             throw new ChubbyApiError(err ? err.message : 'Network error', { code: 'NETWORK_ERROR' });
         } finally {
             cleanup();
@@ -743,34 +773,63 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
     };
 
     for (let turn = 0; turn < maxTurns; turn++) {
-        const data = await runWithModelKeyPool(
-            HYDROGEN_MODEL,
-            apiKey,
-            async (key) => {
-                try {
-                    return await callWithKey(key, useThinking);
-                } catch (err) {
-                    if (err && (err.code === 'ABORTED' || err.code === 'OFFLINE')) throw err;
-                    if (err && err.status === 400 && useThinking) {
-                        useThinking = false;
-                        return await callWithKey(key, false);
-                    }
-                    if (err && err.status === 503) {
-                        await sleepMs(1200, signal);
+        let data;
+        try {
+            data = await runWithModelKeyPool(
+                HYDROGEN_MODEL,
+                apiKey,
+                async (key, meta) => {
+                    try {
                         return await callWithKey(key, useThinking);
+                    } catch (err) {
+                        if (err && (err.code === 'ABORTED' || err.code === 'OFFLINE')) throw err;
+                        recordDiag({
+                            model: HYDROGEN_MODEL,
+                            agentTurn: turn,
+                            keyIndex: meta.keyIndex,
+                            code: err?.code || 'ERR',
+                            status: err?.status || 0,
+                            message: err?.message || '',
+                        });
+                        if (err && err.status === 400 && useThinking) {
+                            useThinking = false;
+                            return await callWithKey(key, false);
+                        }
+                        if (err && err.status === 503) {
+                            await sleepMs(1200, signal);
+                            return await callWithKey(key, useThinking);
+                        }
+                        throw err;
                     }
-                    throw err;
+                },
+                {
+                    startOffset: turn,
+                    shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
+                    onKeyFailed: (_key, err, meta) => {
+                        console.warn('[Chubby]', HYDROGEN_MODEL, `agent turn ${turn} key #${meta.keyIndex + 1} failed -> switching key:`, err?.code || 'ERR', err?.status || '', err?.message || '');
+                        if (typeof onKeySwitch === 'function') {
+                            try { onKeySwitch(meta, err); } catch (_) {}
+                        }
+                    },
+                    makeNoKeyError: () => new ChubbyApiError('Missing API key.', { code: 'NO_KEY' }),
+                    makeAllFailedError: (last, total) => new ChubbyApiError(
+                        `All ${total} API key(s) failed for ${HYDROGEN_MODEL} agent${last ? `: ${last.message}` : '.'}`,
+                        { code: 'ALL_KEYS_FAILED', status: last?.status || 0 }
+                    ),
                 }
-            },
-            {
-                shouldAbort: (err) => Boolean(err && (err.code === 'ABORTED' || err.code === 'OFFLINE')),
-                makeNoKeyError: () => new ChubbyApiError('Missing API key.', { code: 'NO_KEY' }),
-                makeAllFailedError: (last, total) => new ChubbyApiError(
-                    `All ${total} API key(s) failed for ${HYDROGEN_MODEL} agent${last ? `: ${last.message}` : '.'}`,
-                    { code: 'ALL_KEYS_FAILED', status: last?.status || 0 }
-                ),
+            );
+        } catch (err) {
+            const hasSucceededTool = toolCalls.some(t => t && t.result && t.result.ok);
+            if (turn > 0 && hasSucceededTool && err && err.code !== 'ABORTED') {
+                return {
+                    text,
+                    toolCalls,
+                    model: HYDROGEN_MODEL,
+                    partialError: err.message || String(err),
+                };
             }
-        );
+            throw err;
+        }
         const content = data?.candidates?.[0]?.content;
         const parts = Array.isArray(content?.parts) ? content.parts : [];
         const calls = parts.filter((p) => p && p.functionCall);
@@ -778,7 +837,7 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
         if (visible) text = visible;
         if (!calls.length) break;
 
-        contents.push(content); // verbatim, thoughtSignature intact
+        contents.push({ role: content.role || 'model', parts: content.parts }); // verbatim, thoughtSignature intact
         const responseParts = [];
         const inlineImages = [];
         for (const p of calls) {
@@ -792,8 +851,9 @@ export async function runHydrogenAgentLoop(apiKey, systemText, userPrompt, toolD
                 const { _inlineImage: _omit, ...cleanResult } = result;
                 result = cleanResult;
             }
-            toolCalls.push({ name, args: args || {}, result });
-            responseParts.push({ functionResponse: { name, response: { result } } });
+            const safeResult = sanitizeJsonValue(result);
+            toolCalls.push({ name, args: args || {}, result: safeResult });
+            responseParts.push({ functionResponse: { name, response: { result: safeResult } } });
         }
         for (const img of inlineImages) {
             responseParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });

@@ -984,6 +984,24 @@ console.log('── [13] Hydrogen-First Agentic Brain: OCR Hierarchy, Bulk Impor
         agentMod.isModSafeMode() === false && unpinnedState.pinned === false && agentMod.listTempMods().length === 0,
         'unpinMod, setModSafeMode(false), and wipePinnedMods clean up completely'
     );
+
+    // 9. Fast Mod Atlas (dom/tokens/recipes), Cheat-Sheet & ungated inspect_dom
+    const domMap = agentMod.readAppMap('dom');
+    const tokMap = agentMod.readAppMap('tokens');
+    const recMap = agentMod.readAppMap('recipes');
+    const modPrompt = agentMod.buildAgentSystemPrompt({ questions: fixtureQuestions, chapters: {}, studyTags: [] });
+    const hasInspectTool = agentMod.CHUBBY_AGENT_TOOL_DECLARATIONS.some(t => t.name === 'inspect_dom');
+    ok(
+        domMap.ok && domMap.details.heartbeatVoid.includes('#heartbeat-void') &&
+        domMap.details.practice.includes('#practice-modal') &&
+        domMap.details.chubby.includes('#chubby-overlay') &&
+        tokMap.ok && tokMap.details.colors.includes('#4be2ff') &&
+        recMap.ok && Boolean(recMap.details.floatingWidget && recMap.details.mutationDecorator) &&
+        modPrompt.includes('HOT MOD CHEAT-SHEET') &&
+        modPrompt.includes('FAST MOD AUTHORING') &&
+        hasInspectTool && !agentMod.GATED_AGENT_TOOLS.has('inspect_dom'),
+        'Fast Mod Atlas (dom/tokens/recipes), Hot Cheat-Sheet, and ungated inspect_dom tool are wired cleanly'
+    );
 }
 
 console.log(`\nSmoke summary: ${pass} passed, ${fail} failed`);

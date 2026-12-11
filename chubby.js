@@ -76,6 +76,7 @@ import {
     isModSafeMode,
     getModSafeModeInfo,
     setModSafeMode,
+    inspectDom,
     executeAppConsole,
     runChubbyOcrBatch,
     bulkImportQuestions,
@@ -2623,6 +2624,13 @@ function requestUserApproval({ kind, badge, title, explanation, code = '', signa
     });
 }
 
+function getActiveApiKeys() {
+    if (Array.isArray(AppState.geminiApiKeys) && AppState.geminiApiKeys.length > 0) {
+        return AppState.geminiApiKeys;
+    }
+    return AppState.geminiApiKey || '';
+}
+
 async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = {}) {
     let pendingBlitz = null;
     let surfacedRows = [];
@@ -2631,6 +2639,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
     const pushTrace = (lbl) => {
         if (lbl && !toolTrace.includes(lbl)) toolTrace.push(lbl);
     };
+    const apiKeys = getActiveApiKeys();
 
     const systemText = buildAgentSystemPrompt(snapshot, {
         attachedImages,
@@ -2642,9 +2651,13 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
             pushTrace('APP ATLAS');
             return readAppMap(args.section);
         }
+        if (name === 'inspect_dom') {
+            pushTrace('DOM INSPECT');
+            return inspectDom(args);
+        }
         if (name === 'call_decision_sorter') {
             setMood('synthesizing', 'Decision-1 · sorting candidates…');
-            const sorted = await callDecisionSorterWithApi(AppState.geminiApiKey, args, { signal });
+            const sorted = await callDecisionSorterWithApi(apiKeys, args, { signal });
             pushTrace(sorted.engine === 'DECISION-1' ? 'DECISION-1' : 'SORTER');
             return sorted;
         }
@@ -2656,7 +2669,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
                 return { ok: false, error: 'No attached photos found in this request.' };
             }
             const ocrRes = await runChubbyOcrBatch(imgs, {
-                apiKey: AppState.geminiApiKey,
+                apiKey: apiKeys,
                 hint: args.hint || prompt,
                 signal,
                 onStatus: (msg) => setMood('synthesizing', msg),
@@ -2857,7 +2870,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
     };
 
     const out = await runHydrogenAgentLoop(
-        AppState.geminiApiKey,
+        apiKeys,
         systemText,
         prompt,
         CHUBBY_AGENT_TOOL_DECLARATIONS,
@@ -2867,6 +2880,7 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
             maxTurns: 8,
             conversationHistory: _sessionTurns,
             onStatus: (toolName) => setMood('synthesizing', `TOOL · ${String(toolName || '').toUpperCase().replace(/_/g, ' ')}`),
+            onKeySwitch: (meta, err) => setMood('synthesizing', `Key #${meta.keyIndex + 1} (${err?.status || err?.code || 'err'}) → switching key…`),
         }
     );
 
@@ -2885,14 +2899,16 @@ async function runAgentTurn(prompt, snapshot, signal, { attachedImages = [] } = 
     if (pendingBlitz && pendingBlitz.questions.length) {
         _activeResult = { id, prompt, lane: 'blitz-preview', blitzPlan: pendingBlitz };
     } else if (out.text || out.toolCalls.length) {
+        const toolSummaries = out.toolCalls.map(t => t.result && t.result.summary).filter(Boolean).join(' ');
+        const fallbackSummary = out.partialError ? `Completed action; wrap-up note: ${out.partialError}` : '';
         _activeResult = {
             id,
             prompt,
             lane: 'action',
             action: { title: 'HYDROGEN AGENT' },
             state: 'done',
-            summary: '',
-            agentText: out.text || out.toolCalls.map(t => t.result && t.result.summary).filter(Boolean).join(' '),
+            summary: fallbackSummary,
+            agentText: out.text || toolSummaries,
             rows: surfacedRows,
             undoId: lastUndoId,
             toolTrace,
@@ -2997,7 +3013,8 @@ async function runAskPrompt(rawPrompt, opts = {}) {
             : null;
 
         // Hydrogen-first Agentic Mode (default when online + API key present)
-        if (!opts.forcedFilters && _agentMode === 'agent' && AppState.geminiApiKey && !isOfflineNow()) {
+        const hasAnyKey = Boolean((Array.isArray(AppState.geminiApiKeys) && AppState.geminiApiKeys.length > 0) || AppState.geminiApiKey);
+        if (!opts.forcedFilters && _agentMode === 'agent' && hasAnyKey && !isOfflineNow()) {
             if (attachedSnapshot.length === 0) {
                 const blitzPlan = parseBlitzCommand(prompt, _workingSet, snapshot);
                 if (blitzPlan) {

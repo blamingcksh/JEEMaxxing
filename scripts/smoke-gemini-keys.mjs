@@ -220,8 +220,105 @@ console.log('── [3] Model Downgrade Removal & Mocked Fetch Failover ──')
 
         const legacyHit = requestedUrls.some(u => /gemini-2\.5-(pro|flash|flash-lite)/i.test(u));
         ok(!legacyHit, 'zero requests ever sent to legacy gemini-2.5-* models');
+
+        // 3g. Multi-turn Agent loop switches keys seamlessly mid-loop on 429 after tool call
+        resetFailedKeys();
+        setApiKeyPool(['AIzaAgentKey1111', 'AIzaAgentKey2222']);
+        let switchNotices = 0;
+        globalThis.fetch = async (url, init = {}) => {
+            const u = String(url);
+            const body = JSON.parse(init.body || '{}');
+            const hasFuncResp = (body.contents || []).some(t => (t.parts || []).some(p => p.functionResponse));
+            // Turn 0 succeeds on Key 1 with a tool call; Turn 1 fails 429 on Key 2 and switches to Key 1 cleanly
+            if (!hasFuncResp) {
+                return new Response(JSON.stringify({
+                    candidates: [{
+                        content: {
+                            role: 'model',
+                            parts: [{ functionCall: { name: 'create_temp_mod', args: { name: 'Glow', description: 'test' } } }],
+                        },
+                    }],
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            if (u.includes('key=AIzaAgentKey2222')) {
+                return new Response('rate limit on key 2', { status: 429 });
+            }
+            return new Response(JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'Mod Glow applied after key switch.' }] } }],
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const multiTurnOut = await runHydrogenAgentLoop(
+            ['AIzaAgentKey1111', 'AIzaAgentKey2222'],
+            'sys',
+            'make a glow mod',
+            [],
+            async (name) => ({ ok: true, name }),
+            { onKeySwitch: () => { switchNotices++; } }
+        );
+        ok(
+            multiTurnOut.text.includes('Mod Glow applied') && multiTurnOut.toolCalls.length === 1 && switchNotices === 1,
+            'runHydrogenAgentLoop seamlessly switches keys mid-loop on post-tool 429 without aborting'
+        );
+
+        // 3h. Timeout AbortError (without user signal abort) rotates to next key instead of aborting
+        resetFailedKeys();
+        setApiKeyPool(['AIzaTimeoutKey11', 'AIzaTimeoutKey22']);
+        let timeoutAttempts = 0;
+        globalThis.fetch = async (url) => {
+            timeoutAttempts++;
+            if (String(url).includes('key=AIzaTimeoutKey11')) {
+                const err = new Error('The operation was aborted due to timeout');
+                err.name = 'AbortError';
+                throw err;
+            }
+            return new Response(JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'Recovered from timeout on Key 2' }] } }],
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const timeoutOut = await runHydrogenAgentLoop(
+            ['AIzaTimeoutKey11', 'AIzaTimeoutKey22'],
+            'sys',
+            'hello',
+            [],
+            async () => ({ ok: true })
+        );
+        ok(
+            timeoutAttempts === 2 && timeoutOut.text.includes('Recovered from timeout on Key 2'),
+            'timeout AbortError rotates to next key instead of aborting'
+        );
+
+        // 3i. If a tool already succeeded and final wrap-up turn exhausts all keys, preserve toolCalls + partialError
+        resetFailedKeys();
+        setApiKeyPool(['AIzaWrapKey11111']);
+        globalThis.fetch = async (_url, init = {}) => {
+            const body = JSON.parse(init.body || '{}');
+            const hasFuncResp = (body.contents || []).some(t => (t.parts || []).some(p => p.functionResponse));
+            if (!hasFuncResp) {
+                return new Response(JSON.stringify({
+                    candidates: [{
+                        content: {
+                            role: 'model',
+                            parts: [{ functionCall: { name: 'create_temp_mod', args: { name: 'KeepMod' } } }],
+                        },
+                    }],
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            return new Response('all keys exhausted', { status: 429 });
+        };
+        const partialOut = await runHydrogenAgentLoop(
+            ['AIzaWrapKey11111'],
+            'sys',
+            'make KeepMod',
+            [],
+            async () => ({ ok: true, summary: 'Applied KeepMod.' })
+        );
+        ok(
+            partialOut.toolCalls.length === 1 && partialOut.toolCalls[0].result.ok === true && Boolean(partialOut.partialError),
+            'wrap-up exhaustion after successful tool call preserves toolCalls and returns partialError cleanly'
+        );
     } finally {
         globalThis.fetch = origFetch;
+        resetFailedKeys();
     }
 }
 

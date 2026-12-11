@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v192 — Pinned Runtime Mods, Dedicated MODS List & Safe Mode Kill-Switch
-const VERSION = 'jeemax-v192';
+// v194 — Fast Mod Authoring Atlas (dom/tokens/recipes), Cheat-Sheet & inspect_dom
+const VERSION = 'jeemax-v194';
 
 const SHELL = [
   './',

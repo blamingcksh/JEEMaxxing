@@ -357,7 +357,7 @@ export async function runWithModelKeyPool(
     modelId,
     explicitKeyOrKeys,
     attemptFn,
-    { shouldAbort, onKeyFailed, makeNoKeyError, makeAllFailedError } = {}
+    { shouldAbort, onKeyFailed, makeNoKeyError, makeAllFailedError, startOffset = 0 } = {}
 ) {
     const { allKeys, availableKeys } = getCandidateKeysForModel(modelId, explicitKeyOrKeys);
     if (allKeys.length === 0) {
@@ -369,10 +369,17 @@ export async function runWithModelKeyPool(
             : new Error(`All ${allKeys.length} API key(s) have already failed for ${modelId}. Reset key status or add new keys.`));
     }
 
+    const offset = availableKeys.length > 1
+        ? (((Number(startOffset) || 0) % availableKeys.length) + availableKeys.length) % availableKeys.length
+        : 0;
+    const orderedKeys = offset > 0
+        ? [...availableKeys.slice(offset), ...availableKeys.slice(0, offset)]
+        : availableKeys;
+
     const tried = new Set();
     let lastError = null;
-    for (let i = 0; i < availableKeys.length; i++) {
-        const key = availableKeys[i];
+    for (let i = 0; i < orderedKeys.length; i++) {
+        const key = orderedKeys[i];
         if (tried.has(key)) continue;
         tried.add(key);
         const meta = {
@@ -480,7 +487,11 @@ export async function resolveOcrModelHierarchy(explicitKeyOrKeys = null, { signa
 
 async function fetchSingleOcrAttempt(modelId, key, payload, signal) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 45000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        ctrl.abort();
+    }, 45000);
     const onUserAbort = () => ctrl.abort();
     if (signal) {
         if (signal.aborted) ctrl.abort();
@@ -515,7 +526,13 @@ async function fetchSingleOcrAttempt(modelId, key, payload, signal) {
         return text;
     } catch (err) {
         if (err && err.name === 'AbortError') {
-            const ab = new Error('OCR request aborted or timed out.');
+            if (timedOut && !(signal && signal.aborted)) {
+                const to = new Error(`${modelId} timed out after 45s — switching key/tier.`);
+                to.code = 'TIMEOUT';
+                to.status = 408;
+                throw to;
+            }
+            const ab = new Error('OCR request aborted.');
             ab.code = 'ABORTED';
             throw ab;
         }

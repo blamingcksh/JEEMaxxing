@@ -1369,6 +1369,18 @@ try {
 
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
+    const domInspectCheck = await page.evaluate(async () => {
+        const agent = await import('./chubby-agent.js');
+        return agent.inspectDom({ selector: '#chubby-overlay .chubby-workbench', depth: 1, includeComputed: true });
+    });
+    check(
+        domInspectCheck.ok &&
+        domInspectCheck.matchedCount === 1 &&
+        domInspectCheck.nodes[0].classes.includes('chubby-workbench') &&
+        Boolean(domInspectCheck.nodes[0].computed?.display) &&
+        !JSON.stringify(domInspectCheck).includes('Secret unsolved'),
+        'inspectDom returns exact live DOM classes, rect, and computed styles without leaking unsolved text'
+    );
     await page.click('#chubby-tab-mods');
     await page.waitForSelector('[data-mod-del]', { timeout: 3000 });
     await page.click('[data-mod-del]');
