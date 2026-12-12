@@ -552,7 +552,7 @@ export function createInstrumentEngine(ac, opts = {}) {
         const t = Math.max(ac.currentTime + 0.004, p.time || ac.currentTime);
         const vel = clamp(p.vel != null ? p.vel : 0.7, 0.02, 1.4);
         const dur = Math.max(0.08, p.dur || 1.2);
-        const driftCents = (Math.random() - 0.5) * 4.2;
+        const driftCents = (Math.random() - 0.5) * 1.4;
 
         const useLoop = Boolean(p.loop && zone.loopBuffer);
         const src = ac.createBufferSource();
@@ -572,7 +572,7 @@ export function createInstrumentEngine(ac, opts = {}) {
 
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.Q.value = p.lpQ != null ? p.lpQ : 0.65;
+        lp.Q.value = p.lpQ != null ? p.lpQ : 0.55;
         const baseCut = p.lpFreq || (p.bank === 'pizzBass' ? 1250 : 4200);
         lp.frequency.setValueAtTime(_nyquistSafe(ac, baseCut * (0.55 + 0.55 * clamp(vel, 0.2, 1.1))), t);
 
@@ -599,7 +599,7 @@ export function createInstrumentEngine(ac, opts = {}) {
             vibOsc.type = 'sine';
             vibOsc.frequency.value = 5.1 + (Math.random() - 0.5) * 0.3;
             vibG.gain.setValueAtTime(0.001, t);
-            vibG.gain.linearRampToValueAtTime(11, t + Math.min(dur * 0.7, 1.35));
+            vibG.gain.linearRampToValueAtTime(4.5, t + Math.min(dur * 0.7, 1.35));
             vibOsc.connect(vibG).connect(src.detune);
             vibOsc.start(t);
             vibOsc.stop(t + dur + 0.06);
@@ -626,7 +626,7 @@ export function createInstrumentEngine(ac, opts = {}) {
         const softness = clamp(p.softness != null ? p.softness : 1.0, 1.0, 4.5);
         const atk = clamp(p.atk != null ? p.atk : 0.006 * softness, 0.003, dur * 0.35);
         const peak = clamp((p.amp != null ? p.amp : 0.105) * vel, 0.0005, 0.28);
-        const drift = (Math.random() - 0.5) * 3.8;
+        const drift = (Math.random() - 0.5) * 1.4;
 
         // 1. Warm reed body (fundamental + soft 2.0025x overtone)
         const car = ac.createOscillator();
@@ -649,17 +649,18 @@ export function createInstrumentEngine(ac, opts = {}) {
         tineCar.type = 'sine';
         tineMod.type = 'sine';
         tineCar.frequency.setValueAtTime(freq, t);
-        tineMod.frequency.setValueAtTime(freq * 7.01, t);
-        tineModG.gain.setValueAtTime(freq * (0.45 + 0.75 * clamp(vel, 0.1, 1.1)), t);
-        tineModG.gain.exponentialRampToValueAtTime(1.0, t + 0.036);
+        tineMod.frequency.setValueAtTime(freq * 3.004, t);
+        tineModG.gain.setValueAtTime(freq * (0.16 + 0.24 * clamp(vel, 0.1, 1.0)), t);
+        tineModG.gain.exponentialRampToValueAtTime(1.0, t + 0.028);
         tineG.gain.setValueAtTime(0.0001, t);
-        tineG.gain.linearRampToValueAtTime((peak * (0.20 + 0.18 * clamp(vel, 0.1, 1.0))) / softness, t + 0.003);
-        tineG.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+        tineG.gain.linearRampToValueAtTime((peak * (0.07 + 0.06 * clamp(vel, 0.1, 1.0))) / softness, t + 0.004);
+        tineG.gain.exponentialRampToValueAtTime(0.0001, t + 0.044);
 
         const sum = ac.createGain();
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(_nyquistSafe(ac, (1900 + vel * 2100) / Math.sqrt(softness)), t);
+        lp.Q.value = 0.55;
+        lp.frequency.setValueAtTime(_nyquistSafe(ac, (1350 + vel * 1350) / Math.sqrt(softness)), t);
         lp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, Math.max(420, freq * 2.4)), t + Math.min(dur, 0.85));
 
         const g = ac.createGain();
@@ -676,7 +677,7 @@ export function createInstrumentEngine(ac, opts = {}) {
         tineCar.connect(tineG).connect(sum);
 
         let post = sum;
-        if (vel > 0.72) {
+        if (vel > 0.94) {
             const bark = ac.createWaveShaper();
             bark.curve = _rhodesDriveCurve;
             post.connect(bark);
@@ -730,10 +731,10 @@ export function createInstrumentEngine(ac, opts = {}) {
                 atk: p.atk != null ? p.atk : Math.min(2.2, dur * 0.28),
                 rel: p.rel != null ? p.rel : Math.min(3.0, dur * 0.34),
                 pan: p.pan || 0,
-                lpFreq: 950 + filterLift * 1450,
-                lpQ: 0.75,
+                lpFreq: 720 + filterLift * 980,
+                lpQ: 0.55,
                 loop: true,
-                delayedVibrato: p.vibrato !== false,
+                delayedVibrato: p.vibrato === true,
                 sustainMul: 0.94,
                 destinations: p.destinations,
             });
