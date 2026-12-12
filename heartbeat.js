@@ -5,7 +5,7 @@
  *   - Exclusively renders the Aizawa Toroidal Flux Manifold (WebGL2 HDR + 2D fallback)
  *   - 18.0h waking reservoir draining -1.0h per waking hour (-16.0h/day; 00:00–08:00 sleep freeze)
  *   - Decay freezes during 00:00–08:00 local sleep hours AND while locked into an active Pact / study session
- *   - Circadian multiplier: ×1.20 before 14:00 (up to 70% floor), ×1.00 14:00–17:00, ×0.70 after 17:00, ×0.50 00:30–05:00
+ *   - Circadian multiplier: ×1.20 before 14:00 (up to 70% floor), ×1.00 14:00–00:30, ×0.50 00:30–05:00
  *   - Speed, Luminescence, Persistence, and Spread (0.50 max, reverse collapse)
  *     each measure a distinct clinical pillar
  *   - Continuous 5-stage RGB light spectrum (Xenon -> Ion -> UV -> Amber -> Crimson)
@@ -55,8 +55,8 @@ export const MORNING_BONUS_START_HOUR = 5;      // 05:00 local
 export const MORNING_BONUS_END_HOUR = 14;       // 14:00 local
 export const MORNING_BONUS_FLOOR_RATIO = 0.70;  // x1.20 applies up to 70% of each subject's floor
 export const MORNING_MULTIPLIER = 1.20;
-export const EVENING_DRAG_START_HOUR = 17;      // 17:00 local
-export const EVENING_MULTIPLIER = 0.70;         // x0.70 on fresh solves after 17:00
+export const EVENING_DRAG_START_HOUR = 17;      // 17:00 local (legacy export; 0.70× drag removed)
+export const EVENING_MULTIPLIER = 1.00;         // 14:00–00:30 stays 1.00×; 00:30–05:00 stays LATE_NIGHT_MULTIPLIER (0.50×)
 export const LATE_NIGHT_START_MIN = 30;         // 00:30 local
 export const LATE_NIGHT_END_HOUR = 5;           // 05:00 local
 export const LATE_NIGHT_MULTIPLIER = 0.50;      // x0.50 during 00:30–05:00 to block freeze-farming
@@ -1636,13 +1636,7 @@ export function getCircadianContext(nowMs = Date.now(), opts = {}) {
             label: '05:00–14:00',
         };
     }
-    if (h >= MORNING_BONUS_END_HOUR && h < EVENING_DRAG_START_HOUR) {
-        return { window: 'neutral', multiplier: 1.0, label: '14:00–17:00' };
-    }
-    if (opts && opts.isVaultEveningExempt) {
-        return { window: 'evening-vault', multiplier: 1.0, label: '17:00–00:30' };
-    }
-    return { window: 'evening', multiplier: EVENING_MULTIPLIER, label: '17:00–00:30' };
+    return { window: 'neutral', multiplier: 1.0, label: '14:00–00:30' };
 }
 
 function _applyDailyRechargeDelta(nowMs = Date.now()) {
@@ -1713,7 +1707,6 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     const tier = _getQuestionTier(q);
     const baseWeight = getQuestionUnitWeight(q);
     let weight = baseWeight;
-    let isVaultEveningExempt = false;
     const antiExploitReasons = [];
     const pushReason = (r) => { if (r && !antiExploitReasons.includes(r)) antiExploitReasons.push(r); };
 
@@ -1791,9 +1784,6 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
             q.incubateUntil = null;
             if (note) q.dissectionNote = note;
         }
-        const priorCreated = q && q.createdAt && Number.isFinite(Date.parse(q.createdAt)) && _safeTodayKey(Date.parse(q.createdAt)) < todayKey;
-        const priorReviewed = q && q.lastReviewedAt && Number.isFinite(Date.parse(q.lastReviewedAt)) && _safeTodayKey(Date.parse(q.lastReviewedAt)) < todayKey;
-        isVaultEveningExempt = Boolean(opts && opts.fromVaultDrawer) && Boolean(priorCreated || priorReviewed);
     } else {
         if (qid && _hb.daily.creditedIds.includes(qid)) {
             return { credited: false, reason: 'duplicate', subject: subj };
@@ -1852,12 +1842,8 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
         let escrowRatio = 1.00;
         if (isVault30) {
             escrowRatio = 0.30;
-            const todayKey = _safeTodayKey(circNowMs);
-            const createdPriorDay = !q.createdAt || !Number.isFinite(Date.parse(q.createdAt)) || _safeTodayKey(Date.parse(q.createdAt)) < todayKey;
-            isVaultEveningExempt = !isRematchPass && createdPriorDay;
         } else if (wasAlreadySolved && isDue) {
             escrowRatio = 0.50;
-            isVaultEveningExempt = true;
         } else {
             const prevIncRatio = clamp(Number(q && q._hbIncubateAdvanceRatio) || 0, 0, 0.99);
             escrowRatio = Math.max(0, round3(1.00 - prevIncRatio));
@@ -1963,7 +1949,7 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
         _hb.recentContentHashes = _normalizeContentHashes([...(_hb.recentContentHashes || []), { h: cHash, ts: effNow }], effNow);
     }
 
-    const circ = getCircadianContext(circNowMs, { isVaultEveningExempt, fromExplicitNow: explicitNow });
+    const circ = getCircadianContext(circNowMs, { fromExplicitNow: explicitNow });
 
     if (!_hb.daily.effectiveUnits || typeof _hb.daily.effectiveUnits !== 'object') {
         _hb.daily.effectiveUnits = {
@@ -2458,48 +2444,30 @@ function _getCircadianWindowSchedule(nowMs) {
             currentHourFloat: h + dt.getMinutes() / 60,
         };
     }
-    if (h >= MORNING_BONUS_END_HOUR && h < EVENING_DRAG_START_HOUR) {
+    if (h >= MORNING_BONUS_END_HOUR) {
+        const endMs = new Date(y, m, d + 1, 0, 0, 0, 0).getTime();
         return {
             band: 'neutral',
             window: 'neutral',
             multiplier: 1.00,
-            label: '14:00–17:00',
+            label: '14:00–00:00',
             isPreMorningWait: false,
-            windowStartMs: new Date(y, m, d, 14, 0, 0, 0).getTime(),
-            windowEndMs: new Date(y, m, d, 17, 0, 0, 0).getTime(),
-            eodMs: new Date(y, m, d + 1, 0, 0, 0, 0).getTime(),
-            afterFreshMult: EVENING_MULTIPLIER,
-            nextWindowLabel: '×0.70 EVENING',
-            quotaMode: 'floor',
-            afterClockRangeLabel: '17:00–24:00',
-            afterStartHour: 17,
-            currentHourFloat: h + dt.getMinutes() / 60,
-        };
-    }
-    if (h >= EVENING_DRAG_START_HOUR) {
-        const endMs = new Date(y, m, d + 1, 0, 0, 0, 0).getTime();
-        return {
-            band: 'evening',
-            window: 'evening',
-            multiplier: EVENING_MULTIPLIER,
-            label: '17:00–00:00',
-            isPreMorningWait: false,
-            windowStartMs: new Date(y, m, d, 17, 0, 0, 0).getTime(),
+            windowStartMs: new Date(y, m, d, MORNING_BONUS_END_HOUR, 0, 0, 0).getTime(),
             windowEndMs: endMs,
             eodMs: endMs,
             afterFreshMult: LATE_NIGHT_MULTIPLIER,
             nextWindowLabel: '00:00 SLEEP',
             quotaMode: 'floor',
-            afterClockRangeLabel: '17:00–24:00',
+            afterClockRangeLabel: '14:00–24:00',
             afterStartHour: 24,
             currentHourFloat: h + dt.getMinutes() / 60,
         };
     }
     if (h === 0 && mins < LATE_NIGHT_START_MIN) {
         return {
-            band: 'evening-late',
-            window: 'evening',
-            multiplier: EVENING_MULTIPLIER,
+            band: 'neutral-late',
+            window: 'neutral',
+            multiplier: 1.00,
             label: '00:00–00:30',
             isPreMorningWait: false,
             windowStartMs: new Date(y, m, d, 0, 0, 0, 0).getTime(),
@@ -2534,8 +2502,7 @@ function _getCircadianWindowSchedule(nowMs) {
 
 function _hourCircadianMultiplier(h) {
     if (h >= MORNING_BONUS_START_HOUR && h < MORNING_BONUS_END_HOUR) return MORNING_MULTIPLIER;
-    if (h >= MORNING_BONUS_END_HOUR && h < EVENING_DRAG_START_HOUR) return 1.00;
-    if (h >= EVENING_DRAG_START_HOUR || h === 0) return EVENING_MULTIPLIER;
+    if (h >= MORNING_BONUS_END_HOUR || h === 0) return 1.00;
     return LATE_NIGHT_MULTIPLIER;
 }
 
@@ -2936,10 +2903,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         remRawCap[s] = Math.max(0, round2(caps[s] - (units[s] || 0)));
         if (!noPostWindowToday) {
             maxAfterRaw[s] = remRawCap[s];
-            const vaultBonus = (sched.afterFreshMult === EVENING_MULTIPLIER)
-                ? Math.min(remRawCap[s], hist.vaultDueUnits[s] || 0)
-                : 0;
-            maxAfterEff[s] = round2(remRawCap[s] * sched.afterFreshMult + vaultBonus * (1.0 - sched.afterFreshMult));
+            maxAfterEff[s] = round2(remRawCap[s] * sched.afterFreshMult);
         }
         if (sched.quotaMode === 'morning-cap') {
             const mornRoom = Math.max(0, round2(floors[s] * MORNING_BONUS_FLOOR_RATIO - (mornRaw[s] || 0)));
@@ -2949,10 +2913,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         } else if (sched.window === 'neutral') {
             maxInWindowEff[s] = round2(remRawCap[s] * 1.00);
         } else {
-            const vaultBonus = (sched.multiplier === EVENING_MULTIPLIER)
-                ? Math.min(remRawCap[s], hist.vaultDueUnits[s] || 0)
-                : 0;
-            maxInWindowEff[s] = round2(remRawCap[s] * sched.multiplier + vaultBonus * (1.0 - sched.multiplier));
+            maxInWindowEff[s] = round2(remRawCap[s] * sched.multiplier);
         }
         const hpu = SUBJECT_TARGET_HOURS / floors[s];
         const maxHNow = Math.min(maxSubjH, (effUnits[s] + maxInWindowEff[s]) * hpu);
@@ -3022,8 +2983,7 @@ export function getMortalityForecast(nowMs, opts = {}) {
         // Integrate remaining circadian hours smoothly for today-only pace
         const curHr = sched.currentHourFloat;
         const hrsMorningRem = Math.max(0, Math.min(MORNING_BONUS_END_HOUR, 24) - Math.max(MORNING_BONUS_START_HOUR, curHr));
-        const hrsNeutralRem = Math.max(0, Math.min(EVENING_DRAG_START_HOUR, 24) - Math.max(MORNING_BONUS_END_HOUR, curHr));
-        const hrsEveningRem = Math.max(0, 24 - Math.max(EVENING_DRAG_START_HOUR, curHr));
+        const hrsNeutralRem = Math.max(0, 24 - Math.max(MORNING_BONUS_END_HOUR, curHr));
 
         for (const s of SUBJECTS) {
             const rate = (units[s] || 0) / wakingElapsedToday;
@@ -3037,8 +2997,8 @@ export function getMortalityForecast(nowMs, opts = {}) {
             if (wakingRemainingToday > 0 && rU > 0) {
                 const effM = Math.min(rate * hrsMorningRem, Math.max(0, floors[s] * MORNING_BONUS_FLOOR_RATIO - (mornRaw[s] || 0)));
                 const normM = Math.max(0, rate * hrsMorningRem - effM);
-                const rawSum = rate * (hrsMorningRem + hrsNeutralRem + hrsEveningRem);
-                const effSum = effM * MORNING_MULTIPLIER + normM + rate * hrsNeutralRem + rate * hrsEveningRem * EVENING_MULTIPLIER;
+                const rawSum = rate * (hrsMorningRem + hrsNeutralRem);
+                const effSum = effM * MORNING_MULTIPLIER + normM + rate * hrsNeutralRem;
                 const avgMult = rawSum > 0 ? effSum / rawSum : sched.multiplier;
                 remEff[s] = round2(rU * avgMult);
             }
@@ -3072,14 +3032,12 @@ export function getMortalityForecast(nowMs, opts = {}) {
         for (const s of SUBJECTS) {
             const winU = Math.min(remRawCap[s], windowRemUnits[s]);
             let winEff = 0;
-            let winVaultUsed = 0;
             if (sched.quotaMode === 'morning-cap') {
                 winEff = winU * MORNING_MULTIPLIER;
             } else if (sched.window === 'neutral') {
                 winEff = winU * 1.00;
             } else {
-                winVaultUsed = Math.min(winU, hist.vaultDueUnits[s] || 0);
-                winEff = winU * sched.multiplier + winVaultUsed * (1.0 - sched.multiplier);
+                winEff = winU * sched.multiplier;
             }
             winOnlyRaw[s] = round2(winU);
             winOnlyEff[s] = round2(winEff);

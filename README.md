@@ -17,7 +17,7 @@ Offline-first JEE preparation app written in vanilla ES6 modules with zero build
   - `240m` of completed Lock-In Pact blocks (`+4.0h` base; overflow cap `280m` = `+4.67h`). Forfeited blocks pay `0h`.
   - **Parity-gated Pact escrow**: Pact credit multiplies by `0.25 + 0.75 * minP`, where `minP` is your weakest subject's progress toward its floor. Withheld hours release automatically once the lagging subject catches up.
 - **7-Day Per-Subject Leash Ratchet**: Every 7 completed Live Fire days (excluding Deload), each subject's bedrock ratchets upward (`20.0u` to `40.0u`) by `+50%` of surplus if the trimmed mean reaches `>= 1.05x` the current floor, capped at `+8%` per epoch.
-- **Circadian multipliers**: `×1.20` Morning (`05:00–14:00`, up to `70%` of floor), `×1.00` Neutral (`14:00–17:00`), `×0.70` Evening (`17:00–00:30`), `×0.50` Late Night (`00:30–05:00`).
+- **Circadian multipliers**: `×1.20` Morning (`05:00–14:00`, up to `70%` of floor), `×1.00` Neutral (`14:00–00:30`), `×0.50` Late Night (`00:30–05:00`).
 - **Expected Death Forecast HUD**: Live Void HUD card and Vitals SVG survival curve projecting expected wipe time, counterfactual EOD bars (window secured vs. missed at your multi-day pace vs. hard ceiling), 3-subject window gauges, and no-return warnings during Live Fire.
 - **Difficulty weights, Fair-Play Integrity & Overnight Incubation**:
   - `qElo` weights: `T1/T2 = 0.75u`, `T3/T4 = 1.00u`, `T5 = 1.35u`, `T6/T7 = 1.75u`.

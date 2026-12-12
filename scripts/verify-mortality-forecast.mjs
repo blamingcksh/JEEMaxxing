@@ -355,35 +355,35 @@ try {
             questionBank,
         });
 
-        // D. Neutral x1.00 (16:00) with 0/0/0 -> permanentCapLostHours ~ 3.51h
+        // D. Neutral x1.00 (16:00) with 0/0/0 -> circadian 14:00-00:00, missing 00:00 loses full 11.70h cap
         const fNeutralCap = hb.getMortalityForecast(mkTime(0, 16, 0), {
             vitals: makeVitals(mkTime(0, 16, 0), 10.0),
             leashHistory: [],
             questionBank: [],
         });
 
-        // E. Neutral x1.00 (16:00) with 18/18/18 (floor still incomplete) and 4.0h reservoir -> questionsAloneDoomed, Pact can save
-        const fNeutralQDoomed = hb.getMortalityForecast(mkTime(0, 16, 0), {
-            vitals: makeVitals(mkTime(0, 16, 0), 4.0, { physics: 18, chemistry: 18, maths: 18 }),
+        // E. Morning x1.20 (11:00) with 14/14/14 (0 morning raw) and 6.0h reservoir -> questionsAloneDoomed, Pact can save
+        const fNeutralQDoomed = hb.getMortalityForecast(mkTime(0, 11, 0), {
+            vitals: makeVitals(mkTime(0, 11, 0), 6.0, { physics: 14, chemistry: 14, maths: 14 }, { physics: 0, chemistry: 0, maths: 0 }),
             leashHistory: [],
             questionBank: [],
         });
 
-        // F. Neutral x1.00 (16:00) with 0.5h reservoir -> noQuestionsCanSave (wipes at 16:30 before 17:00)
+        // F. Neutral x1.00 (16:00) with 0.5h reservoir -> noQuestionsCanSave (wipes at 16:30 before 00:00)
         const fNeutralHardDoom = hb.getMortalityForecast(mkTime(0, 16, 0), {
             vitals: makeVitals(mkTime(0, 16, 0), 0.5),
             leashHistory: [],
             questionBank: [],
         });
 
-        // G. Evening x0.70 (21:00) with 2.0h reservoir -> wipes at 23:00 before 00:00
+        // G. Neutral x1.00 (21:00) with 2.0h reservoir -> wipes at 23:00 before 00:00
         const fEveningDoom = hb.getMortalityForecast(mkTime(0, 21, 0), {
             vitals: makeVitals(mkTime(0, 21, 0), 2.0),
             leashHistory: [],
             questionBank: [],
         });
 
-        // H. Evening x0.70 (21:00) with 6.0h reservoir -> eodIfMissedPace ~ 3.0h, missedWindowDeathMs = tomorrow 11:00
+        // H. Neutral x1.00 (21:00) with 6.0h reservoir -> eodIfMissedPace ~ 3.0h, missedWindowDeathMs = tomorrow 11:00
         const fEvening6h = hb.getMortalityForecast(mkTime(0, 21, 0), {
             vitals: makeVitals(mkTime(0, 21, 0), 6.0),
             leashHistory: [],
@@ -454,20 +454,20 @@ try {
         && mathResults.fMorningDoomed.disclaimerLine.includes('NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS'),
         'Morning (11:00) with 2.0h reservoir flags flatlinesBeforeWindowEnd & NO AMOUNT OF QUESTIONS CAN PREVENT DATA LOSS');
 
-    check(Math.abs(mathResults.fNeutralCap.permanentCapLostHours - 3.51) < 0.05,
-        `Neutral (16:00) 0/0/0 computes permanentCapLostHours ≈ 3.51h (got ${mathResults.fNeutralCap.permanentCapLostHours.toFixed(2)}h)`);
+    check(mathResults.fNeutralCap.circadian.multiplier === 1.00 && mathResults.fNeutralCap.circadian.label === '14:00–00:00' && Math.abs(mathResults.fNeutralCap.permanentCapLostHours - 11.70) < 0.05,
+        `Neutral (16:00) 0/0/0 spans 14:00–00:00 at x1.00 with permanentCapLostHours = ${mathResults.fNeutralCap.permanentCapLostHours.toFixed(2)}h`);
 
     check(mathResults.fNeutralQDoomed.questionsAloneDoomed === true && mathResults.fNeutralQDoomed.noQuestionsCanSave === false && mathResults.fNeutralQDoomed.maxEodAbsolute > 0,
-        `Neutral (16:00) 18/18/18 @ 4.0h flags questionsAloneDoomed (Q-only ${mathResults.fNeutralQDoomed.maxEodQuestionsOnlyRaw.toFixed(2)}h <= 0) while Pact saves (${mathResults.fNeutralQDoomed.maxEodAbsolute.toFixed(2)}h)`);
+        `Morning (11:00) 14/14/14 @ 6.0h flags questionsAloneDoomed (Q-only ${mathResults.fNeutralQDoomed.maxEodQuestionsOnlyRaw.toFixed(2)}h <= 0) while Pact saves (${mathResults.fNeutralQDoomed.maxEodAbsolute.toFixed(2)}h)`);
 
     check(mathResults.fNeutralHardDoom.flatlinesBeforeWindowEnd === true && mathResults.fNeutralHardDoom.noQuestionsCanSave === true,
-        'Neutral (16:00) @ 0.5h flags noQuestionsCanSave (wipes at 16:30 before 17:00)');
+        'Neutral (16:00) @ 0.5h flags noQuestionsCanSave (wipes at 16:30 before 00:00)');
 
     check(mathResults.fEveningDoom.flatlinesBeforeWindowEnd === true && mathResults.fEveningDoom.noQuestionsCanSave === true && mathResults.fEveningDoom.missedStamp.includes('23:00'),
-        `Evening (21:00) @ 2.0h flags flatlinesBeforeWindowEnd & wipe at ${mathResults.fEveningDoom.missedStamp}`);
+        `Neutral (21:00) @ 2.0h flags flatlinesBeforeWindowEnd & wipe at ${mathResults.fEveningDoom.missedStamp}`);
 
-    check(Math.abs(mathResults.fEvening6h.eodIfMissedPace - 3.0) < 0.05 && Math.abs(mathResults.fEvening6h.missedWindowDeathMs - mathResults.tomorrow1100) < 60000,
-        `Evening (21:00) @ 6.0h projects EOD ${mathResults.fEvening6h.eodIfMissedPace.toFixed(2)}h and wipe ${mathResults.fEvening6h.missedStamp}`);
+    check(mathResults.fEvening6h.circadian.multiplier === 1.00 && Math.abs(mathResults.fEvening6h.eodIfMissedPace - 3.0) < 0.05 && Math.abs(mathResults.fEvening6h.missedWindowDeathMs - mathResults.tomorrow1100) < 60000,
+        `Neutral (21:00) @ 6.0h pays x1.00, projects EOD ${mathResults.fEvening6h.eodIfMissedPace.toFixed(2)}h and wipe ${mathResults.fEvening6h.missedStamp}`);
 
     check(mathResults.fPreMorning.circadian.isPreMorningWait === true && mathResults.fPreMorning.noQuestionsCanSave === false && mathResults.fPreMorning.severity === 'calm',
         'Pre-morning (04:30) sets isPreMorningWait=true and calm severity');

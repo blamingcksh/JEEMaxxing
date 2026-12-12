@@ -720,7 +720,7 @@ try {
 
         // 15:00 neutral -> x1.00 (0.15h/u)
         const pmRes = hb.recordProblemUnit({ id: 'pm-c-1', subject: 'chemistry', qElo: 1400, qEloSource: 'gem-stamped' }, 'solve', { nowMs: t1500 });
-        // 19:00 fresh solve -> x0.70 (0.105h/u)
+        // 19:00 fresh solve -> x1.00 (0.150h/u; 0.70x evening drag removed)
         const evFresh = hb.recordProblemUnit({ id: 'ev-c-1', subject: 'chemistry', qElo: 1400, qEloSource: 'gem-stamped' }, 'solve', { nowMs: t1900 });
         // 19:00 Vault dissection -> exempt -> x1.00
         const evDissect = hb.recordProblemUnit(
@@ -758,8 +758,8 @@ try {
         `Subject overflow hard-caps strictly at 3.90h (${multRes.physHoursCapped.toFixed(3)}h)`);
     check(multRes.pmRes.multiplier === 1.00 && Math.abs(multRes.pmRes.hoursAdded - 0.15) < 0.002,
         `15:00 solve pays x1.00 (+${multRes.pmRes.hoursAdded.toFixed(3)}h)`);
-    check(multRes.evFresh.multiplier === 0.70 && Math.abs(multRes.evFresh.hoursAdded - 0.105) < 0.002,
-        `19:00 fresh solve pays x0.70 (+${multRes.evFresh.hoursAdded.toFixed(3)}h)`);
+    check(multRes.evFresh.multiplier === 1.00 && Math.abs(multRes.evFresh.hoursAdded - 0.15) < 0.002,
+        `19:00 fresh solve pays x1.00 (+${multRes.evFresh.hoursAdded.toFixed(3)}h)`);
     check(multRes.evDissect.multiplier === 1.00 && multRes.evDueRepeat.multiplier === 1.00,
         `19:00 Vault dissection (x${multRes.evDissect.multiplier}) & due repeat (x${multRes.evDueRepeat.multiplier}) stay exempt at x1.00`);
     check(multRes.nightRes.multiplier === 0.50 && Math.abs(multRes.nightRes.hoursAdded - 0.075) < 0.002,
