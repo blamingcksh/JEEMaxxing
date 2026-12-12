@@ -1,4 +1,4 @@
-﻿/* ============================================================================
+/* ============================================================================
  * sw.js â€” JEEMaxxing service worker
  *
  * Strategy: network-first for the HTML shell (so a cached index.html can
@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v195 — Auto-Drive Session Mods (1 API Call) & Persistent Mod Pill Navigation
-const VERSION = 'jeemax-v195';
+// v196 — Global Permadeath Pause (all reservoir hours & cycle state preserved intact)
+const VERSION = 'jeemax-v196';
 
 const SHELL = [
   './',

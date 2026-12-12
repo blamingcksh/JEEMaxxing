@@ -75,6 +75,7 @@ export const MESOCYCLE_LENGTH_DAYS = 28;                // 28-day 3:1 periodized
 export const MESOCYCLE_DELOAD_LAUNCH_ID = 'deload-launch-v1'; // One-time rollout: start all users on Deload Day 1
 export const DELOAD_VOLUME_RATIO = 0.70;                // 70% daily targets during Week 4 deload
 export const DELOAD_RESERVOIR_FLOOR_HOURS = 4.0;        // permadeath floor during Week 4 deload
+export const PERMADEATH_PAUSED = true;                  // Global pause: freezes permadeath in its current state, preserving all hours intact
 export const SLEEP_SEAL_DURATION_MS = 8 * 3600 * 1000;  // 8.0h floating sleep freeze
 export const SLEEP_NIGHT_ROLLOVER_HOUR = 16;            // 16:00 local sleep-night boundary
 export const EASY_BUDGET_FULL = { physics: 5.0, chemistry: 8.0, maths: 5.0 };
@@ -294,6 +295,9 @@ function _freshHeartbeatState(now = Date.now(), opts = {}) {
             activeNightKey: null,
             seals: [],
         },
+        permadeathPause: PERMADEATH_PAUSED
+            ? { active: true, pausedAt: now, pausedDateKey: todayKey, frozenReservoirHours: MAX_RESERVOIR_HOURS }
+            : null,
     };
 }
 
@@ -474,13 +478,12 @@ function _normalizeSleepState(rawSleep, now = Date.now()) {
 function _normalizeMesocycleState(rawMeso, seededAt, now) {
     const effNow = Number.isFinite(now) ? now : Date.now();
     const todayKey = _safeTodayKey(effNow);
+    const hasValidAnchor = Boolean(rawMeso && typeof rawMeso === 'object' && _isValidDateKey(rawMeso.anchorDate));
     const hasLaunchRollout = Boolean(
-        rawMeso &&
-        typeof rawMeso === 'object' &&
-        rawMeso.rolloutId === MESOCYCLE_DELOAD_LAUNCH_ID &&
-        _isValidDateKey(rawMeso.anchorDate)
+        hasValidAnchor &&
+        rawMeso.rolloutId === MESOCYCLE_DELOAD_LAUNCH_ID
     );
-    if (!hasLaunchRollout) {
+    if (!hasLaunchRollout && !(PERMADEATH_PAUSED && hasValidAnchor)) {
         return {
             anchorDate: _addCalendarDays(todayKey, -MESOCYCLE_LIVE_DAYS),
             resumedCycle: 1,
@@ -502,7 +505,7 @@ function _normalizeMesocycleState(rawMeso, seededAt, now) {
     return {
         anchorDate: anchor,
         resumedCycle,
-        rolloutId: MESOCYCLE_DELOAD_LAUNCH_ID,
+        rolloutId: rawMeso.rolloutId || MESOCYCLE_DELOAD_LAUNCH_ID,
         rolloutAt: _isValidEpoch(rawMeso.rolloutAt) ? Number(rawMeso.rolloutAt) : effNow,
     };
 }
@@ -581,12 +584,27 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         rolloutAt: normMeso.rolloutAt,
     };
     const isFlatlined = Boolean(raw.flatlined) && safeHrs <= 0;
-    let safeLastTick = _isValidEpoch(raw.lastTickAt) ? Number(raw.lastTickAt) : now;
+    const origLastTick = _isValidEpoch(raw.lastTickAt) ? Number(raw.lastTickAt) : now;
+    let safeLastTick = origLastTick;
     let safeHwm = _isValidEpoch(raw.highWaterMark) ? Number(raw.highWaterMark) : now;
-    if (migratedToDeload && !isFlatlined) {
+    if ((migratedToDeload || PERMADEATH_PAUSED) && !isFlatlined) {
         safeLastTick = Math.max(safeLastTick, now);
         safeHwm = Math.max(safeHwm, now);
     }
+
+    const rawPause = raw.permadeathPause && typeof raw.permadeathPause === 'object' ? raw.permadeathPause : null;
+    const permadeathPause = PERMADEATH_PAUSED
+        ? {
+            active: true,
+            pausedAt: _isValidEpoch(rawPause && rawPause.pausedAt) ? Number(rawPause.pausedAt) : now,
+            pausedDateKey: _isValidDateKey(rawPause && rawPause.pausedDateKey)
+                ? rawPause.pausedDateKey
+                : _safeTodayKey(origLastTick),
+            frozenReservoirHours: (rawPause && rawPause.frozenReservoirHours !== null && rawPause.frozenReservoirHours !== undefined && Number.isFinite(Number(rawPause.frozenReservoirHours)))
+                ? clamp(Number(rawPause.frozenReservoirHours), 0, LEGACY_MAX_RESERVOIR_HOURS)
+                : safeHrs,
+        }
+        : null;
 
     return {
         version: 1,
@@ -621,6 +639,7 @@ function _normalizeLoadedState(raw, now = Date.now()) {
         leash,
         mesocycle,
         sleep: _normalizeSleepState(raw.sleep, now),
+        permadeathPause,
     };
 }
 
@@ -638,8 +657,13 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
     if (b.seededAt > a.seededAt + 500) return b;
     if (a.seededAt > b.seededAt + 500) return a;
 
-    // Within the same life, if one side is genuinely flatlined at a newer-or-equal clock, flatline wins.
+    // Within the same life, if one side is genuinely flatlined at a newer-or-equal clock, flatline wins
+    // (unless permadeath is globally paused, in which case any live balance is preserved intact).
     if (a.flatlined || b.flatlined) {
+        if (PERMADEATH_PAUSED) {
+            if (a.flatlined && !b.flatlined && b.reservoirHours > 0) return b;
+            if (b.flatlined && !a.flatlined && a.reservoirHours > 0) return a;
+        }
         if (a.flatlined && !b.flatlined && b.highWaterMark > a.highWaterMark + 2000 && b.reservoirHours > 0) return b;
         if (b.flatlined && !a.flatlined && a.highWaterMark > b.highWaterMark + 2000 && a.reservoirHours > 0) return a;
         return a.flatlined ? a : b;
@@ -722,10 +746,15 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
 
     // Align both records to the newer wall-clock instant (excluding 00:00-08:00 sleep freeze)
     // before taking the max so a stale background tab can neither pull reservoir down nor inject phantom hours.
+    // While permadeath is globally paused, never subtract elapsed drain — keep all hours intact.
     const maxTick = Math.max(a.lastTickAt, b.lastTickAt);
     const maxHwm = Math.max(a.highWaterMark, b.highWaterMark);
-    const effA = Math.max(0, a.reservoirHours - computeDrainableMs(a.lastTickAt, maxTick) / 3600000);
-    const effB = Math.max(0, b.reservoirHours - computeDrainableMs(b.lastTickAt, maxTick) / 3600000);
+    const effA = PERMADEATH_PAUSED
+        ? a.reservoirHours
+        : Math.max(0, a.reservoirHours - computeDrainableMs(a.lastTickAt, maxTick) / 3600000);
+    const effB = PERMADEATH_PAUSED
+        ? b.reservoirHours
+        : Math.max(0, b.reservoirHours - computeDrainableMs(b.lastTickAt, maxTick) / 3600000);
     const reservoirHours = Math.max(effA, effB);
     const ceiling = Math.min(LEGACY_MAX_RESERVOIR_HOURS, Math.max(MAX_RESERVOIR_HOURS, a.reservoirHours, b.reservoirHours));
 
@@ -761,6 +790,26 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
         seals: mergedSeals,
     }, now);
 
+    const pauseA = a.permadeathPause;
+    const pauseB = b.permadeathPause;
+    let mergedPause = null;
+    if (PERMADEATH_PAUSED) {
+        const chosenPause = (pauseA && pauseB)
+            ? (pauseA.pausedAt <= pauseB.pausedAt ? pauseA : pauseB)
+            : (pauseA || pauseB);
+        mergedPause = chosenPause
+            ? {
+                active: true,
+                pausedAt: chosenPause.pausedAt,
+                pausedDateKey: chosenPause.pausedDateKey,
+                frozenReservoirHours: Math.max(
+                    Number(chosenPause.frozenReservoirHours) || 0,
+                    clamp(reservoirHours, 0, ceiling)
+                ),
+            }
+            : { active: true, pausedAt: now, pausedDateKey: _safeTodayKey(now), frozenReservoirHours: clamp(reservoirHours, 0, ceiling) };
+    }
+
     return {
         version: 1,
         reservoirHours: clamp(reservoirHours, 0, ceiling),
@@ -785,6 +834,7 @@ function _mergeHeartbeatRecords(localRaw, remoteRaw, now = Date.now()) {
             rolloutAt: mergedRolloutAt,
         },
         sleep: mergedSleep,
+        permadeathPause: mergedPause,
     };
 }
 
@@ -821,7 +871,7 @@ async function _loadState() {
         chosen = idbRaw || lsRaw;
     }
     _hb = _normalizeLoadedState(chosen, now);
-    _calibrateLeashIfReady(_safeTodayKey(now));
+    if (!PERMADEATH_PAUSED) _calibrateLeashIfReady(_safeTodayKey(now));
     _saveState({ silentBroadcast: true });
 }
 
@@ -830,7 +880,7 @@ function _adoptRemoteState(remoteRaw) {
     const now = Date.now();
     const merged = _mergeHeartbeatRecords(_hb, remoteRaw, now);
     _hb = merged;
-    _calibrateLeashIfReady(_safeTodayKey(now));
+    if (!PERMADEATH_PAUSED) _calibrateLeashIfReady(_safeTodayKey(now));
     _invalidatePaceProfileCache();
     if (!_hb.flatlined && _hb.reservoirHours > 0 && _flatlineActive && !_flatlineWipeDone) {
         _flatlineActive = false;
@@ -849,8 +899,14 @@ function _isDateInDeload(dateKey, anchorDate) {
 }
 
 export function getMesocycleStatus(nowMs = Date.now(), opts = {}) {
+    const paused = Boolean(PERMADEATH_PAUSED && !(opts && opts.ignorePause));
     const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
-    const todayKey = _safeTodayKey(effNow);
+    const pausedDateKey = (paused && _hb && _hb.permadeathPause && _isValidDateKey(_hb.permadeathPause.pausedDateKey))
+        ? _hb.permadeathPause.pausedDateKey
+        : null;
+    const todayKey = (paused && pausedDateKey && !(opts && _isValidDateKey(opts.anchorDate)))
+        ? pausedDateKey
+        : _safeTodayKey(effNow);
     const anchorDate = (opts && _isValidDateKey(opts.anchorDate))
         ? opts.anchorDate
         : ((_hb.mesocycle && _isValidDateKey(_hb.mesocycle.anchorDate)) ? _hb.mesocycle.anchorDate : todayKey);
@@ -896,11 +952,11 @@ export function getMesocycleStatus(nowMs = Date.now(), opts = {}) {
     }
 
     const resumedCycle = Math.max(1, Math.floor(Number((opts && opts.resumedCycle !== undefined ? opts.resumedCycle : (_hb.mesocycle && _hb.mesocycle.resumedCycle)) || 1)));
-    const pendingFullHealthResume = !isDeload && cycleNumber > resumedCycle;
-    const awaitingResumeSleepEnd = Boolean(pendingFullHealthResume && resumeAtMs !== null && effNow < resumeAtMs);
-    const timersHidden = Boolean(isDeload || awaitingResumeSleepEnd);
-    const showResumeTomorrowNote = Boolean(isDeload && daysUntilPhaseChange === 1);
-    const showSleepControl = Boolean(!isDeload || daysUntilPhaseChange === 1);
+    const pendingFullHealthResume = paused ? false : (!isDeload && cycleNumber > resumedCycle);
+    const awaitingResumeSleepEnd = paused ? false : Boolean(pendingFullHealthResume && resumeAtMs !== null && effNow < resumeAtMs);
+    const timersHidden = paused ? false : Boolean(isDeload || awaitingResumeSleepEnd);
+    const showResumeTomorrowNote = paused ? false : Boolean(isDeload && daysUntilPhaseChange === 1);
+    const showSleepControl = paused ? false : Boolean(!isDeload || daysUntilPhaseChange === 1);
 
     return {
         anchorDate,
@@ -908,9 +964,11 @@ export function getMesocycleStatus(nowMs = Date.now(), opts = {}) {
         cycleNumber,
         dayInCycle,
         weekInCycle: Math.ceil(dayInCycle / 7),
-        phase: isDeload ? 'deload' : 'live',
+        phase: paused ? 'paused' : (isDeload ? 'deload' : 'live'),
+        preservedPhase: isDeload ? 'deload' : 'live',
         isDeload,
-        permadeathActive: !timersHidden,
+        permadeathPaused: paused,
+        permadeathActive: paused ? false : !timersHidden,
         timersHidden,
         showResumeTomorrowNote,
         showSleepControl,
@@ -991,7 +1049,7 @@ function _recordCompletedDay(dayEntry) {
     if (!_hb.leash || typeof _hb.leash !== 'object') _hb.leash = _freshLeashState();
     const isDeloadDay = _isDateInDeload(norm.date);
     _hb.leash.history = _mergeDayArrays(_hb.leash.history, [norm], 28);
-    if (!isDeloadDay) {
+    if (!isDeloadDay && !PERMADEATH_PAUSED) {
         _hb.leash.pendingDays = _mergeDayArrays(_hb.leash.pendingDays, [norm], 0);
     }
 }
@@ -1120,7 +1178,7 @@ export function getSleepSealStatus(nowMs = Date.now()) {
         ? 0
         : Math.max(0, SLEEP_SEAL_DURATION_MS - autoUsedTonightMs);
     const remainingActiveMs = active ? Math.max(0, st.endsAt - effNow) : 0;
-    const canSeal = Boolean(!deloadHidden && !waitingForTonightRollover && !active && !usedTonight && availableMs >= 15 * 60 * 1000 && !_hb.flatlined && _hb.reservoirHours > 0);
+    const canSeal = Boolean(!PERMADEATH_PAUSED && !deloadHidden && !waitingForTonightRollover && !active && !usedTonight && availableMs >= 15 * 60 * 1000 && !_hb.flatlined && _hb.reservoirHours > 0);
     const nextDt = _parseDateKey(_addCalendarDays(nightKey, 1));
     const nextSealOpensAt = nextDt
         ? new Date(nextDt.getFullYear(), nextDt.getMonth(), nextDt.getDate(), SLEEP_NIGHT_ROLLOVER_HOUR, 0, 0, 0).getTime()
@@ -1139,6 +1197,7 @@ export function getSleepSealStatus(nowMs = Date.now()) {
         autoUsedTonightMs,
         availableMs,
         canSeal,
+        permadeathPaused: PERMADEATH_PAUSED,
         deloadHidden,
         waitingForTonightRollover,
         nextSealOpensAt,
@@ -1169,6 +1228,9 @@ export function setSleepMode(mode, nowMs = Date.now()) {
 }
 
 export function activateSleepSeal(nowMs = Date.now()) {
+    if (PERMADEATH_PAUSED) {
+        return { sealed: false, reason: 'permadeath-paused' };
+    }
     const effNow = Number.isFinite(nowMs) ? nowMs : Date.now();
     tickClock(effNow);
     if (_hb.flatlined || _hb.reservoirHours <= 0) {
@@ -1305,25 +1367,34 @@ function _ensureTodayBucket(nowMs) {
         _hb.lastParity = avgP > 0 ? clamp(0.35 * avgP + 0.65 * minP, 0, 1) : 0;
 
         if (_hb.daily.date) {
-            _recordCompletedDay({
-                date: _hb.daily.date,
-                units: { ..._hb.daily.units },
-                pactMins: _hb.daily.pactMins || 0,
-                floors: { physics: fP, chemistry: fC, maths: fM },
-            });
-            const gapDays = _daysBetweenKeys(_hb.daily.date, targetKey);
-            if (gapDays > 1) {
-                const backfill = Math.min(gapDays - 1, LEASH_EPOCH_DAYS - 1);
-                for (let k = 1; k <= backfill; k++) {
-                    _recordCompletedDay({
-                        date: _addCalendarDays(_hb.daily.date, k),
-                        units: { physics: 0, chemistry: 0, maths: 0 },
-                        pactMins: 0,
-                        floors: { physics: fP, chemistry: fC, maths: fM },
-                    });
-                }
+            const hadDailyWork =
+                (_hb.daily.units.physics || 0) > 0 ||
+                (_hb.daily.units.chemistry || 0) > 0 ||
+                (_hb.daily.units.maths || 0) > 0 ||
+                (_hb.daily.pactMins || 0) > 0;
+            if (!PERMADEATH_PAUSED || hadDailyWork) {
+                _recordCompletedDay({
+                    date: _hb.daily.date,
+                    units: { ..._hb.daily.units },
+                    pactMins: _hb.daily.pactMins || 0,
+                    floors: { physics: fP, chemistry: fC, maths: fM },
+                });
             }
-            _calibrateLeashIfReady(targetKey);
+            if (!PERMADEATH_PAUSED) {
+                const gapDays = _daysBetweenKeys(_hb.daily.date, targetKey);
+                if (gapDays > 1) {
+                    const backfill = Math.min(gapDays - 1, LEASH_EPOCH_DAYS - 1);
+                    for (let k = 1; k <= backfill; k++) {
+                        _recordCompletedDay({
+                            date: _addCalendarDays(_hb.daily.date, k),
+                            units: { physics: 0, chemistry: 0, maths: 0 },
+                            pactMins: 0,
+                            floors: { physics: fP, chemistry: fC, maths: fM },
+                        });
+                    }
+                }
+                _calibrateLeashIfReady(targetKey);
+            }
         }
     }
     _hb.daily = _freshDaily(targetKey);
@@ -1334,6 +1405,19 @@ function _ensureTodayBucket(nowMs) {
 export function tickClock(nowMs = Date.now(), opts = {}) {
     if (!Number.isFinite(nowMs) || nowMs < MIN_VALID_EPOCH_MS) return;
     if (!Number.isFinite(_hb.reservoirHours)) _hb.reservoirHours = MAX_RESERVOIR_HOURS;
+
+    if (PERMADEATH_PAUSED) {
+        const lastTick = _isValidEpoch(_hb.lastTickAt) ? _hb.lastTickAt : nowMs;
+        const hwm = Math.max(_isValidEpoch(_hb.highWaterMark) ? _hb.highWaterMark : nowMs, lastTick);
+        const effNow = Math.max(nowMs, hwm);
+        _ensureTodayBucket(effNow);
+        _hb.lastTickAt = effNow;
+        _hb.highWaterMark = effNow;
+        if ((effNow - lastTick) > 60000) {
+            _saveState({ silentBroadcast: true });
+        }
+        return;
+    }
 
     if (_hb.flatlined) {
         if (!_flatlineActive && !_hbStorageDegraded && !isDegradedBoot()) {
@@ -1583,7 +1667,7 @@ export function getQuestionUnitWeight(q) {
 export function recordFastWrongAttempt(q, activeSecs = 0, opts = {}) {
     const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
     const circNowMs = explicitNow ? opts.nowMs : Date.now();
-    if (_hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
+    if (!PERMADEATH_PAUSED && _hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
         wakeFromSleepSeal(circNowMs, { auto: true, skipTick: true });
         tickClock(circNowMs);
     }
@@ -1667,6 +1751,10 @@ function _applyDailyRechargeDelta(nowMs = Date.now()) {
         d.creditedPactHours = effectivePactHours;
     }
 
+    if (PERMADEATH_PAUSED) {
+        return 0;
+    }
+
     if (added > 0) {
         // Grandfather existing >18h balances while capping normal recharges at MAX_RESERVOIR_HOURS
         const cap = Math.max(MAX_RESERVOIR_HOURS, _hb.reservoirHours);
@@ -1684,14 +1772,14 @@ function _applyDailyRechargeDelta(nowMs = Date.now()) {
 export function recordProblemUnit(q, kind = 'solve', opts = {}) {
     touchActivity();
     tickClock();
-    if (_hb.flatlined || _hb.reservoirHours <= 0) return { credited: false, reason: 'flatlined' };
+    if (!PERMADEATH_PAUSED && (_hb.flatlined || _hb.reservoirHours <= 0)) return { credited: false, reason: 'flatlined' };
     const subj = normSubjKeyStrict((q && q.subject) || (AppState && AppState.currentSubject));
     if (!subj) return { credited: false, reason: 'invalid-subject' };
 
     const qid = (q && q.id != null && q.id !== '') ? String(q.id) : null;
     const explicitNow = Boolean(opts && Number.isFinite(opts.nowMs));
     const circNowMs = explicitNow ? opts.nowMs : Date.now();
-    if (_hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
+    if (!PERMADEATH_PAUSED && _hb.sleep && _hb.sleep.active && circNowMs < (_hb.sleep.endsAt || 0)) {
         wakeFromSleepSeal(circNowMs, { auto: true, skipTick: true });
         tickClock(circNowMs);
     }
@@ -2010,11 +2098,11 @@ export function recordProblemUnit(q, kind = 'solve', opts = {}) {
  */
 export function recordPactBlock(mins, subj, opts = {}) {
     const effNow = (opts && Number.isFinite(opts.nowMs)) ? opts.nowMs : Date.now();
-    if (_hb.sleep && _hb.sleep.active && effNow < (_hb.sleep.endsAt || 0)) {
+    if (!PERMADEATH_PAUSED && _hb.sleep && _hb.sleep.active && effNow < (_hb.sleep.endsAt || 0)) {
         wakeFromSleepSeal(effNow, { auto: true, skipTick: true });
     }
     tickClock(effNow);
-    if (_hb.flatlined || _hb.reservoirHours <= 0) return { credited: false, reason: 'flatlined' };
+    if (!PERMADEATH_PAUSED && (_hb.flatlined || _hb.reservoirHours <= 0)) return { credited: false, reason: 'flatlined' };
     const cleanMins = Math.max(0, Number(mins) || 0);
     if (cleanMins <= 0) return { credited: false, reason: 'zero-mins' };
 
@@ -2201,8 +2289,8 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
 
     const pactFrozen = isDecayFrozen(effNow);
     const sleepFrozen = isSleepFreezeTime(effNow);
-    const frozen = pactFrozen || sleepFrozen;
-    const freezeReason = pactFrozen ? 'pact' : (sleepFrozen ? 'sleep' : null);
+    const frozen = PERMADEATH_PAUSED || pactFrozen || sleepFrozen;
+    const freezeReason = PERMADEATH_PAUSED ? 'permadeath-paused' : (pactFrozen ? 'pact' : (sleepFrozen ? 'sleep' : null));
     const circadian = getCircadianContext(effNow, { fromExplicitNow: explicitNow });
     const mornRaw = (daily && daily.morningRawUnits) || { physics: 0, chemistry: 0, maths: 0 };
     const effUnitsObj = (daily && daily.effectiveUnits) || { physics: uP, chemistry: uC, maths: uM };
@@ -2212,12 +2300,13 @@ function _computeVitalsSnapshot(effNow, opts = {}) {
         reservoirHours,
         maxReservoirHours: MAX_RESERVOIR_HOURS,
         reservoirRatio,
+        permadeathPaused: PERMADEATH_PAUSED,
         frozen,
         pactFrozen,
         sleepFrozen,
         freezeReason,
         circadian,
-        flatlined: Boolean(_hb.flatlined || reservoirHours <= 0),
+        flatlined: PERMADEATH_PAUSED ? false : Boolean(_hb.flatlined || reservoirHours <= 0),
         speed: round2(speed),
         luminescence: round2(luminescenceScore),
         persistence: round2(persistenceScore),
@@ -2304,7 +2393,9 @@ export function getDiagnosticPrescription(v = getVitals()) {
 
     let verdict = '';
     let critical = false;
-    if (v.reservoirHours < 4.0 && !isDeload) {
+    if (PERMADEATH_PAUSED) {
+        verdict = `PERMADEATH PAUSED: Reservoir decay, wipe sequence, mesocycle clock, and Leash ratchet are suspended. All ${v.reservoirHours.toFixed(2)}h remain intact.`;
+    } else if (v.reservoirHours < 4.0 && !isDeload) {
         critical = true;
         verdict = `CRITICAL RESERVOIR (${v.reservoirHours.toFixed(1)}h left). Complete ${gaps.pactMins > 0 ? gaps.pactMins + 'm Pact + ' : ''}balanced P/C/M solves or Error-Matrix dissections immediately to avert total data wipe.${lockNote}`;
     } else if (maxR - minR > 0.22 && lagging.length > 0) {
@@ -3096,14 +3187,16 @@ export function getMortalityForecast(nowMs, opts = {}) {
         missedWindowDeathMs = advanceWakingMs(sched.eodMs, Math.max(0, eodIfMissedPace.clampedEod));
     }
 
-    const paceWipesTonightIfMissed = !meso.isDeload && !sched.isPreMorningWait && !windowSecured && !flatlinesBeforeWindowEnd && (
+    const paceWipesTonightIfMissed = !PERMADEATH_PAUSED && !meso.isDeload && !sched.isPreMorningWait && !windowSecured && !flatlinesBeforeWindowEnd && (
         (eodIfMissedPace.rawEod <= 0 && (wakingAfterEnd > 0 || rAtWindowEndRaw <= 0))
     );
-    const effectiveFlatlinesBeforeEnd = !meso.isDeload && flatlinesBeforeWindowEnd;
+    const effectiveFlatlinesBeforeEnd = !PERMADEATH_PAUSED && !meso.isDeload && flatlinesBeforeWindowEnd;
 
     // 6. Severity & psychological disclaimer copy
     let rawSeverity = 'calm';
-    if (meso.isDeload) {
+    if (PERMADEATH_PAUSED) {
+        rawSeverity = 'paused';
+    } else if (meso.isDeload) {
         rawSeverity = 'deload';
     } else if (v.flatlined || noQuestionsCanSave || questionsAloneDoomed || paceWipesTonightIfMissed) {
         rawSeverity = 'doomed';
@@ -3112,14 +3205,18 @@ export function getMortalityForecast(nowMs, opts = {}) {
     } else if (!windowSecured && !sched.isPreMorningWait && (permanentCapLostHours >= 0.4 || eodIfMissedPace.clampedEod < 6.0 || !isSustaining)) {
         rawSeverity = 'warn';
     }
-    const severity = (v.pactFrozen || sleepSeal.active) ? 'frozen' : rawSeverity;
+    const severity = PERMADEATH_PAUSED ? 'paused' : ((v.pactFrozen || sleepSeal.active) ? 'frozen' : rawSeverity);
 
-    const deathStamp = meso.isDeload
-        ? 'PERMADEATH OFF'
-        : (isSustaining ? 'STABLE' : _formatDeathStamp(paceDeathMs, effNow));
-    const deathLabel = meso.isDeload
-        ? 'PERMADEATH OFF'
-        : (isSustaining ? `STABLE (+${Math.max(0, netDailyHours).toFixed(1)}h/d)` : deathStamp);
+    const deathStamp = PERMADEATH_PAUSED
+        ? 'PERMADEATH PAUSED'
+        : (meso.isDeload
+            ? 'PERMADEATH OFF'
+            : (isSustaining ? 'STABLE' : _formatDeathStamp(paceDeathMs, effNow)));
+    const deathLabel = PERMADEATH_PAUSED
+        ? 'PERMADEATH PAUSED'
+        : (meso.isDeload
+            ? 'PERMADEATH OFF'
+            : (isSustaining ? `STABLE (+${Math.max(0, netDailyHours).toFixed(1)}h/d)` : deathStamp));
     const idleStamp = _formatDeathStamp(idleDeathMs, effNow);
     const missedStamp = _formatDeathStamp(missedWindowDeathMs, effNow);
     const endHHMM = _formatClockHHMM(sched.windowEndMs);
@@ -3154,7 +3251,12 @@ export function getMortalityForecast(nowMs, opts = {}) {
     let detailDisclaimer = '';
     let vitalsVerdict = '';
 
-    if (meso.isDeload) {
+    if (PERMADEATH_PAUSED) {
+        disclaimerLine = `PERMADEATH PAUSED · ${reservoirHours.toFixed(1)}h PRESERVED INTACT`;
+        shortVerdict = `PERMADEATH PAUSED · ${reservoirHours.toFixed(1)}h INTACT`;
+        detailDisclaimer = `Permadeath is paused in its current state. Reservoir decay, flatline wipe, mesocycle countdown, and the 7-day Leash ratchet are suspended while all ${reservoirHours.toFixed(2)}h remain intact.`;
+        vitalsVerdict = `Permadeath paused · ${reservoirHours.toFixed(2)}h preserved intact.`;
+    } else if (meso.isDeload) {
         disclaimerLine = `DELOAD WK 4 (70% VOL) · WIPE SUSPENDED (${meso.daysUntilPhaseChange}d → LIVE)`;
         shortVerdict = `DELOAD 70% · WIPE OFF (${meso.daysUntilPhaseChange}d → LIVE)`;
         detailDisclaimer = `WEEK 4 DELOAD (${meso.dayInPhase}/7): Permadeath wipe is suspended (reservoir floors at ${DELOAD_RESERVOIR_FLOOR_HOURS.toFixed(1)}h), targets scale to 70%, and the 7-day Leash ratchet pauses.`;
@@ -5474,7 +5576,7 @@ function _createVoidEngine(canvas) {
         const pC = hasAnyUnits ? clamp(vitals.units.chemistry / Math.max(1, floors.chemistry), 0, 1) : vitals.luminescence;
         const pM = hasAnyUnits ? clamp(vitals.units.maths / Math.max(1, floors.maths), 0, 1) : vitals.luminescence;
 
-        const isDeloadVisual = Boolean(vitals.mesocycle && vitals.mesocycle.timersHidden);
+        const isDeloadVisual = Boolean(PERMADEATH_PAUSED || (vitals.mesocycle && vitals.mesocycle.timersHidden));
         const effSpeed = isDeloadVisual ? 1.0 : vitals.speed;
         const effKlsrLum = isDeloadVisual ? 1.55 : vitals.klsrLuminescence;
         const effKlsrPers = isDeloadVisual ? 0.88 : vitals.klsrPersistence;
@@ -5494,7 +5596,7 @@ function _createVoidEngine(canvas) {
             klsrPersistence: lerp(effKlsrPers, 0.88, bootBlend),
             spread: lerp(effSpread, 0.50, bootBlend),
             ignition,
-            sleepFrozen: Boolean(vitals.sleepFrozen),
+            sleepFrozen: Boolean(vitals.sleepFrozen || PERMADEATH_PAUSED),
             pactFrozen: Boolean(vitals.pactFrozen),
             subjBalance: [
                 lerp(pP, 1.0, bootBlend),
@@ -5844,7 +5946,7 @@ function _hexToRgbTuple(hex) {
 
 function _getVitalsAccent(v, meso) {
     let hex;
-    if (meso && meso.timersHidden) {
+    if (PERMADEATH_PAUSED || (meso && meso.timersHidden)) {
         hex = '#7dd3fc';
     } else if (v && v.frozen) {
         hex = '#6ee7b7';
@@ -6039,7 +6141,7 @@ function _syncVitalsPfp(v) {
         const pct = isDeloadVisual
             ? '100%'
             : (Math.round(clamp(vitals.reservoirRatio, 0, 1) * 100) + '%');
-        const ringColor = isDeloadVisual
+        const ringColor = (PERMADEATH_PAUSED || isDeloadVisual)
             ? '#7dd3fc'
             : (vitals.frozen
                 ? '#6ee7b7'
@@ -6072,7 +6174,9 @@ function _syncDocumentTitle(v) {
     const ss = v.sleepSeal;
     const meso = v.mesocycle;
     let prefix = '';
-    if (v.flatlined) {
+    if (PERMADEATH_PAUSED) {
+        prefix = 'PERMADEATH PAUSED';
+    } else if (v.flatlined) {
         prefix = '[FLATLINE]';
     } else if (meso && meso.isDeload) {
         prefix = 'DELOAD WEEK';
@@ -6101,7 +6205,7 @@ function _renderSleepControls(v) {
     const ss = v.sleepSeal || getSleepSealStatus();
     const btn = document.getElementById('hb-sleep-btn');
     const lbl = document.getElementById('hb-sleep-btn-lbl');
-    if (!meso.showSleepControl) {
+    if (PERMADEATH_PAUSED || !meso.showSleepControl) {
         if (btn) btn.hidden = true;
         if (_sleepMenuOpen) closeSleepMenu();
         return;
@@ -6189,6 +6293,12 @@ function _renderDeloadNote(v) {
     if (!noteEl) return;
     const meso = v.mesocycle || getMesocycleStatus();
 
+    if (PERMADEATH_PAUSED) {
+        noteEl.hidden = false;
+        if (noteTxt) noteTxt.textContent = `PERMADEATH PAUSED · ${v.reservoirHours.toFixed(1)}h INTACT`;
+        return;
+    }
+
     if (meso.timersHidden) {
         if (meso.showResumeTomorrowNote) {
             noteEl.hidden = false;
@@ -6263,7 +6373,7 @@ function _renderVitals() {
         pactTargetMins: DAILY_PACT_TARGET_MINS,
     };
     const pactTargetMins = (L && L.pactTargetMins) || DAILY_PACT_TARGET_MINS;
-    const lockedHours = (!meso.timersHidden && v.lockedPactHours > 0.05) ? v.lockedPactHours : 0;
+    const lockedHours = (!PERMADEATH_PAUSED && !meso.timersHidden && v.lockedPactHours > 0.05) ? v.lockedPactHours : 0;
 
     if (barsEl) {
         const barsKey = `${v.units.physics.toFixed(2)}|${v.units.chemistry.toFixed(2)}|${v.units.maths.toFixed(2)}|${L.floors.physics}|${L.floors.chemistry}|${L.floors.maths}|${Math.round(v.pactMins)}|${pactTargetMins}|${lockedHours.toFixed(2)}|${v.weakestSubject || ''}`;
@@ -6292,11 +6402,17 @@ function _renderVitals() {
     }
 
     if (weekEl) {
-        weekEl.textContent = meso.isDeload ? 'WEEK 4 · DELOAD' : `WEEK ${meso.weekInCycle}`;
-        if (weekEl.classList) weekEl.classList.toggle('is-deload', Boolean(meso.isDeload));
-        weekEl.title = meso.isDeload
-            ? `Deload Day ${meso.dayInPhase}/${MESOCYCLE_DELOAD_DAYS}`
-            : `Cycle ${String(meso.cycleNumber).padStart(2, '0')} · Day ${meso.dayInCycle}/${MESOCYCLE_LENGTH_DAYS}`;
+        if (PERMADEATH_PAUSED) {
+            weekEl.textContent = 'PERMADEATH PAUSED';
+            if (weekEl.classList) weekEl.classList.add('is-deload');
+            weekEl.title = `Permadeath paused · ${v.reservoirHours.toFixed(2)}h preserved intact · Week ${meso.weekInCycle} (${meso.isDeload ? 'Deload' : 'Live Fire'})`;
+        } else {
+            weekEl.textContent = meso.isDeload ? 'WEEK 4 · DELOAD' : `WEEK ${meso.weekInCycle}`;
+            if (weekEl.classList) weekEl.classList.toggle('is-deload', Boolean(meso.isDeload));
+            weekEl.title = meso.isDeload
+                ? `Deload Day ${meso.dayInPhase}/${MESOCYCLE_DELOAD_DAYS}`
+                : `Cycle ${String(meso.cycleNumber).padStart(2, '0')} · Day ${meso.dayInCycle}/${MESOCYCLE_LENGTH_DAYS}`;
+        }
     }
 
     if (showFlux) {
@@ -6531,6 +6647,7 @@ function _startBootIntro() {
 }
 
 async function _enterFlatlineSequence(checkNowMs = Date.now(), opts = {}) {
+    if (PERMADEATH_PAUSED) return false;
     if (_flatlineActive) return _flatlinePromise;
     if (!(opts && opts.bypassDeloadGuard) && getMesocycleStatus(checkNowMs).isDeload) return false;
     if (_hbStorageDegraded || isDegradedBoot()) {
@@ -6940,7 +7057,7 @@ export async function initHeartbeat() {
         try { await _flatlinePromise; } catch (_) {}
     }
 
-    if (!_hb.flatlined && _hb.reservoirHours > 0) {
+    if (PERMADEATH_PAUSED || (!_hb.flatlined && _hb.reservoirHours > 0)) {
         _startBootIntro();
         if (_integrityBootTimer) clearTimeout(_integrityBootTimer);
         if (typeof setTimeout === 'function') {
@@ -6985,7 +7102,8 @@ export const Heartbeat = {
     isSleepFreezeTime,
     computeDrainableMs,
     getCircadianContext,
-    isFlatlined: () => Boolean(_hb.flatlined || _flatlineActive),
+    isFlatlined: () => (PERMADEATH_PAUSED ? false : Boolean(_hb.flatlined || _flatlineActive)),
+    isPermadeathPaused: () => PERMADEATH_PAUSED,
     openVitals,
     closeVitals,
     openChronicle,
@@ -7027,6 +7145,7 @@ export const Heartbeat = {
     MESOCYCLE_DELOAD_LAUNCH_ID,
     DELOAD_VOLUME_RATIO,
     DELOAD_RESERVOIR_FLOOR_HOURS,
+    PERMADEATH_PAUSED,
     SLEEP_SEAL_DURATION_MS,
 };
 
