@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v196 — Global Permadeath Pause (all reservoir hours & cycle state preserved intact)
-const VERSION = 'jeemax-v196';
+// v203 — Minecraft Overworld 3D floating grass islands, oak trees, moon, blocky clouds, fireflies, falling leaves & silver-blue moonlight physics
+const VERSION = 'jeemax-v203';
 
 const SHELL = [
   './',
@@ -19,6 +19,7 @@ const SHELL = [
   './heartbeat.css',
   './heartbeat.js',
   './heartbeat-audio.js',
+  './void-ambience.js',
   './sound-instruments.js',
   './assets/audio/kit-manifest.js',
   './progress-chronicle.css',

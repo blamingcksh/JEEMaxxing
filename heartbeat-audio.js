@@ -710,6 +710,8 @@ let _delayR = null;
 let _flatlineGain = null;
 let _analyserL = null;
 let _analyserR = null;
+let _visTimeBuf = null;
+let _visFreqBuf = null;
 
 // Acoustic Instrument Engine & 3D Depth / Body Convolver Buses
 let _instruments = null;
@@ -5410,6 +5412,70 @@ export function getDiagnostics() {
     };
 }
 
+/**
+ * Zero-allocation per-frame audio reactivity telemetry for 3D Void Ambience.
+ * Writes normalized 0..1 sub/mid/air/rms energy + active vibe/section into `out`.
+ */
+export function getVisualTelemetry(out = {}) {
+    let sub = 0, mid = 0, air = 0, rms = 0;
+    const active = Boolean(_enabled && _ac && _ac.state === 'running' && _analyserL);
+    if (active) {
+        try {
+            const n = _analyserL.fftSize || 1024;
+            const binCount = _analyserL.frequencyBinCount || (n >> 1);
+            if (!_visTimeBuf || _visTimeBuf.length !== n) _visTimeBuf = new Float32Array(n);
+            if (!_visFreqBuf || _visFreqBuf.length !== binCount) _visFreqBuf = new Float32Array(binCount);
+
+            _analyserL.getFloatTimeDomainData(_visTimeBuf);
+            let sumSq = 0;
+            for (let i = 0; i < n; i++) {
+                const s = _visTimeBuf[i];
+                sumSq += s * s;
+            }
+            const rawRms = Math.sqrt(sumSq / n);
+            rms = Math.min(1, rawRms * 5.2);
+
+            _analyserL.getFloatFrequencyData(_visFreqBuf);
+            const binHz = (_ac.sampleRate || 48000) / n;
+            const sampleBand = (loHz, hiHz, gain) => {
+                const lo = Math.max(1, Math.floor(loHz / binHz));
+                const hi = Math.min(binCount - 1, Math.ceil(hiHz / binHz));
+                let acc = 0, cnt = 0;
+                for (let b = lo; b <= hi; b++) {
+                    const db = _visFreqBuf[b];
+                    if (Number.isFinite(db)) {
+                        // Map -72dB..-14dB perceptually into 0..1
+                        const norm = (db + 72) / 58;
+                        if (norm > 0) acc += norm * norm;
+                        cnt++;
+                    }
+                }
+                return cnt ? Math.min(1, (acc / cnt) * gain) : 0;
+            };
+            sub = sampleBand(35, 145, 2.1);
+            mid = sampleBand(200, 1250, 2.3);
+            air = sampleBand(1500, 5200, 2.8);
+        } catch (_) {}
+    }
+
+    const v = _vibe();
+    out.active = active;
+    out.vibe = _vibeId;
+    out.bpm = v ? v.bpm : 80;
+    out.sub = sub;
+    out.mid = mid;
+    out.air = air;
+    out.rms = rms;
+    out.tide = _macroTide();
+    out.barCount = _barCount;
+    out.stepCounter = _stepCounter;
+    out.lanternSection = LANTERN_SECTIONS[_lanternSectionIdx] || 'hearthGroove';
+    out.endSection = END_SECTIONS[_endSectionIdx] || 'openingPiano';
+    out.overworldSection = OVERWORLD_SECTIONS[_overworldSectionIdx] || 'soloPiano';
+    out.redstoneSection = REDSTONE_SECTIONS[_redstoneSectionIdx] || 'marimbaPulse';
+    return out;
+}
+
 /** Pure generative progression test hook (advances N bars without AudioContext). */
 export function _simulateBars(count = 64) {
     const chaptersSeen = new Set([_chapter]);
@@ -5659,6 +5725,7 @@ export const HeartbeatAudio = {
     playChronicleClose,
     playChronicleDayTick,
     getDiagnostics,
+    getVisualTelemetry,
     _nextOverworldSection,
     _nextEndSection,
     _nextRedstoneSection,

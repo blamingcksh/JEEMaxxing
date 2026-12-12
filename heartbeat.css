@@ -153,6 +153,24 @@ body:not(.hb-void-active):not(.hb-chapters-void):not(.hb-qbank-void):not(.hb-vau
     cursor: grabbing;
 }
 
+/* Transparent 3D Void Ambience diorama (strictly behind #hb-dial & HUD, zero pointer hijack) */
+#hb-void-ambience {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    z-index: 6;
+    opacity: 1;
+    transition: transform 0.42s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html.fx-effects-off #hb-void-ambience {
+    display: none !important;
+}
+
 /* Controls fade in ONLY after the 2.5s boot ignition drain */
 .hb-controls {
     opacity: 0;
@@ -1319,6 +1337,14 @@ html.fx-effects-off .hb-v-flux {
                 opacity 0.28s cubic-bezier(0.23, 1, 0.32, 1) 0.05s;
 }
 
+.hb-void.hb-portal-chapters #hb-void-ambience {
+    transform: scale(1.22);
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: transform 0.42s cubic-bezier(0.23, 1, 0.32, 1),
+                opacity 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 .hb-void.hb-portal-chapters .hb-dial {
     transform: translate(-50%, -50%) scale(15.5) !important;
     opacity: 0 !important;
@@ -1359,6 +1385,7 @@ html.fx-effects-off .hb-v-flux {
 }
 
 .hb-void.hb-portal-instant #heartbeat-canvas,
+.hb-void.hb-portal-instant #hb-void-ambience,
 .hb-void.hb-portal-instant .hb-dial,
 .hb-void.hb-portal-instant .hb-controls,
 .hb-void.hb-portal-instant .hb-dial-readout,
@@ -1367,7 +1394,8 @@ html.fx-effects-off .hb-v-flux {
 }
 
 html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial,
-html.fx-effects-off .hb-void.hb-portal-chapters #heartbeat-canvas {
+html.fx-effects-off .hb-void.hb-portal-chapters #heartbeat-canvas,
+html.fx-effects-off .hb-void.hb-portal-chapters #hb-void-ambience {
     transform: none !important;
     transition: opacity 0.18s ease !important;
 }
@@ -1377,7 +1405,8 @@ html.fx-effects-off .hb-void.hb-portal-chapters .hb-dial {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .hb-void.hb-portal-chapters #heartbeat-canvas {
+    .hb-void.hb-portal-chapters #heartbeat-canvas,
+    .hb-void.hb-portal-chapters #hb-void-ambience {
         transform: none !important;
         transition: opacity 0.18s ease !important;
     }
@@ -1785,3 +1814,165 @@ body:not(.hb-void-active) .hb-integrity-banner {
         padding: 6px 10px;
     }
 }
+
+/* ============================================================================
+   Void 3D Ambience — Physically-Based 3D Surface Lighting (`solstice`, `aether`, `kinetic`, `aperture`)
+   Real inverse-square irradiance, per-edge Lambertian bevel catchlights, incident
+   surface falloff, and cast shadows opposite live 3D light sources (swaying
+   Lantern flames in `solstice`, spinning End Crystals in `aether`, pulsing
+   Redstone Lamps in `kinetic`, Voxel Moon & warm fireflies in `aperture`).
+   Zero artificial outer neon glow or glowing text-shadow.
+   ============================================================================ */
+
+body[data-hb-vibe="solstice"] #heartbeat-void {
+    --lp-rgb: 255, 224, 162;
+    --lp-mid-rgb: 248, 190, 102;
+    --lp-edge-rgb: 255, 228, 176;
+    --lp-spec-rgb: 255, 234, 192;
+    --lp-hover-rgb: 255, 230, 178;
+    --lp-hover-mid-rgb: 248, 194, 108;
+    --lp-hover-spec-rgb: 255, 238, 200;
+    --lp-text: rgba(242, 240, 234, 0.88);
+    --lp-text-hover: #fbf8f0;
+}
+
+body[data-hb-vibe="aether"] #heartbeat-void {
+    --lp-rgb: 222, 186, 255;
+    --lp-mid-rgb: 176, 116, 248;
+    --lp-edge-rgb: 228, 198, 255;
+    --lp-spec-rgb: 236, 214, 255;
+    --lp-hover-rgb: 232, 202, 255;
+    --lp-hover-mid-rgb: 186, 128, 252;
+    --lp-hover-spec-rgb: 242, 224, 255;
+    --lp-text: rgba(238, 234, 246, 0.88);
+    --lp-text-hover: #faf6ff;
+}
+
+body[data-hb-vibe="kinetic"] #heartbeat-void {
+    --lp-rgb: 255, 168, 134;
+    --lp-mid-rgb: 232, 86, 62;
+    --lp-edge-rgb: 255, 182, 148;
+    --lp-spec-rgb: 255, 204, 174;
+    --lp-hover-rgb: 255, 186, 152;
+    --lp-hover-mid-rgb: 242, 98, 70;
+    --lp-hover-spec-rgb: 255, 214, 186;
+    --lp-text: rgba(244, 236, 234, 0.88);
+    --lp-text-hover: #fff6f2;
+}
+
+body[data-hb-vibe="aperture"] #heartbeat-void {
+    --lp-rgb: 196, 226, 255;
+    --lp-mid-rgb: 138, 188, 236;
+    --lp-edge-rgb: 210, 234, 255;
+    --lp-spec-rgb: 234, 244, 255;
+    --lp-hover-rgb: 214, 236, 255;
+    --lp-hover-mid-rgb: 152, 200, 244;
+    --lp-hover-spec-rgb: 242, 248, 255;
+    --lp-text: rgba(234, 242, 248, 0.88);
+    --lp-text-hover: #f4faff;
+}
+
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-pill-btn,
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-subj-btn,
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-deload-note,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-pill-btn,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-subj-btn,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-deload-note,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-pill-btn,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-subj-btn,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-deload-note,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-pill-btn,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-subj-btn,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-deload-note {
+    background-image:
+        radial-gradient(
+            135% 160% at var(--lp-hx, 50%) var(--lp-hy, 10%),
+            rgba(var(--lp-rgb), calc(var(--lp-diff, 0) * 0.14)) 0%,
+            rgba(var(--lp-mid-rgb), calc(var(--lp-diff, 0) * 0.045)) 42%,
+            rgba(0, 0, 0, 0) 76%
+        ),
+        linear-gradient(180deg, rgba(16, 17, 22, 0.72) 0%, rgba(7, 8, 11, 0.88) 100%);
+    background-color: rgba(7, 8, 11, 0.76);
+    border-top-color:    rgba(var(--lp-edge-rgb), calc(0.09 + var(--lp-top, 0) * 0.42));
+    border-right-color:  rgba(var(--lp-edge-rgb), calc(0.08 + var(--lp-right, 0) * 0.38));
+    border-bottom-color: rgba(var(--lp-edge-rgb), calc(0.06 + var(--lp-bottom, 0) * 0.30));
+    border-left-color:   rgba(var(--lp-edge-rgb), calc(0.08 + var(--lp-left, 0) * 0.38));
+    color: var(--lp-text, rgba(242, 240, 234, 0.88));
+    text-shadow: none;
+    box-shadow:
+        /* Crisp 1px physical bevel catchlight on each lit interior facet */
+        inset 0  1px 0 rgba(var(--lp-spec-rgb), calc(var(--lp-top, 0) * 0.34)),
+        inset -1px 0 0 rgba(var(--lp-spec-rgb), calc(var(--lp-right, 0) * 0.24)),
+        inset 0 -1px 0 rgba(var(--lp-spec-rgb), calc(var(--lp-bottom, 0) * 0.18)),
+        inset  1px 0 0 rgba(var(--lp-spec-rgb), calc(var(--lp-left, 0) * 0.24)),
+        /* Subtle 3D physical thickness rim & true cast shadow opposite incident light */
+        calc(var(--lp-sx, 0px) * 0.28) calc(var(--lp-sy, 2.5px) * 0.36) 0 rgba(4, 5, 8, 0.94),
+        var(--lp-sx, 0px) var(--lp-sy, 5px) 16px -3px rgba(0, 0, 0, 0.86);
+    transition: color 0.22s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-pill-btn:hover,
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-subj-btn:hover,
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-deload-note:hover,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-pill-btn:hover,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-subj-btn:hover,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-deload-note:hover,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-pill-btn:hover,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-subj-btn:hover,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-deload-note:hover,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-pill-btn:hover,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-subj-btn:hover,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-deload-note:hover {
+    color: var(--lp-text-hover, #fbf8f0);
+    background-image:
+        radial-gradient(
+            135% 160% at var(--lp-hx, 50%) var(--lp-hy, 10%),
+            rgba(var(--lp-hover-rgb), calc(0.06 + var(--lp-diff, 0) * 0.20)) 0%,
+            rgba(var(--lp-hover-mid-rgb), calc(0.02 + var(--lp-diff, 0) * 0.065)) 44%,
+            rgba(0, 0, 0, 0) 78%
+        ),
+        linear-gradient(180deg, rgba(22, 23, 29, 0.82) 0%, rgba(10, 11, 15, 0.92) 100%);
+    transform: translateY(-1.5px);
+    box-shadow:
+        inset 0  1px 0 rgba(var(--lp-hover-spec-rgb), calc(0.10 + var(--lp-top, 0) * 0.44)),
+        inset -1px 0 0 rgba(var(--lp-hover-spec-rgb), calc(0.05 + var(--lp-right, 0) * 0.30)),
+        inset 0 -1px 0 rgba(var(--lp-hover-spec-rgb), calc(var(--lp-bottom, 0) * 0.20)),
+        inset  1px 0 0 rgba(var(--lp-hover-spec-rgb), calc(0.05 + var(--lp-left, 0) * 0.30)),
+        calc(var(--lp-sx, 0px) * 0.36) calc(var(--lp-sy, 3.5px) * 0.48) 0 rgba(4, 5, 8, 0.96),
+        calc(var(--lp-sx, 0px) * 1.25) calc(var(--lp-sy, 7px) * 1.25) 22px -3px rgba(0, 0, 0, 0.90);
+}
+
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-pill-btn:active,
+body[data-hb-vibe="solstice"] #heartbeat-void .hb-subj-btn:active,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-pill-btn:active,
+body[data-hb-vibe="aether"] #heartbeat-void .hb-subj-btn:active,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-pill-btn:active,
+body[data-hb-vibe="kinetic"] #heartbeat-void .hb-subj-btn:active,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-pill-btn:active,
+body[data-hb-vibe="aperture"] #heartbeat-void .hb-subj-btn:active {
+    transform: translateY(1px);
+    box-shadow:
+        inset 0  1px 0 rgba(var(--lp-spec-rgb), calc(var(--lp-top, 0) * 0.22)),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.72),
+        calc(var(--lp-sx, 0px) * 0.12) calc(var(--lp-sy, 1px) * 0.16) 0 rgba(4, 5, 8, 0.96),
+        calc(var(--lp-sx, 0px) * 0.5) calc(var(--lp-sy, 2px) * 0.5) 8px -2px rgba(0, 0, 0, 0.88);
+}
+
+html.fx-effects-off body[data-hb-vibe="solstice"] #heartbeat-void .hb-pill-btn,
+html.fx-effects-off body[data-hb-vibe="solstice"] #heartbeat-void .hb-subj-btn,
+html.fx-effects-off body[data-hb-vibe="solstice"] #heartbeat-void .hb-deload-note,
+html.fx-effects-off body[data-hb-vibe="aether"] #heartbeat-void .hb-pill-btn,
+html.fx-effects-off body[data-hb-vibe="aether"] #heartbeat-void .hb-subj-btn,
+html.fx-effects-off body[data-hb-vibe="aether"] #heartbeat-void .hb-deload-note,
+html.fx-effects-off body[data-hb-vibe="kinetic"] #heartbeat-void .hb-pill-btn,
+html.fx-effects-off body[data-hb-vibe="kinetic"] #heartbeat-void .hb-subj-btn,
+html.fx-effects-off body[data-hb-vibe="kinetic"] #heartbeat-void .hb-deload-note,
+html.fx-effects-off body[data-hb-vibe="aperture"] #heartbeat-void .hb-pill-btn,
+html.fx-effects-off body[data-hb-vibe="aperture"] #heartbeat-void .hb-subj-btn,
+html.fx-effects-off body[data-hb-vibe="aperture"] #heartbeat-void .hb-deload-note {
+    background-image: none;
+    box-shadow: none;
+    transform: none;
+}
+
+

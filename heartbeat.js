@@ -30,6 +30,7 @@ import {
 } from './storage.js';
 import { HeartbeatAudio } from './heartbeat-audio.js';
 import { ProgressChronicle, buildChronicleTimeline } from './progress-chronicle.js';
+import { createVoidAmbienceStage, computeSurfaceLightPhysics } from './void-ambience.js';
 
 // ── Constants ───────────────────────────────────────────────────────────────
 export const MAX_RESERVOIR_HOURS = 18.0;
@@ -4284,6 +4285,13 @@ uniform vec3 uVibeColor;
 uniform vec3 uColorCore;
 uniform vec3 uColorEdge;
 uniform vec3 uColorAccent;
+uniform vec4 uLanternLights[4];
+uniform float uLanternCount;
+uniform float uLanternBgMix;
+uniform float uEndBgMix;
+uniform float uRedstoneBgMix;
+uniform float uOverworldBgMix;
+uniform vec3 uAmbienceLightTint;
 out vec4 fragColor;
 vec3 acesToneMap(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -4332,6 +4340,32 @@ float sharpStaticArc(vec2 p, float scale, float t) {
     float halo = exp(-d * 78.0) * 0.26;
     return (core + halo) * env;
 }
+float vnoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float mistFbm(vec2 p) {
+    float v = 0.0;
+    v += 0.56 * vnoise2(p);
+    v += 0.29 * vnoise2(p * 2.07 + vec2(11.3, 4.7));
+    v += 0.15 * vnoise2(p * 4.19 + vec2(27.1, 19.4));
+    return v;
+}
+float minecraftRidge(float x, float cells, float seed, float baseH, float amp) {
+    float cx = floor(x * cells);
+    float h0 = hash12(vec2(cx, seed));
+    float h1 = hash12(vec2(cx * 0.5 + 13.7, seed + 3.1));
+    float h2 = hash12(vec2(floor(x * cells * 0.28), seed + 9.4));
+    // Stepped voxel profile with occasional tall spruce-like pine spikes
+    float pine = step(0.76, h0) * (0.018 + 0.022 * h1);
+    return baseH + (h1 * 0.55 + h2 * 0.45) * amp + pine;
+}
 void main() {
     vec2 centered = vUv - 0.5;
     float r2 = dot(centered, centered);
@@ -4363,6 +4397,45 @@ void main() {
     vec3 hotMidCol = mix(auraCol, coreCol, 0.20);
     hdr += (coreCol * pupilCore + hotMidCol * (innerGlow + beatHalo) + deepAuraCol * outerCorona) * lumGain * centerVis;
 
+    // Physically-based 3D point-light shading from live swaying lanterns strictly onto Heartbeat filaments
+    // (Empty pitch-black Void air receives zero glow — light only reflects off real manifold structure)
+    if (uLanternCount > 0.5 && centerVis > 0.005) {
+        float hdrLuma = dot(hdr, vec3(0.299, 0.587, 0.114));
+        float surfaceMask = smoothstep(0.018, 0.22, hdrLuma) * (1.0 - smoothstep(1.18, 1.48, nRad));
+        if (surfaceMask > 0.002) {
+            // Outward 3D toroidal-spherical normal on the central Heartbeat manifold
+            vec2 nXY = ac / max(uCompassOuterR, 0.08);
+            float nZ = sqrt(max(0.06, 1.0 - min(0.94, dot(nXY, nXY) * 0.72)));
+            vec3 N = normalize(vec3(nXY, nZ));
+            vec3 P = vec3(ac, nZ * uCompassOuterR * 0.45);
+            vec3 V = vec3(0.0, 0.0, 1.0);
+            vec3 lanternBounce = vec3(0.0);
+            vec3 lanternTint = uAmbienceLightTint;
+            for (int i = 0; i < 4; i++) {
+                if (float(i) >= uLanternCount) break;
+                vec4 L = uLanternLights[i];
+                if (L.w <= 0.001) continue;
+                vec3 toLight = vec3(L.xy, L.z) - P;
+                float distSq = dot(toLight, toLight) + 0.16;
+                vec3 Ldir = normalize(toLight);
+                // Inverse-square attenuation + Lambertian half-wrap diffuse + Blinn-Phong grazing specular
+                float att = (L.w * 0.14) / distSq;
+                float ndotl = clamp((dot(N, Ldir) + 0.18) / 1.18, 0.0, 1.0);
+                vec3 H = normalize(Ldir + V);
+                float spec = pow(max(0.0, dot(N, H)), 14.0) * 0.65;
+                // Preserve cool inner core contrast while outer facing filaments catch crisp live ambience light
+                float rimWeight = mix(0.22, 1.0, smoothstep(0.18, 0.92, nRad));
+                vec3 lightCol = lanternTint;
+                if (uOverworldBgMix > 0.05 && i > 0) {
+                    // Overworld dual-temperature physics: slot 0 = silver-blue Voxel Moon, slots 1..3 = warm firefly clusters
+                    lightCol = mix(lanternTint, vec3(0.94, 0.96, 0.60), clamp(uOverworldBgMix, 0.0, 1.0) * 0.62);
+                }
+                lanternBounce += lightCol * att * (ndotl * 0.55 + spec) * rimWeight;
+            }
+            hdr += lanternBounce * hdrLuma * surfaceMask * centerVis;
+        }
+    }
+
     // Subtle iris aperture ring warming the core as hold micro-disintegrates & opens
     if (uDisintegrate > 0.01 && uAperture < 0.95) {
         float irisR = 0.07 + uDisintegrate * 0.14 + uAperture * 0.46;
@@ -4388,7 +4461,314 @@ void main() {
 
     float vig = 1.0 - smoothstep(0.32, 1.15, r2 * mix(1.45, 0.95, uAperture));
     hdr *= mix(mix(0.65, 0.88, uAperture), 1.0, vig);
-    hdr += vec3(0.0022, 0.0026, 0.0042) * vig * (1.0 - uAperture);
+
+    // Default Void cold tint fades out smoothly as Lantern, The End, Redstone, or Overworld atmosphere takes over
+    float bgMix = clamp(uLanternBgMix, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.42, uAperture));
+    float endMix = clamp(uEndBgMix, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.42, uAperture));
+    float rsMix = clamp(uRedstoneBgMix, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.42, uAperture));
+    float owMix = clamp(uOverworldBgMix, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.42, uAperture));
+    hdr += vec3(0.0022, 0.0026, 0.0042) * vig * (1.0 - uAperture) * (1.0 - clamp(max(max(bgMix, endMix), max(rsMix, owMix)), 0.0, 1.0));
+
+    if (bgMix > 0.004) {
+        // 1. Deep nocturnal Minecraft twilight sky (velvety midnight zenith -> moody slate -> shadowed dusk valley)
+        float y = clamp(vUv.y, 0.0, 1.0);
+        vec3 skyZenith  = vec3(0.0048, 0.0078, 0.0205);
+        vec3 skyMid     = vec3(0.0105, 0.0145, 0.0305);
+        vec3 skyHorizon = vec3(0.0245, 0.0160, 0.0135);
+        vec3 nightBg = mix(skyHorizon, skyMid, smoothstep(0.04, 0.48, y));
+        nightBg = mix(nightBg, skyZenith, smoothstep(0.42, 0.96, y));
+
+        // 2. Crisp tiny square Minecraft night stars in the upper twilight sky
+        if (y > 0.26) {
+            float starSkyMask = smoothstep(0.28, 0.68, y) * smoothstep(0.58, 1.35, nRad);
+            vec2 gA = ac * 34.0;
+            vec2 cellA = floor(gA);
+            vec2 locA = fract(gA) - 0.5;
+            float rA = hash12(cellA * 19.1 + 7.3);
+            if (rA > 0.955) {
+                vec2 offA = (vec2(hash12(cellA + 1.7), hash12(cellA + 8.3)) - 0.5) * 0.52;
+                vec2 dA = abs(locA - offA);
+                float sqA = step(max(dA.x, dA.y), 0.075);
+                float twA = 0.52 + 0.48 * sin(uTime * (0.9 + fract(rA * 71.0) * 1.4) + rA * 97.0);
+                vec3 stCol = mix(vec3(0.76, 0.86, 1.0), vec3(1.0, 0.92, 0.74), fract(rA * 37.0));
+                nightBg += stCol * sqA * twA * 0.24 * starSkyMask;
+            }
+            vec2 gB = ac * 58.0 + vec2(17.4, -9.2);
+            vec2 cellB = floor(gB);
+            vec2 locB = fract(gB) - 0.5;
+            float rB = hash12(cellB * 29.3 + 3.1);
+            if (rB > 0.962) {
+                vec2 offB = (vec2(hash12(cellB + 4.1), hash12(cellB + 12.9)) - 0.5) * 0.48;
+                vec2 dB = abs(locB - offB);
+                float sqB = step(max(dB.x, dB.y), 0.085);
+                float twB = 0.45 + 0.55 * sin(uTime * (1.2 + fract(rB * 43.0) * 1.6) + rB * 61.0);
+                nightBg += vec3(0.84, 0.90, 1.0) * sqB * twB * 0.13 * starSkyMask;
+            }
+        }
+
+        // 3. Soft drifting volumetric nocturnal mist catching real inverse-square scatter from swaying lanterns
+        float mistBand = smoothstep(0.92, 0.10, y);
+        float mistDensity = mistFbm(vec2(ac.x * 1.85 + uTime * 0.018, ac.y * 2.4 - uTime * 0.008));
+        float mistLayer = smoothstep(0.28, 0.85, mistDensity) * mistBand;
+        nightBg += vec3(0.008, 0.011, 0.019) * mistLayer;
+
+        if (uLanternCount > 0.5) {
+            vec3 mistScatter = vec3(0.0);
+            for (int i = 0; i < 4; i++) {
+                if (float(i) >= uLanternCount) break;
+                vec4 L = uLanternLights[i];
+                if (L.w <= 0.001) continue;
+                vec2 dL = ac - L.xy;
+                float dist2 = dot(dL, dL) + 0.18;
+                float scatter = (L.w * 0.018) / dist2;
+                mistScatter += vec3(1.0, 0.68, 0.28) * scatter * (0.42 + 0.78 * mistLayer);
+            }
+            // Gently keep central Heartbeat backdrop calmer so core contrast stays crisp
+            float centerCalm = mix(0.45, 1.0, smoothstep(0.28, 1.15, nRad));
+            nightBg += mistScatter * centerCalm;
+        }
+
+        // 4. Distant stepped Minecraft voxel mountain & spruce-pine silhouette along bottom horizon
+        float farRidgeH  = minecraftRidge(ac.x + 0.35, 16.0, 11.7, 0.078, 0.068);
+        float nearRidgeH = minecraftRidge(ac.x - 0.12, 30.0, 29.3, 0.036, 0.048);
+        float inFar  = step(y, farRidgeH);
+        float inNear = step(y, nearRidgeH);
+
+        // Subtle atmospheric haze separates the distant ridge from the closer foreground ridge
+        vec3 farSilhouette  = vec3(0.0062, 0.0072, 0.0125) + vec3(0.006, 0.0038, 0.0018) * mistLayer;
+        vec3 nearSilhouette = vec3(0.0026, 0.0030, 0.0052);
+        // Whisper-thin moonlight/fog catch on the upper ridge rim
+        float farRim = smoothstep(0.006, 0.0, abs(y - farRidgeH)) * 0.012;
+        nightBg = mix(nightBg, farSilhouette, inFar * 0.86);
+        nightBg += vec3(0.14, 0.18, 0.28) * farRim * (1.0 - inNear);
+        nightBg = mix(nightBg, nearSilhouette, inNear * 0.94);
+
+        // Subtle edge framing vignette so corners stay cozy and intimate without flat black cutoffs
+        float softFrame = mix(0.76, 1.0, smoothstep(1.35, 0.25, r2));
+        hdr += nightBg * softFrame * bgMix;
+    }
+
+    if (endMix > 0.004) {
+        // 1. Deep Amethyst Cosmic Nebula (obsidian-indigo outer cosmos -> royal amethyst mid-void -> abyssal violet depth)
+        float yE = clamp(vUv.y, 0.0, 1.0);
+        float radE = length(ac);
+        vec3 endZenith  = vec3(0.0055, 0.0032, 0.0155);
+        vec3 endMid     = vec3(0.0140, 0.0068, 0.0325);
+        vec3 endAbyss   = vec3(0.0225, 0.0095, 0.0440);
+        vec3 endBg = mix(endAbyss, endMid, smoothstep(0.04, 0.52, yE));
+        endBg = mix(endBg, endZenith, smoothstep(0.46, 0.98, yE));
+
+        // 2. Swirling volumetric End Portal cosmos nebula clouds (dual drifting fBM octaves)
+        vec2 swirlUvA = vec2(ac.x * 1.45 + uTime * 0.014, ac.y * 1.75 - uTime * 0.011);
+        vec2 swirlUvB = vec2(ac.x * 2.35 - uTime * 0.019 + 4.2, ac.y * 2.15 + uTime * 0.013 - 2.7);
+        float nebA = mistFbm(swirlUvA);
+        float nebB = mistFbm(swirlUvB + vec2(nebA * 0.65, -nebA * 0.45));
+        float nebMask = smoothstep(0.32, 0.86, nebA * 0.56 + nebB * 0.44);
+        float ribMask = smoothstep(0.46, 0.88, nebB) * smoothstep(1.65, 0.18, radE);
+        vec3 amethystCloud = vec3(0.032, 0.011, 0.068) * nebMask;
+        vec3 indigoRibbon  = vec3(0.012, 0.024, 0.052) * ribMask * 0.72;
+        vec3 magentaWisp   = vec3(0.038, 0.010, 0.052) * smoothstep(0.58, 0.92, nebA * nebB * 1.65);
+        endBg += amethystCloud + indigoRibbon + magentaWisp;
+
+        // 3. 3-Layer Parallax Minecraft End Portal Stardust (crisp square pixel specks at staggered depths)
+        float starCoreCalm = mix(0.28, 1.0, smoothstep(0.44, 1.28, nRad));
+        // Far slow teal-indigo dust layer
+        vec2 pFar = ac * 68.0 + vec2(uTime * 0.14, uTime * 0.08);
+        vec2 cFar = floor(pFar);
+        vec2 lFar = fract(pFar) - 0.5;
+        float hFar = hash12(cFar * 23.7 + 5.1);
+        if (hFar > 0.958) {
+            vec2 oFar = (vec2(hash12(cFar + 2.3), hash12(cFar + 9.7)) - 0.5) * 0.52;
+            vec2 dFar = abs(lFar - oFar);
+            float sqFar = step(max(dFar.x, dFar.y), 0.095);
+            float twFar = 0.48 + 0.52 * sin(uTime * (0.9 + fract(hFar * 53.0) * 1.3) + hFar * 83.0);
+            endBg += vec3(0.58, 0.84, 1.0) * sqFar * twFar * 0.16 * starCoreCalm;
+        }
+        // Mid lavender-violet stardust layer
+        vec2 pMid = ac * 44.0 + vec2(-uTime * 0.24 + 13.7, uTime * 0.16 - 6.4);
+        vec2 cMid = floor(pMid);
+        vec2 lMid = fract(pMid) - 0.5;
+        float hMid = hash12(cMid * 31.3 + 11.9);
+        if (hMid > 0.962) {
+            vec2 oMid = (vec2(hash12(cMid + 4.7), hash12(cMid + 15.1)) - 0.5) * 0.50;
+            vec2 dMid = abs(lMid - oMid);
+            float sqMid = step(max(dMid.x, dMid.y), 0.082);
+            float twMid = 0.50 + 0.50 * sin(uTime * (1.2 + fract(hMid * 61.0) * 1.5) + hMid * 71.0);
+            vec3 midCol = mix(vec3(0.84, 0.68, 1.0), vec3(0.68, 0.94, 1.0), fract(hMid * 29.0));
+            endBg += midCol * sqMid * twMid * 0.24 * starCoreCalm;
+        }
+        // Near sparse magenta-amethyst portal glints
+        vec2 pNear = ac * 26.0 + vec2(uTime * 0.36 - 7.3, -uTime * 0.22 + 19.2);
+        vec2 cNear = floor(pNear);
+        vec2 lNear = fract(pNear) - 0.5;
+        float hNear = hash12(cNear * 41.9 + 2.7);
+        if (hNear > 0.972) {
+            vec2 oNear = (vec2(hash12(cNear + 6.1), hash12(cNear + 18.3)) - 0.5) * 0.46;
+            vec2 dNear = abs(lNear - oNear);
+            float sqNear = step(max(dNear.x, dNear.y), 0.072);
+            float twNear = 0.54 + 0.46 * sin(uTime * (1.5 + fract(hNear * 47.0) * 1.7) + hNear * 59.0);
+            vec3 nearCol = mix(vec3(0.95, 0.54, 1.0), vec3(0.82, 0.92, 1.0), fract(hNear * 37.0));
+            endBg += nearCol * sqNear * twNear * 0.28 * starCoreCalm;
+        }
+
+        // 4. Real inverse-square End Crystal violet light scattering through the surrounding nebula clouds
+        if (uLanternCount > 0.5) {
+            vec3 crystalScatter = vec3(0.0);
+            for (int i = 0; i < 4; i++) {
+                if (float(i) >= uLanternCount) break;
+                vec4 L = uLanternLights[i];
+                if (L.w <= 0.001) continue;
+                vec2 dL = ac - L.xy;
+                float dist2 = dot(dL, dL) + 0.20;
+                float scatter = (L.w * 0.017) / dist2;
+                crystalScatter += vec3(0.76, 0.38, 1.0) * scatter * (0.40 + 0.80 * nebMask);
+            }
+            float centerCalmE = mix(0.42, 1.0, smoothstep(0.28, 1.15, nRad));
+            endBg += crystalScatter * centerCalmE;
+        }
+
+        float softFrameE = mix(0.78, 1.0, smoothstep(1.38, 0.22, r2));
+        hdr += endBg * softFrameE * endMix;
+    }
+
+    if (rsMix > 0.004) {
+        // 1. Deep Subterranean Deepslate Cavern depth (charcoal-slate ceiling -> slate stone -> subtle warm cavern floor)
+        float yR = clamp(vUv.y, 0.0, 1.0);
+        vec3 cavTop   = vec3(0.0058, 0.0064, 0.0102);
+        vec3 cavMid   = vec3(0.0102, 0.0108, 0.0158);
+        vec3 cavFloor = vec3(0.0185, 0.0098, 0.0112);
+        vec3 rsBg = mix(cavFloor, cavMid, smoothstep(0.05, 0.50, yR));
+        rsBg = mix(rsBg, cavTop, smoothstep(0.46, 0.96, yR));
+
+        // 2. Subtle stepped deepslate cavern strata along the outer vault flanks (calm open space behind Heartbeat)
+        float flankMask = smoothstep(0.48, 1.34, nRad);
+        vec2 strataCell = floor(ac * vec2(11.0, 16.0));
+        float strataHash = hash12(strataCell * 17.7 + 4.3);
+        float strataEdge = smoothstep(0.86, 1.0, fract(ac.y * 16.0));
+        float stoneWall = mistFbm(vec2(ac.x * 2.1 + 1.8, ac.y * 2.8 - 0.9));
+        float wallPresence = smoothstep(0.34, 0.84, stoneWall) * flankMask;
+        rsBg += vec3(0.009, 0.010, 0.015) * (0.45 + 0.55 * strataHash) * wallPresence;
+        rsBg -= vec3(0.004, 0.0045, 0.0065) * strataEdge * wallPresence;
+
+        // 3. Faint Glowing Minecraft Redstone Ore Veins embedded in the deep deepslate rock walls
+        float veinBand = mistFbm(vec2(ac.x * 2.7 + ac.y * 1.15 + 3.4, ac.y * 3.1 - ac.x * 0.85 - 2.1));
+        float inVein = smoothstep(0.56, 0.80, veinBand) * smoothstep(0.52, 1.28, nRad);
+        if (inVein > 0.01) {
+            vec2 gOre = ac * 30.0;
+            vec2 cOre = floor(gOre);
+            vec2 lOre = fract(gOre) - 0.5;
+            float hOre = hash12(cOre * 27.3 + 9.1);
+            if (hOre > 0.80) {
+                vec2 oOre = (vec2(hash12(cOre + 3.1), hash12(cOre + 11.7)) - 0.5) * 0.44;
+                vec2 dOre = abs(lOre - oOre);
+                float sqOre = step(max(dOre.x, dOre.y), 0.145);
+                float shimmer = 0.55 + 0.45 * sin(uTime * (1.25 + fract(hOre * 59.0) * 1.6) + hOre * 89.0);
+                float beatKiss = 1.0 + clamp(uBeatPulse, 0.0, 1.4) * 0.34;
+                vec3 oreCol = mix(vec3(0.68, 0.08, 0.10), vec3(1.0, 0.30, 0.18), fract(hOre * 41.0));
+                rsBg += oreCol * sqOre * shimmer * beatKiss * inVein * 0.22;
+            }
+        }
+
+        // 4. Drifting subterranean cavern dust haze catching real inverse-square crimson-amber lamp scatter
+        float cavMist = mistFbm(vec2(ac.x * 1.9 - uTime * 0.014, ac.y * 2.3 + uTime * 0.012));
+        float cavMistMask = smoothstep(0.28, 0.84, cavMist);
+        rsBg += vec3(0.007, 0.006, 0.009) * cavMistMask;
+
+        if (uLanternCount > 0.5) {
+            vec3 lampScatter = vec3(0.0);
+            for (int i = 0; i < 4; i++) {
+                if (float(i) >= uLanternCount) break;
+                vec4 L = uLanternLights[i];
+                if (L.w <= 0.001) continue;
+                vec2 dL = ac - L.xy;
+                float dist2 = dot(dL, dL) + 0.20;
+                float scatter = (L.w * 0.017) / dist2;
+                lampScatter += vec3(1.0, 0.32, 0.18) * scatter * (0.38 + 0.78 * cavMistMask);
+            }
+            float centerCalmR = mix(0.40, 1.0, smoothstep(0.28, 1.15, nRad));
+            rsBg += lampScatter * centerCalmR;
+        }
+
+        float softFrameR = mix(0.76, 1.0, smoothstep(1.38, 0.24, r2));
+        hdr += rsBg * softFrameR * rsMix;
+    }
+
+    if (owMix > 0.004) {
+        // 1. Serene Moonlit Minecraft Overworld Twilight Sky (midnight sapphire zenith -> moonlit indigo -> misty meadow horizon)
+        float yO = clamp(vUv.y, 0.0, 1.0);
+        vec3 owZenith  = vec3(0.0038, 0.0072, 0.0195);
+        vec3 owMid     = vec3(0.0085, 0.0155, 0.0320);
+        vec3 owHorizon = vec3(0.0125, 0.0225, 0.0345);
+        vec3 owBg = mix(owHorizon, owMid, smoothstep(0.04, 0.48, yO));
+        owBg = mix(owBg, owZenith, smoothstep(0.42, 0.96, yO));
+
+        // 2. Crisp tiny square Minecraft stars scattered across the upper moonlit twilight sky
+        if (yO > 0.24) {
+            float starSkyO = smoothstep(0.26, 0.66, yO) * smoothstep(0.55, 1.32, nRad);
+            vec2 gOA = ac * 36.0 + vec2(5.2, 11.8);
+            vec2 cOA = floor(gOA);
+            vec2 lOA = fract(gOA) - 0.5;
+            float rOA = hash12(cOA * 21.7 + 3.9);
+            if (rOA > 0.954) {
+                vec2 oOA = (vec2(hash12(cOA + 2.1), hash12(cOA + 9.4)) - 0.5) * 0.50;
+                vec2 dOA = abs(lOA - oOA);
+                float sqOA = step(max(dOA.x, dOA.y), 0.074);
+                float twOA = 0.55 + 0.45 * sin(uTime * (0.8 + fract(rOA * 67.0) * 1.2) + rOA * 89.0);
+                vec3 stColO = mix(vec3(0.76, 0.90, 1.0), vec3(0.96, 0.96, 0.86), fract(rOA * 31.0));
+                owBg += stColO * sqOA * twOA * 0.24 * starSkyO;
+            }
+            vec2 gOB = ac * 62.0 + vec2(-14.1, 7.6);
+            vec2 cOB = floor(gOB);
+            vec2 lOB = fract(gOB) - 0.5;
+            float rOB = hash12(cOB * 33.1 + 8.3);
+            if (rOB > 0.964) {
+                vec2 oOB = (vec2(hash12(cOB + 5.3), hash12(cOB + 13.7)) - 0.5) * 0.48;
+                vec2 dOB = abs(lOB - oOB);
+                float sqOB = step(max(dOB.x, dOB.y), 0.084);
+                float twOB = 0.48 + 0.52 * sin(uTime * (1.05 + fract(rOB * 47.0) * 1.35) + rOB * 67.0);
+                owBg += vec3(0.82, 0.92, 1.0) * sqOB * twOB * 0.14 * starSkyO;
+            }
+        }
+
+        // 3. Soft drifting moonlit twilight valley mist catching dual-temperature Moon + Firefly inverse-square scatter
+        float owMistBand = smoothstep(0.92, 0.08, yO);
+        float owMistDensity = mistFbm(vec2(ac.x * 1.65 + uTime * 0.015, ac.y * 2.15 - uTime * 0.006));
+        float owMistLayer = smoothstep(0.28, 0.84, owMistDensity) * owMistBand;
+        owBg += vec3(0.007, 0.012, 0.022) * owMistLayer;
+
+        if (uLanternCount > 0.5) {
+            vec3 owScatter = vec3(0.0);
+            for (int i = 0; i < 4; i++) {
+                if (float(i) >= uLanternCount) break;
+                vec4 L = uLanternLights[i];
+                if (L.w <= 0.001) continue;
+                vec2 dL = ac - L.xy;
+                float dist2 = dot(dL, dL) + (i == 0 ? 0.34 : 0.19);
+                float scatter = (L.w * (i == 0 ? 0.019 : 0.014)) / dist2;
+                vec3 scTint = (i == 0) ? vec3(0.54, 0.78, 1.0) : vec3(0.86, 0.94, 0.42);
+                owScatter += scTint * scatter * (0.40 + 0.76 * owMistLayer);
+            }
+            float centerCalmO = mix(0.42, 1.0, smoothstep(0.28, 1.15, nRad));
+            owBg += owScatter * centerCalmO;
+        }
+
+        // 4. Distant stepped Minecraft voxel meadow hills silhouette along the lower horizon
+        float farHillH  = minecraftRidge(ac.x + 0.52, 14.0, 17.3, 0.068, 0.056);
+        float nearHillH = minecraftRidge(ac.x - 0.24, 24.0, 41.9, 0.032, 0.040);
+        float inFarH  = step(yO, farHillH);
+        float inNearH = step(yO, nearHillH);
+
+        vec3 farHillCol  = vec3(0.0052, 0.0098, 0.0145) + vec3(0.004, 0.007, 0.011) * owMistLayer;
+        vec3 nearHillCol = vec3(0.0024, 0.0046, 0.0072);
+        float farHillRim = smoothstep(0.006, 0.0, abs(yO - farHillH)) * 0.014;
+        owBg = mix(owBg, farHillCol, inFarH * 0.84);
+        owBg += vec3(0.18, 0.28, 0.42) * farHillRim * (1.0 - inNearH);
+        owBg = mix(owBg, nearHillCol, inNearH * 0.92);
+
+        float softFrameO = mix(0.78, 1.0, smoothstep(1.38, 0.22, r2));
+        hdr += owBg * softFrameO * owMix;
+    }
+
     vec3 srgb = pow(acesToneMap(hdr), vec3(1.0 / 2.2));
     float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 193.0) - 0.5) * 0.010 * (1.0 - uAperture * 0.85);
     fragColor = vec4(clamp(srgb + grain, 0.0, 1.0), 1.0);
@@ -4508,6 +4888,7 @@ class KLSRWebGL2Renderer {
             'uTrailTex', 'uBloomTex', 'uStreakTex', 'uStreakTexelX', 'uAspect', 'uBloomStrength',
             'uLuminescence', 'uTime', 'uBeatPulse', 'uFreezeMix', 'uPactMix', 'uIgnition',
             'uDisintegrate', 'uAperture', 'uMuteMix', 'uCompassOuterR', 'uVibeColor', 'uColorCore', 'uColorEdge', 'uColorAccent',
+            'uLanternLights', 'uLanternCount', 'uLanternBgMix', 'uEndBgMix', 'uRedstoneBgMix', 'uOverworldBgMix', 'uAmbienceLightTint',
         ]);
     }
 
@@ -4678,6 +5059,8 @@ class KLSRWebGL2Renderer {
         spec, time, dt, beatPulse = 0, ignition = 1, camDist = 5.55,
         freezeMix = 0, pactMix = 0, muteMix = 0, disintegrate = 0, aperture = 0,
         compassOuterR = 0.29, vibeColor = [0.49, 0.83, 0.99],
+        lanternLights = null, lanternCount = 0, lanternBgMix = 0, endBgMix = 0, redstoneBgMix = 0, overworldBgMix = 0,
+        ambienceLightTint = [1.0, 0.78, 0.40],
         skeletonAlpha = 0.14, skeletonScale = 1.0,
         subjBalance = [1, 1, 1], rippleOrigin = [0, 0, 0], rippleRadius = 0, rippleStrength = 0,
     }) {
@@ -4836,6 +5219,17 @@ class KLSRWebGL2Renderer {
         gl.uniform3fv(this.compU.uColorCore, spec.core);
         gl.uniform3fv(this.compU.uColorEdge, spec.edge);
         gl.uniform3fv(this.compU.uColorAccent, spec.accent);
+        if (lanternLights && this.compU.uLanternLights) {
+            gl.uniform4fv(this.compU.uLanternLights, lanternLights);
+        }
+        gl.uniform1f(this.compU.uLanternCount, lanternCount);
+        gl.uniform1f(this.compU.uLanternBgMix, lanternBgMix);
+        gl.uniform1f(this.compU.uEndBgMix, endBgMix);
+        gl.uniform1f(this.compU.uRedstoneBgMix, redstoneBgMix);
+        gl.uniform1f(this.compU.uOverworldBgMix, overworldBgMix);
+        if (ambienceLightTint && this.compU.uAmbienceLightTint) {
+            gl.uniform3fv(this.compU.uAmbienceLightTint, ambienceLightTint);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindVertexArray(null);
     }
@@ -4870,11 +5264,38 @@ class KLSR2DFallbackRenderer {
     uploadSkeletonPositions() {}
     uploadSkeleton() {}
     uploadNodePositions(pos) { this.nodePositions.set(pos); }
-    render({ viewProj, segmentCount, luminescence, persistence, spec, beatPulse = 0, ignition = 1, muteMix = 0, compassOuterR = 0.29, disintegrate = 0, aperture = 0 }) {
+    render({ viewProj, segmentCount, luminescence, persistence, spec, beatPulse = 0, ignition = 1, muteMix = 0, compassOuterR = 0.29, disintegrate = 0, aperture = 0, lanternBgMix = 0, endBgMix = 0, redstoneBgMix = 0, overworldBgMix = 0 }) {
         const ctx = this.ctx;
         if (!ctx) return;
         const w = this.width, h = this.height;
-        ctx.fillStyle = `rgba(1, 1, 3, ${clamp(1 - persistence * 0.9, 0.08, 0.65)})`;
+        const bgA = clamp(1 - persistence * 0.9, 0.08, 0.65);
+        if (overworldBgMix > 0.02 && overworldBgMix >= redstoneBgMix && overworldBgMix >= endBgMix && overworldBgMix >= lanternBgMix && aperture < 0.5) {
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, `rgba(6, 11, 24, ${bgA})`);
+            bgGrad.addColorStop(0.55, `rgba(11, 20, 36, ${bgA})`);
+            bgGrad.addColorStop(1, `rgba(16, 28, 40, ${bgA})`);
+            ctx.fillStyle = bgGrad;
+        } else if (redstoneBgMix > 0.02 && redstoneBgMix >= endBgMix && redstoneBgMix >= lanternBgMix && aperture < 0.5) {
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, `rgba(9, 10, 16, ${bgA})`);
+            bgGrad.addColorStop(0.56, `rgba(16, 17, 25, ${bgA})`);
+            bgGrad.addColorStop(1, `rgba(28, 15, 17, ${bgA})`);
+            ctx.fillStyle = bgGrad;
+        } else if (endBgMix > 0.02 && endBgMix >= lanternBgMix && aperture < 0.5) {
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, `rgba(7, 4, 18, ${bgA})`);
+            bgGrad.addColorStop(0.55, `rgba(15, 8, 34, ${bgA})`);
+            bgGrad.addColorStop(1, `rgba(24, 11, 46, ${bgA})`);
+            ctx.fillStyle = bgGrad;
+        } else if (lanternBgMix > 0.02 && aperture < 0.5) {
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, `rgba(9, 13, 28, ${bgA})`);
+            bgGrad.addColorStop(0.58, `rgba(14, 18, 32, ${bgA})`);
+            bgGrad.addColorStop(1, `rgba(24, 17, 14, ${bgA})`);
+            ctx.fillStyle = bgGrad;
+        } else {
+            ctx.fillStyle = `rgba(1, 1, 3, ${bgA})`;
+        }
         ctx.fillRect(0, 0, w, h);
 
         if (aperture < 0.95 && ignition > 0.01) {
@@ -5018,6 +5439,7 @@ function _createVoidEngine(canvas) {
     };
 
     let freezeMix = 0;
+    let sleepOnlyMix = 0;
     let pactMix = 0;
     let muteMix = 0;
     let disintegrateMix = 0;
@@ -5025,6 +5447,65 @@ function _createVoidEngine(canvas) {
     let targetAperture = 0;
     let chaptersDimMix = 0;
     let targetChaptersDim = 0;
+
+    // Dedicated transparent 3D Void Ambience stage (Lantern & future vibes)
+    const voidRootEl = (typeof document !== 'undefined') ? document.getElementById('heartbeat-void') : null;
+    const ambienceCanvas = (typeof document !== 'undefined') ? document.getElementById('hb-void-ambience') : null;
+    const ambienceStage = ambienceCanvas ? createVoidAmbienceStage(ambienceCanvas) : null;
+    const ambienceAudioScratch = {
+        active: false, vibe: 'aperture', bpm: 80, sub: 0, mid: 0, air: 0, rms: 0,
+        tide: 0, barCount: 0, stepCounter: 0, lanternSection: 'hearthGroove', endSection: 'openingPiano', redstoneSection: 'marimbaPulse', overworldSection: 'soloPiano',
+    };
+
+    // Pre-allocated real-time 3D light buffers (zero per-frame allocations)
+    const projectedLights = Array.from({ length: 6 }, () => ({
+        px: 0, py: 0, ax: 0, ay: 0, az: 0.4, zDepth: 220, intensity: 0,
+    }));
+    const shaderLanternLights = new Float32Array(16); // 4 × vec4(ax, ay, az, intensity)
+    const shaderLightTint = new Float32Array([1.0, 0.78, 0.40]);
+    const buttonLightScratch = { hx: 50, hy: 50, top: 0, right: 0, bottom: 0, left: 0, diffuse: 0, sx: 0, sy: 0 };
+    let cachedLightTargets = [];
+    let lightTargetsDirty = true;
+    let lightTargetsApplied = false;
+    let lastRectRefreshMs = 0;
+
+    function _refreshLightTargets(nowMs) {
+        if (!voidRootEl) return;
+        const els = voidRootEl.querySelectorAll('.hb-pill-btn, .hb-subj-btn, .hb-deload-note');
+        const next = [];
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (!el || el.hidden) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) continue;
+            next.push({
+                el,
+                rect: { cx: r.left + r.width * 0.5, cy: r.top + r.height * 0.5, w: r.width, h: r.height },
+                lastKey: '',
+            });
+        }
+        cachedLightTargets = next;
+        lightTargetsDirty = false;
+        lastRectRefreshMs = nowMs || 0;
+    }
+
+    function _clearButtonLightProps() {
+        if (!lightTargetsApplied) return;
+        lightTargetsApplied = false;
+        for (let i = 0; i < cachedLightTargets.length; i++) {
+            const st = cachedLightTargets[i].el.style;
+            st.removeProperty('--lp-hx');
+            st.removeProperty('--lp-hy');
+            st.removeProperty('--lp-top');
+            st.removeProperty('--lp-right');
+            st.removeProperty('--lp-bottom');
+            st.removeProperty('--lp-left');
+            st.removeProperty('--lp-diff');
+            st.removeProperty('--lp-sx');
+            st.removeProperty('--lp-sy');
+            cachedLightTargets[i].lastKey = '';
+        }
+    }
 
     // ── Precision Optical Dial State (Tap = Audio ON/OFF · Rotate = 90° Vibe Snap) ──
     const DIAL_VIBES = (HeartbeatAudio && Array.isArray(HeartbeatAudio.VIBE_ORDER))
@@ -5597,6 +6078,7 @@ function _createVoidEngine(canvas) {
             spread: lerp(effSpread, 0.50, bootBlend),
             ignition,
             sleepFrozen: Boolean(vitals.sleepFrozen || PERMADEATH_PAUSED),
+            actualSleepFrozen: Boolean(vitals.sleepFrozen),
             pactFrozen: Boolean(vitals.pactFrozen),
             subjBalance: [
                 lerp(pP, 1.0, bootBlend),
@@ -5644,6 +6126,7 @@ function _createVoidEngine(canvas) {
         const vp = computeVisualParams(now);
         const stateBlend = 1 - Math.exp(-dt * 2.8);
         freezeMix = lerp(freezeMix, vp.sleepFrozen ? 1.0 : 0.0, stateBlend);
+        sleepOnlyMix = lerp(sleepOnlyMix, vp.actualSleepFrozen ? 1.0 : 0.0, stateBlend);
         pactMix = lerp(pactMix, vp.pactFrozen ? 1.0 : 0.0, stateBlend);
         const audioOn = Boolean(HeartbeatAudio && typeof HeartbeatAudio.isEnabled === 'function' ? HeartbeatAudio.isEnabled() : true);
         muteMix = lerp(muteMix, audioOn ? 0.0 : 1.0, stateBlend);
@@ -5844,6 +6327,94 @@ function _createVoidEngine(canvas) {
 
         const compassOuterR = (dialSizePx * (196 / 480)) / viewH;
 
+        if (HeartbeatAudio && typeof HeartbeatAudio.getVisualTelemetry === 'function') {
+            HeartbeatAudio.getVisualTelemetry(ambienceAudioScratch);
+        } else {
+            ambienceAudioScratch.active = false;
+        }
+
+        // Step the 3D Ambience stage first so its 3D lights have exact current-frame world poses
+        let liveLightCount = 0;
+        let lanternBgMix = 0;
+        let endBgMix = 0;
+        let redstoneBgMix = 0;
+        let overworldBgMix = 0;
+        if (ambienceStage) {
+            ambienceStage.step({
+                dt,
+                time: timeSec,
+                vibe: activeVibeKey,
+                beatWave: beatWave + _pulseBoost * 0.5,
+                ignition: vp.ignition,
+                freezeMix: sleepOnlyMix,
+                disintegrate: disintegrateMix,
+                aperture: apertureMix,
+                chaptersDim: chaptersDimMix,
+                rawAudio: ambienceAudioScratch,
+            });
+            liveLightCount = ambienceStage.getProjectedLights(projectedLights, viewW, viewH);
+            lanternBgMix = ambienceStage.getVibeAlpha ? ambienceStage.getVibeAlpha('solstice') : 0;
+            endBgMix = ambienceStage.getVibeAlpha ? ambienceStage.getVibeAlpha('aether') : 0;
+            redstoneBgMix = ambienceStage.getVibeAlpha ? ambienceStage.getVibeAlpha('kinetic') : 0;
+            overworldBgMix = ambienceStage.getVibeAlpha ? ambienceStage.getVibeAlpha('aperture') : 0;
+            if (ambienceStage.getActiveLightTint) ambienceStage.getActiveLightTint(shaderLightTint);
+        }
+
+        // Pack up to 4 closest live swaying lantern point lights for Heartbeat WebGL2 physical shading
+        const shaderLightCount = Math.min(4, liveLightCount);
+        for (let i = 0; i < 4; i++) {
+            const o = i * 4;
+            if (i < shaderLightCount) {
+                const l = projectedLights[i];
+                shaderLanternLights[o] = l.ax;
+                shaderLanternLights[o + 1] = l.ay;
+                shaderLanternLights[o + 2] = l.az;
+                shaderLanternLights[o + 3] = l.intensity;
+            } else {
+                shaderLanternLights[o] = 0;
+                shaderLanternLights[o + 1] = 0;
+                shaderLanternLights[o + 2] = 0.4;
+                shaderLanternLights[o + 3] = 0;
+            }
+        }
+
+        // Update real-time physical lighting (inverse-square + bevel normals + cast shadow) on Void buttons
+        if (liveLightCount > 0 && vp.ignition > 0.65 && apertureMix < 0.25 && chaptersDimMix < 0.25) {
+            if (lightTargetsDirty || (now - lastRectRefreshMs) > 2500) {
+                _refreshLightTargets(now);
+            }
+            lightTargetsApplied = true;
+            for (let i = 0; i < cachedLightTargets.length; i++) {
+                const item = cachedLightTargets[i];
+                computeSurfaceLightPhysics(item.rect, projectedLights, liveLightCount, buttonLightScratch);
+                const hx = Math.round(buttonLightScratch.hx);
+                const hy = Math.round(buttonLightScratch.hy);
+                const tp = buttonLightScratch.top.toFixed(2);
+                const rt = buttonLightScratch.right.toFixed(2);
+                const bt = buttonLightScratch.bottom.toFixed(2);
+                const lt = buttonLightScratch.left.toFixed(2);
+                const df = buttonLightScratch.diffuse.toFixed(2);
+                const sx = buttonLightScratch.sx.toFixed(1);
+                const sy = buttonLightScratch.sy.toFixed(1);
+                const key = `${hx}|${hy}|${tp}|${rt}|${bt}|${lt}|${df}|${sx}|${sy}`;
+                if (key !== item.lastKey) {
+                    item.lastKey = key;
+                    const st = item.el.style;
+                    st.setProperty('--lp-hx', `${hx}%`);
+                    st.setProperty('--lp-hy', `${hy}%`);
+                    st.setProperty('--lp-top', tp);
+                    st.setProperty('--lp-right', rt);
+                    st.setProperty('--lp-bottom', bt);
+                    st.setProperty('--lp-left', lt);
+                    st.setProperty('--lp-diff', df);
+                    st.setProperty('--lp-sx', `${sx}px`);
+                    st.setProperty('--lp-sy', `${sy}px`);
+                }
+            }
+        } else if (lightTargetsApplied) {
+            _clearButtonLightProps();
+        }
+
         renderer.render({
             viewProj,
             nodeFlashes,
@@ -5864,6 +6435,13 @@ function _createVoidEngine(canvas) {
             aperture: apertureMix,
             compassOuterR,
             vibeColor: vibeColorCur,
+            lanternLights: shaderLanternLights,
+            lanternCount: shaderLightCount,
+            lanternBgMix,
+            endBgMix,
+            redstoneBgMix,
+            overworldBgMix,
+            ambienceLightTint: shaderLightTint,
             skeletonAlpha,
             skeletonScale,
             subjBalance: vp.subjBalance,
@@ -5878,7 +6456,11 @@ function _createVoidEngine(canvas) {
     }
 
     return {
-        resize: () => renderer.resize(),
+        resize: () => {
+            renderer.resize();
+            lightTargetsDirty = true;
+            if (ambienceStage) ambienceStage.resize();
+        },
         setChronicleOpen: (open) => {
             targetAperture = open ? 1.0 : 0.0;
             if (!open) _cancelHold();
@@ -5917,8 +6499,10 @@ function _createVoidEngine(canvas) {
             vibe: HeartbeatAudio && HeartbeatAudio.getVibe ? HeartbeatAudio.getVibe() : 'aperture',
             audioEnabled: HeartbeatAudio && HeartbeatAudio.isEnabled ? HeartbeatAudio.isEnabled() : true,
         }),
+        getAmbienceState: () => (ambienceStage ? ambienceStage.getDebugState() : null),
         destroy: () => {
             _cancelHold();
+            if (ambienceStage) ambienceStage.destroy();
             if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
         },
     };
