@@ -989,61 +989,15 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
 
-    console.log('── [5b] Hey Chubby Quick-Bar Mini Modal & Wake Flow ──');
-    const miniOpenRes = await page.evaluate(() => {
-        const triggered = window.Chubby.simulateWakePhrase('Hey Chubby');
-        const modal = document.getElementById('chubby-mini-modal');
-        const card = document.getElementById('chubby-mini-card');
-        const canvas = document.getElementById('chubby-mini-canvas');
-        const cardRect = card?.getBoundingClientRect();
-        const canvasRect = canvas?.getBoundingClientRect();
-        const centered = Boolean(cardRect && canvasRect && Math.abs((canvasRect.left + canvasRect.width / 2) - (cardRect.left + cardRect.width / 2)) < 4);
-        return {
-            triggered,
-            isMiniOpen: window.Chubby.isMiniOpen(),
-            hasOpenClass: Boolean(modal?.classList.contains('is-open')),
-            centered,
-        };
-    });
-    check(miniOpenRes.triggered && miniOpenRes.isMiniOpen && miniOpenRes.hasOpenClass && miniOpenRes.centered,
-        'Hey Chubby opens sharp Obsidian quick-bar mini modal with centered Ferro');
-
-    await page.fill('#chubby-mini-input', 'show slowest physics questions');
-    await page.click('#chubby-mini-ask-btn');
-    await page.waitForFunction(() => {
-        const el = document.getElementById('chubby-mini-reply');
-        return el && !el.hidden && el.textContent.trim().length > 0;
-    }, null, { timeout: 12000 });
-    const miniReplyTxt = await page.textContent('#chubby-mini-reply');
-    check(miniReplyTxt.length > 0, 'Mini modal renders compact inline reply');
-    await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-mini-desktop.png') });
-
-    await page.click('#chubby-mini-expand');
-    await page.waitForSelector('#chubby-overlay.is-open', { timeout: 5000 });
-    await page.waitForTimeout(300);
-    const expandedState = await page.evaluate(() => ({
-        miniOpen: window.Chubby.isMiniOpen(),
-        fullOpen: window.Chubby.isOpen(),
-        hasResult: Boolean(document.querySelector('#chubby-result-slot .chubby-result')),
+    console.log('── [5b] Hey Chubby Wake Command Removed ──');
+    const wakeAbsent = await page.evaluate(() => ({
+        noWakePill: !document.getElementById('chubby-wake-pill'),
+        noWakeToggle: !document.getElementById('chubby-wake-toggle'),
+        noMiniModal: !document.getElementById('chubby-mini-modal'),
+        noWakeApi: typeof window.Chubby.enableWakeWord === 'undefined' && typeof window.Chubby.simulateWakePhrase === 'undefined',
     }));
-    check(!expandedState.miniOpen && expandedState.fullOpen && expandedState.hasResult,
-        'Expand button closes mini modal and opens full Chubby preserving active result');
-
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-
-    // One-shot wake command ("Hey Chubby <command>")
-    await page.evaluate(() => {
-        window.Chubby.simulateWakePhrase('Hey Chubby show my slowest physics questions');
-    });
-    await page.waitForFunction(() => {
-        const el = document.getElementById('chubby-mini-reply');
-        return window.Chubby.isMiniOpen() && el && !el.hidden && el.textContent.trim().length > 0;
-    }, null, { timeout: 12000 });
-    check(await page.evaluate(() => window.Chubby.isMiniOpen()), 'One-shot wake phrase runs command inside mini modal');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
-    check(await page.evaluate(() => !window.Chubby.isMiniOpen()), 'Escape closes mini modal cleanly');
+    check(wakeAbsent.noWakePill && wakeAbsent.noWakeToggle && wakeAbsent.noMiniModal && wakeAbsent.noWakeApi,
+        'Hey Chubby wake pill, rail toggle, mini modal, and wake API are completely removed');
 
     console.log('── [5c] Locked Cards, KaTeX Hydration, Study Tag Discovery & Sleek Blitz Deck ──');
     await page.evaluate(async () => {

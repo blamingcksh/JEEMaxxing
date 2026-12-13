@@ -34,7 +34,6 @@ import {
     formatDurationCompact,
     parseBlitzCommand,
     buildBlitzAutopsySummary,
-    matchWakePhrase,
     truncateMathSafe,
     formatLockedCardTitle,
     isQuestionSolvedOrLogged,
@@ -92,7 +91,6 @@ import {
 } from './study-tags.js';
 
 const HISTORY_IDB_KEY = 'chubby_history';
-const WAKE_PREF_KEY = 'jeemax_chubby_wake_v1';
 const AGENT_MODE_PREF_KEY = 'jeemax_chubby_agent_mode';
 const MAX_HISTORY_ENTRIES = 500;
 const HOLD_DURATION_MS = 550;
@@ -137,7 +135,6 @@ function roundRectPath(ctx, x, y, w, h, r) {
 
 let _mounted = false;
 let _isOpen = false;
-let _isMiniOpen = false;
 let _activeTab = 'ask'; // 'ask' | 'tags' | 'logbook'
 let _historySubMode = 'queries'; // 'queries' | 'blitzes'
 let _selectedTagId = null;
@@ -166,18 +163,7 @@ let _pendingApproval = null; // { resolve, kind, signal }
 let _blockedTimer = null;
 let _closeTimer = null;
 let _focusTimer = null;
-let _miniCloseTimer = null;
-let _miniFocusTimer = null;
-let _miniDictating = false;
-let _miniRec = null;
 let _fullDictating = false;
-let _wakeEnabled = false;
-let _wakeState = 'off';
-let _wakeRec = null;
-let _wakeRestartTimer = null;
-let _wakeCooldownUntil = 0;
-let _wakeInterimTimer = null;
-let _wakeGestureArmed = false;
 let _logFilter = 'all';
 let _logSearch = '';
 
@@ -613,9 +599,7 @@ function isReducedMotion() {
 }
 
 function renderFerroFrame(nowMs) {
-    const canvas = _isMiniOpen
-        ? document.getElementById('chubby-mini-canvas')
-        : document.getElementById('chubby-bot-canvas');
+    const canvas = document.getElementById('chubby-bot-canvas');
     if (!canvas) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const targetSize = Math.round(STAGE * dpr);
@@ -633,7 +617,7 @@ function renderFerroFrame(nowMs) {
     _ferro.mt = t - _ferro.moodSince;
     _ferro.think = approach(_ferro.think, _ferro.mood === 'think' ? 1 : 0, dt * 3.6);
     _ferro.happy = approach(_ferro.happy, _ferro.mood === 'happy' ? 1 : 0, dt * 4.8);
-    _ferro.listening = approach(_ferro.listening, (_mood === 'listening' && (_miniDictating || _fullDictating)) ? 1 : 0, dt * 4.2);
+    _ferro.listening = approach(_ferro.listening, (_mood === 'listening' && _fullDictating) ? 1 : 0, dt * 4.2);
 
     if (t >= _ferro.nextBlink) {
         _ferro.blinkAt = t;
@@ -673,7 +657,7 @@ function startFerroLoop() {
     renderFerroFrame(_ferroLastMs);
     if (isReducedMotion()) return;
     const loop = (now) => {
-        if (!_isOpen && !_isMiniOpen) { _ferroRaf = 0; return; }
+        if (!_isOpen) { _ferroRaf = 0; return; }
         renderFerroFrame(now);
         _ferroRaf = requestAnimationFrame(loop);
     };
@@ -691,7 +675,7 @@ function stopFerroLoop() {
 // ── DOM Construction (Sketch-Faithful Obsidian Workbench) ────────────────────
 
 function ensureMounted() {
-    if (_mounted && document.getElementById('chubby-overlay') && document.getElementById('chubby-mini-modal')) return;
+    if (_mounted && document.getElementById('chubby-overlay')) return;
     _mounted = true;
 
     if (!document.getElementById('chubby-hold-layer')) {
@@ -782,7 +766,6 @@ function ensureMounted() {
                         <button type="button" class="chubby-rail-util" id="chubby-open-schedule-btn" title="Open Void Schedule Calendar">
                             <span>SCHEDULE</span><span class="chubby-hide-mob">↗</span>
                         </button>
-                        <button type="button" class="chubby-rail-util" id="chubby-wake-toggle" hidden>WAKE OFF</button>
                         <button type="button" class="chubby-rail-util" id="chubby-close-btn" aria-label="Close Chubby">
                             <span>ESC</span>
                         </button>
@@ -830,62 +813,6 @@ function ensureMounted() {
         bindOverlayEvents(ov);
     }
 
-    if (!document.getElementById('chubby-wake-pill')) {
-        const srSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.id = 'chubby-wake-pill';
-        pill.className = 'chubby-wake-pill';
-        pill.setAttribute('data-wake-state', srSupported ? _wakeState : 'unsupported');
-        pill.setAttribute('aria-pressed', 'false');
-        pill.title = 'Toggle hands-free "Hey Chubby" voice listener';
-        pill.hidden = !srSupported;
-        pill.innerHTML = `<span class="chubby-wake-dot" aria-hidden="true"></span><span class="chubby-wake-lbl">HEY CHUBBY</span>`;
-        pill.addEventListener('click', () => { toggleWakeWord(); });
-        document.body.appendChild(pill);
-    }
-
-    if (!document.getElementById('chubby-mini-modal')) {
-        const srSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-        const mini = document.createElement('div');
-        mini.id = 'chubby-mini-modal';
-        mini.setAttribute('role', 'dialog');
-        mini.setAttribute('aria-modal', 'true');
-        mini.setAttribute('aria-label', 'Hey Chubby');
-        mini.setAttribute('data-lane', 'exact');
-        mini.setAttribute('data-state', 'idle');
-        mini.hidden = true;
-        mini.innerHTML = `
-            <div class="chubby-mini-card" id="chubby-mini-card">
-                <header class="chubby-mini-head">
-                    <span class="chubby-mini-badge">
-                        <i class="chubby-mini-dot" aria-hidden="true"></i>
-                        <span id="chubby-mini-status-lbl">HEY CHUBBY</span>
-                    </span>
-                    <div class="chubby-mini-head-actions">
-                        <button type="button" class="chubby-mini-icon-btn" id="chubby-mini-expand" title="Expand to full Chubby">EXPAND ↗</button>
-                        <button type="button" class="chubby-mini-icon-btn" id="chubby-mini-close" aria-label="Close Hey Chubby">✕</button>
-                    </div>
-                </header>
-                <div class="chubby-mini-stage" id="chubby-mini-stage">
-                    <canvas id="chubby-mini-canvas" data-mood="idle" title="Click to poke Ferro"></canvas>
-                    <div class="chubby-mini-whisper" id="chubby-mini-whisper"></div>
-                </div>
-                <div class="chubby-mini-reply" id="chubby-mini-reply" hidden></div>
-                <form class="chubby-mini-form" id="chubby-mini-form" autocomplete="off">
-                    <input id="chubby-mini-input" type="text" maxlength="400"
-                        placeholder="Ask or speak to Chubby..."
-                        aria-label="Ask Chubby" />
-                    <button type="button" class="chubby-mini-mic-btn" id="chubby-mini-mic" aria-label="Voice input" title="Speak" ${srSupported ? '' : 'hidden'}>●</button>
-                    <button type="submit" class="chubby-mini-send-btn" id="chubby-mini-ask-btn" aria-label="Send">↵</button>
-                </form>
-            </div>
-        `;
-        document.body.appendChild(mini);
-        bindMiniEvents(mini);
-    }
-
-    syncWakeUi();
     syncAgentModeUi();
     syncModsPill();
     renderAttachmentsBar();
@@ -904,10 +831,6 @@ function setMood(mood, whisperText) {
     const canvas = document.getElementById('chubby-bot-canvas');
     const ov = document.getElementById('chubby-overlay');
     const whisper = document.getElementById('chubby-stage-whisper');
-    const miniModal = document.getElementById('chubby-mini-modal');
-    const miniCanvas = document.getElementById('chubby-mini-canvas');
-    const miniWhisper = document.getElementById('chubby-mini-whisper');
-    const miniStatusLbl = document.getElementById('chubby-mini-status-lbl');
 
     const nowS = performance.now() / 1000;
     const isSynth = _mood === 'synthesizing' || _mood === 'synthesized';
@@ -934,33 +857,16 @@ function setMood(mood, whisperText) {
         ov.setAttribute('data-state', _mood);
         ov.setAttribute('data-offline', offlineFlag);
     }
-    if (miniCanvas) miniCanvas.setAttribute('data-mood', _mood);
-    if (miniModal) {
-        miniModal.setAttribute('data-lane', laneName);
-        miniModal.setAttribute('data-state', _mood);
-        miniModal.setAttribute('data-offline', offlineFlag);
-    }
-    if (miniStatusLbl) {
-        if (_mood === 'listening') miniStatusLbl.textContent = _miniDictating ? 'LISTENING' : 'HEY CHUBBY';
-        else if (_mood === 'routing' || _mood === 'synthesizing') miniStatusLbl.textContent = 'THINKING';
-        else if (_mood === 'offline') miniStatusLbl.textContent = 'OFFLINE';
-        else if (_mood === 'exact' || _mood === 'synthesized') miniStatusLbl.textContent = 'READY';
-        else if (_mood === 'error') miniStatusLbl.textContent = 'ERROR';
-        else miniStatusLbl.textContent = 'HEY CHUBBY';
-    }
-    const applyWhisper = (el) => {
-        if (!el || whisperText === undefined) return;
+    if (whisper && whisperText !== undefined) {
         const isThinking = _mood === 'routing' || _mood === 'synthesizing';
-        el.classList.toggle('is-thinking', isThinking && Boolean(whisperText));
+        whisper.classList.toggle('is-thinking', isThinking && Boolean(whisperText));
         if (isThinking && whisperText) {
-            el.innerHTML = `<span class="chubby-pulse-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chubby-thinking-text">${escapeHtml(whisperText)}</span>`;
+            whisper.innerHTML = `<span class="chubby-pulse-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="chubby-thinking-text">${escapeHtml(whisperText)}</span>`;
         } else {
-            el.textContent = whisperText || '';
+            whisper.textContent = whisperText || '';
         }
-    };
-    applyWhisper(whisper);
-    applyWhisper(miniWhisper);
-    if ((_isOpen || _isMiniOpen) && isReducedMotion()) {
+    }
+    if (_isOpen && isReducedMotion()) {
         renderFerroFrame(performance.now());
     }
 }
@@ -1127,7 +1033,6 @@ function openQuestionInApp(qid) {
     const bank = Array.isArray(AppState.questionBank) ? AppState.questionBank : [];
     const q = bank.find(item => item && String(item.id) === targetId);
     if (!q) return;
-    if (_isMiniOpen) closeMiniChubby();
     closeChubby();
     try {
         if (typeof window.startPracticeWithQuestion === 'function') {
@@ -1467,144 +1372,6 @@ function syncPromptHasText() {
     }
 }
 
-function renderMiniReply() {
-    const reply = document.getElementById('chubby-mini-reply');
-    if (!reply) return;
-    if (!_activeResult) {
-        reply.hidden = true;
-        reply.innerHTML = '';
-        return;
-    }
-
-    const r = _activeResult;
-    reply.hidden = false;
-
-    if (r.lane === 'permission' && r.permission) {
-        const perm = r.permission;
-        const canPin = perm.kind === 'create_temp_mod';
-        reply.innerHTML = `
-            <div class="chubby-mini-res chubby-perm-mini">
-                <div class="chubby-mini-head-line">${escapeHtml(perm.title || 'PERMISSION REQUIRED')}</div>
-                <div class="chubby-mini-sub">${escapeHtml(perm.explanation || '')}</div>
-                ${perm.code ? `<pre class="chubby-code-preview is-mini">${escapeHtml(perm.code.slice(0, 420))}${perm.code.length > 420 ? '\n…' : ''}</pre>` : ''}
-                <div class="chubby-mini-actions">
-                    <button type="button" class="chubby-foot-link is-uv" data-perm-approve="1">Approve &amp; Run</button>
-                    ${canPin ? `<button type="button" class="chubby-foot-link is-uv" data-perm-approve-pin="1">Approve &amp; Pin</button>` : ''}
-                    <button type="button" class="chubby-foot-link" data-perm-deny="1">Deny</button>
-                    <button type="button" class="chubby-foot-link" data-mini-expand="1">Inspect ↗</button>
-                </div>
-            </div>
-        `;
-        return;
-    }
-
-    if (r.lane === 'action') {
-        const a = r.action || {};
-        const isPending = r.state === 'pending';
-        const isRefused = r.state === 'refused';
-        const evMap = buildEvidenceLookup(null, r.rows);
-        const liveMod = r.modId ? listTempMods().find(m => m.id === r.modId) : null;
-        const modBtnsHtml = liveMod
-            ? `<div class="chubby-mini-actions">
-                <button type="button" class="chubby-foot-link ${liveMod.pinned ? 'is-active' : 'is-uv'}" data-mod-pin="${escapeHtml(liveMod.id)}">${liveMod.pinned ? 'unpin' : 'pin across reloads'}</button>
-                <button type="button" class="chubby-foot-link" data-mod-toggle="${escapeHtml(liveMod.id)}">${liveMod.enabled ? 'pause' : 'enable'}</button>
-                <button type="button" class="chubby-foot-link" data-open-mods-tab="1">MODS ↗</button>
-                <button type="button" class="chubby-foot-link" data-mod-del="${escapeHtml(liveMod.id)}">delete</button>
-            </div>`
-            : '';
-        const bodyHtml = [
-            r.agentText ? `<div class="chubby-mini-synth-body">${renderSafeSynthesisHtml(r.agentText, Array.from(evMap.keys()), evMap)}</div>` : '',
-            r.summary ? `<div class="chubby-mini-sub">${escapeHtml(r.summary)}</div>` : '',
-        ].join('');
-        reply.innerHTML = `
-            <div class="chubby-mini-res${isRefused ? ' is-refused' : ''}">
-                <div class="chubby-mini-head-line">${escapeHtml(a.title || (isRefused ? 'PROTECTED' : 'ACTION'))}</div>
-                ${bodyHtml}
-                ${modBtnsHtml}
-                ${isPending ? `<div class="chubby-mini-actions"><button type="button" class="chubby-foot-link is-uv" data-action-apply="1">apply</button><button type="button" class="chubby-foot-link" data-action-dismiss="1">dismiss</button></div>` : ''}
-                ${r.undoId && r.state === 'done' ? `<div class="chubby-mini-actions"><button type="button" class="chubby-foot-link is-uv" data-action-undo="${escapeHtml(r.undoId)}">undo</button></div>` : ''}
-            </div>
-        `;
-        return;
-    }
-
-    if (r.lane === 'blitz-preview' && r.blitzPlan) {
-        const bp = r.blitzPlan;
-        const timeLabel = bp.durationSecs > 0 ? formatDurationCompact(bp.durationSecs) : 'Untimed';
-        const meta = `${bp.questions.length} ${bp.questions.length === 1 ? 'question' : 'questions'} · ${timeLabel}`;
-        reply.innerHTML = `
-            <div class="chubby-mini-res">
-                <div class="chubby-mini-head-line">◈ ${escapeHtml(bp.title)}</div>
-                <div class="chubby-mini-sub">${escapeHtml(meta)}</div>
-                <div class="chubby-mini-actions">
-                    <button type="button" class="chubby-start-blitz-btn" id="chubby-mini-launch-blitz" ${bp.questions.length === 0 ? 'disabled' : ''}>Launch Session →</button>
-                    <button type="button" class="chubby-foot-link" data-mini-expand="1">Adjust in Full ↗</button>
-                </div>
-            </div>
-        `;
-        return;
-    }
-
-    if (r.lane === 'synthesis') {
-        const cursorHtml = r.isStreaming ? '<span class="chubby-stream-cursor" aria-hidden="true"></span>' : '';
-        const evMap = buildEvidenceLookup(r.evidencePack, r.queryResult?.rows);
-        reply.innerHTML = `
-            <div class="chubby-mini-res is-synthesis">
-                <div class="chubby-mini-synth-body" id="chubby-mini-synth-body">
-                    ${r.synthError
-                        ? `<p style="color:#ff8e98;">${escapeHtml(r.synthError)}</p>`
-                        : (renderSafeSynthesisHtml(r.answerText || 'Thinking…', r.verifiedCitations, evMap) + cursorHtml)}
-                </div>
-                <div class="chubby-mini-actions">
-                    <button type="button" class="chubby-foot-link is-uv" data-mini-expand="1">Open full view →</button>
-                </div>
-            </div>
-        `;
-        return;
-    }
-
-    const q = r.queryResult;
-    if (!q) {
-        reply.hidden = true;
-        reply.innerHTML = '';
-        return;
-    }
-    const titleText = q.resolvedChapter || q.headline;
-    const metaText = buildCompactHeadSummary(r);
-    let bodyHtml = '';
-
-    if (q.intent === 'heartbeat_status' && q.vitalsView) {
-        const v = q.vitalsView;
-        bodyHtml = `<div class="chubby-mini-sub">Reservoir ${v.reservoirHours.toFixed(1)}h · P ${Number(v.units.physics || 0).toFixed(0)}/${Number(v.floors.physics || 20).toFixed(0)} · C ${Number(v.units.chemistry || 0).toFixed(0)}/${Number(v.floors.chemistry || 20).toFixed(0)} · M ${Number(v.units.maths || 0).toFixed(0)}/${Number(v.floors.maths || 20).toFixed(0)} · Pact ${Math.round(v.pactMins)}/${Math.round(v.pactTargetMins)}m</div>`;
-    } else if (q.intent === 'elo_status' && q.eloView) {
-        const ev = q.eloView;
-        bodyHtml = `<div class="chubby-mini-sub">P ${ev.physics} · C ${ev.chemistry} · M ${ev.maths}</div>`;
-    } else if (q.intent === 'cortex_leaks' && Array.isArray(q.cortexLeaks) && q.cortexLeaks.length) {
-        bodyHtml = `<div class="chubby-mini-rows">${q.cortexLeaks.slice(0, 3).map(l => `<div class="chubby-mini-row"><span>${escapeHtml(l.tag)} · ${escapeHtml(l.namespace)}</span><strong>${l.leakPct}%</strong></div>`).join('')}</div>`;
-    } else if (q.intent === 'rank_chapters' && Array.isArray(q.chapterRows) && q.chapterRows.length) {
-        bodyHtml = `<div class="chubby-mini-rows">${q.chapterRows.slice(0, 3).map(ch => `<div class="chubby-mini-row"><span>${escapeHtml(ch.chapter)}</span><strong>${escapeHtml(formatDurationCompact(ch.avgTimeSecs))} avg · ${ch.accuracyPct != null ? `${ch.accuracyPct}%` : '—'}</strong></div>`).join('')}</div>`;
-    } else if (Array.isArray(q.rows) && q.rows.length) {
-        bodyHtml = `<div class="chubby-mini-rows">${q.rows.slice(0, 3).map(row => {
-            const snip = row.snippet || `${row.chapter} · ${row.id}`;
-            const tStr = row.timeTaken > 0 ? formatDurationCompact(row.timeTaken) : '—';
-            return `<button type="button" class="chubby-mini-q-btn" data-open-qid="${escapeHtml(row.id)}"><span class="chubby-mini-q-title">${escapeHtml(snip)}</span><span class="chubby-mini-q-meta">${escapeHtml(row.tier)} · ${escapeHtml(tStr)}</span></button>`;
-        }).join('')}</div>`;
-    } else if (q.subtitle) {
-        bodyHtml = `<div class="chubby-mini-sub">${escapeHtml(q.subtitle)}</div>`;
-    }
-
-    reply.innerHTML = `
-        <div class="chubby-mini-res">
-            <div class="chubby-mini-head-line">${escapeHtml(titleText)}</div>
-            ${metaText ? `<div class="chubby-mini-meta">${escapeHtml(metaText)}</div>` : ''}
-            ${bodyHtml}
-            <div class="chubby-mini-actions">
-                <button type="button" class="chubby-foot-link is-uv" data-mini-expand="1">Open full view →</button>
-            </div>
-        </div>
-    `;
-}
-
 function syncThreadBar() {
     const bar = document.getElementById('chubby-thread-bar');
     if (!bar) return;
@@ -1726,10 +1493,7 @@ function renderActiveResult() {
     syncThreadBar();
     syncStageMode();
     const slot = document.getElementById('chubby-result-slot');
-    if (!slot) {
-        if (_isMiniOpen) renderMiniReply();
-        return;
-    }
+    if (!slot) return;
 
     const suggWrap = document.getElementById('chubby-suggestions-wrap');
     const lensesWrap = document.getElementById('chubby-lenses-wrap');
@@ -1740,7 +1504,6 @@ function renderActiveResult() {
         if (suggWrap) suggWrap.hidden = false;
         if (greet && greet.textContent) greet.hidden = false;
         renderLenses();
-        if (_isMiniOpen) renderMiniReply();
         return;
     }
     if (suggWrap) suggWrap.hidden = true;
@@ -1765,7 +1528,6 @@ function renderActiveResult() {
                 <button type="button" class="chubby-foot-link" data-perm-deny="1">Deny</button>
             </div>
         </div>`;
-        if (_isMiniOpen) renderMiniReply();
         return;
     }
 
@@ -1802,7 +1564,6 @@ function renderActiveResult() {
         </div>`;
         hydrateChubbyMath(slot);
         try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
-        if (_isMiniOpen) renderMiniReply();
         return;
     }
 
@@ -1893,7 +1654,6 @@ function renderActiveResult() {
             <div class="chubby-blitz-list">${rowsHtml}</div>
         </div>`;
         hydrateChubbyMath(slot);
-        if (_isMiniOpen) renderMiniReply();
         return;
     }
 
@@ -1938,7 +1698,6 @@ function renderActiveResult() {
             </div>`;
             hydrateChubbyMath(slot);
             try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
-            if (_isMiniOpen) renderMiniReply();
             return;
         }
         const gridRows = (q && Array.isArray(q.rows)) ? q.rows.slice(0, 12) : [];
@@ -1973,7 +1732,6 @@ function renderActiveResult() {
         </div>`;
         hydrateChubbyMath(slot);
         try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
-        if (_isMiniOpen) renderMiniReply();
         return;
     }
 
@@ -2000,7 +1758,6 @@ function renderActiveResult() {
     </div>`;
     hydrateChubbyMath(slot);
     try { if (window.SelectionBar) window.SelectionBar.syncDomHighlights(); } catch (_) {}
-    if (_isMiniOpen) renderMiniReply();
 }
 
 // ── Rendering: TAGS Explorer & Tag Detail Card Grid ──────────────────────────
@@ -2424,7 +2181,6 @@ async function handleFastAction(fast, prompt, snapshot) {
     if (res.ok && res.closeOverlay) {
         setTimeout(() => {
             try {
-                if (_isMiniOpen) closeMiniChubby();
                 if (_isOpen) closeChubby();
             } catch (_) {}
         }, 250);
@@ -2965,7 +2721,6 @@ async function applyPendingAction() {
     if (res.ok && res.closeOverlay) {
         setTimeout(() => {
             try {
-                if (_isMiniOpen) closeMiniChubby();
                 if (_isOpen) closeChubby();
             } catch (_) {}
         }, 250);
@@ -3020,9 +2775,7 @@ async function runAskPrompt(rawPrompt, opts = {}) {
     const signal = _abortController.signal;
 
     const askBtn = document.getElementById('chubby-ask-btn');
-    const miniAskBtn = document.getElementById('chubby-mini-ask-btn');
     if (askBtn) askBtn.disabled = true;
-    if (miniAskBtn) miniAskBtn.disabled = true;
 
     try {
         setMood('routing', attachedSnapshot.length > 0 ? 'Preparing attached photos…' : 'Scanning question bank…');
@@ -3346,8 +3099,6 @@ async function runAskPrompt(rawPrompt, opts = {}) {
                 const html = renderSafeSynthesisHtml(fullSoFar, evidencePack.evidenceQids, evLookup) + '<span class="chubby-stream-cursor" aria-hidden="true"></span>';
                 const bodyEl = document.getElementById('chubby-synth-body');
                 if (bodyEl) bodyEl.innerHTML = html;
-                const miniBodyEl = document.getElementById('chubby-mini-synth-body');
-                if (miniBodyEl) miniBodyEl.innerHTML = html;
             },
         });
 
@@ -3408,7 +3159,6 @@ async function runAskPrompt(rawPrompt, opts = {}) {
         setMood(err && err.code === 'OFFLINE' ? 'offline' : 'error', msg.slice(0, 72));
     } finally {
         if (askBtn) askBtn.disabled = false;
-        if (miniAskBtn) miniAskBtn.disabled = false;
     }
 }
 
@@ -3478,7 +3228,6 @@ function switchChubbyTab(tab) {
 
 function bindOverlayEvents(ov) {
     document.getElementById('chubby-close-btn')?.addEventListener('click', () => closeChubby());
-    document.getElementById('chubby-wake-toggle')?.addEventListener('click', () => toggleWakeWord());
     document.getElementById('chubby-mode-toggle')?.addEventListener('click', () => {
         _agentMode = _agentMode === 'agent' ? 'classic' : 'agent';
         try { localStorage.setItem(AGENT_MODE_PREF_KEY, _agentMode); } catch (_) {}
@@ -3614,7 +3363,6 @@ function bindOverlayEvents(ov) {
         form.insertBefore(mic, document.getElementById('chubby-ask-btn'));
         mic.addEventListener('click', () => {
             try {
-                stopWakeListener({ keepEnabled: true });
                 const rec = new SR();
                 rec.lang = 'en-IN';
                 rec.interimResults = false;
@@ -3629,7 +3377,6 @@ function bindOverlayEvents(ov) {
                     _fullDictating = false;
                     mic.classList.remove('is-live');
                     if (_mood === 'listening') setMood('idle', '');
-                    if (_wakeEnabled && !_isOpen && !_isMiniOpen) scheduleWakeRestart();
                 };
                 rec.onend = done;
                 rec.onerror = done;
@@ -4283,493 +4030,6 @@ function bindOverlayEvents(ov) {
     });
 }
 
-// ── Mini Quick-Bar & Hands-Free Wake-Word Engine ─────────────────────────────
-
-function syncWakeUi() {
-    const srSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-    const pill = document.getElementById('chubby-wake-pill');
-    const toggleBtn = document.getElementById('chubby-wake-toggle');
-    const effectiveState = !srSupported ? 'unsupported' : _wakeState;
-
-    if (pill) {
-        pill.hidden = !srSupported;
-        pill.setAttribute('data-wake-state', effectiveState);
-        pill.setAttribute('aria-pressed', _wakeEnabled ? 'true' : 'false');
-        const lbl = pill.querySelector('.chubby-wake-lbl');
-        if (lbl) {
-            lbl.textContent = effectiveState === 'denied'
-                ? 'MIC DENIED'
-                : (effectiveState === 'listening' ? 'HEY CHUBBY · ON' : (_wakeEnabled ? 'HEY CHUBBY · PAUSED' : 'HEY CHUBBY'));
-        }
-    }
-    if (toggleBtn) {
-        toggleBtn.hidden = !srSupported;
-        toggleBtn.classList.toggle('is-active', _wakeEnabled);
-        toggleBtn.textContent = effectiveState === 'listening'
-            ? 'WAKE ON'
-            : (_wakeEnabled ? 'WAKE PAUSED' : 'WAKE OFF');
-    }
-}
-
-function stopMiniDictation() {
-    _miniDictating = false;
-    const mic = document.getElementById('chubby-mini-mic');
-    if (mic) mic.classList.remove('is-live');
-    if (_miniRec) {
-        try { _miniRec.onresult = null; _miniRec.onend = null; _miniRec.onerror = null; _miniRec.stop(); } catch (_) {}
-        _miniRec = null;
-    }
-}
-
-function startMiniDictation() {
-    const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    const mic = document.getElementById('chubby-mini-mic');
-    const miniInput = document.getElementById('chubby-mini-input');
-    if (!SR || !miniInput) return false;
-    if (_miniDictating) {
-        stopMiniDictation();
-        if (_mood === 'listening') setMood('idle', '');
-        return false;
-    }
-
-    stopWakeListener({ keepEnabled: true });
-    try {
-        const rec = new SR();
-        rec.lang = 'en-IN';
-        rec.interimResults = true;
-        _miniRec = rec;
-        _miniDictating = true;
-        if (mic) mic.classList.add('is-live');
-        setMood('listening', 'Listening…');
-
-        let submitted = false;
-        rec.onresult = (ev) => {
-            if (!_isMiniOpen || submitted) return;
-            const res = ev.results && ev.results[ev.results.length - 1];
-            const txt = res && res[0] ? String(res[0].transcript || '').trim() : '';
-            if (!txt) return;
-            miniInput.value = txt;
-            if (res.isFinal) {
-                submitted = true;
-                stopMiniDictation();
-                void runAskPrompt(txt);
-            }
-        };
-        const finish = () => {
-            const hadTxt = miniInput.value && miniInput.value.trim();
-            stopMiniDictation();
-            if (!submitted && _isMiniOpen && hadTxt && _mood === 'listening') {
-                submitted = true;
-                void runAskPrompt(hadTxt);
-            } else if (_mood === 'listening') {
-                setMood('idle', '');
-            }
-        };
-        rec.onend = finish;
-        rec.onerror = (ev) => {
-            const err = ev && ev.error ? String(ev.error) : '';
-            stopMiniDictation();
-            if (err === 'not-allowed' || err === 'service-not-allowed') {
-                setMood('error', 'Mic permission denied');
-            } else if (_mood === 'listening') {
-                setMood('idle', '');
-            }
-        };
-        rec.start();
-        return true;
-    } catch (_) {
-        stopMiniDictation();
-        if (_mood === 'listening') setMood('idle', '');
-        return false;
-    }
-}
-
-function expandMiniToFull() {
-    const miniInput = document.getElementById('chubby-mini-input');
-    const val = miniInput ? miniInput.value : '';
-    void openChubby({ origin: 'mini', preserveResult: true, initialInput: val });
-}
-
-function bindMiniEvents(mini) {
-    mini.addEventListener('click', (e) => {
-        if (e.target === mini) closeMiniChubby();
-    });
-
-    document.getElementById('chubby-mini-close')?.addEventListener('click', () => closeMiniChubby());
-    document.getElementById('chubby-mini-expand')?.addEventListener('click', () => expandMiniToFull());
-
-    document.getElementById('chubby-mini-canvas')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        _ferro.pokeAt = performance.now() / 1000;
-        if (isReducedMotion()) renderFerroFrame(performance.now());
-    });
-
-    const card = document.getElementById('chubby-mini-card');
-    if (card) {
-        card.addEventListener('pointermove', (e) => {
-            _ferroPtr = { x: e.clientX, y: e.clientY };
-        }, { passive: true });
-        card.addEventListener('pointerleave', () => {
-            _ferroPtr = null;
-        }, { passive: true });
-    }
-
-    const form = document.getElementById('chubby-mini-form');
-    const miniInput = document.getElementById('chubby-mini-input');
-    if (miniInput) {
-        miniInput.addEventListener('focus', () => {
-            if (_mood === 'idle') setMood('listening');
-        });
-        miniInput.addEventListener('blur', () => {
-            if (_mood === 'listening' && !_miniDictating) setMood('idle');
-        });
-    }
-    if (form && miniInput) {
-        form.addEventListener('submit', (e) => {
-            e.preventDefault();
-            stopMiniDictation();
-            void runAskPrompt(miniInput.value);
-        });
-    }
-
-    document.getElementById('chubby-mini-mic')?.addEventListener('click', () => {
-        startMiniDictation();
-    });
-
-    const reply = document.getElementById('chubby-mini-reply');
-    if (reply) {
-        reply.addEventListener('click', async (e) => {
-            if (e.target.closest('[data-perm-approve-pin]')) { resolvePendingApproval(true, { pin: true }); return; }
-            if (e.target.closest('[data-perm-approve]')) { resolvePendingApproval(true); return; }
-            if (e.target.closest('[data-perm-deny]')) { resolvePendingApproval(false); return; }
-            if (e.target.closest('[data-open-mods-tab]')) {
-                await openChubby({ origin: 'system', preserveResult: true, tab: 'mods' });
-                return;
-            }
-            const miniModToggle = e.target.closest('[data-mod-toggle]');
-            if (miniModToggle) {
-                const mid = miniModToggle.getAttribute('data-mod-toggle');
-                await toggleModEnabled(mid);
-                syncModsPill();
-                renderMiniReply();
-                return;
-            }
-            const miniModPin = e.target.closest('[data-mod-pin]');
-            if (miniModPin) {
-                const mid = miniModPin.getAttribute('data-mod-pin');
-                const existing = listTempMods().find(m => m.id === mid);
-                if (existing) {
-                    if (existing.pinned) await unpinMod(mid);
-                    else await pinMod(mid);
-                    syncModsPill();
-                    renderMiniReply();
-                }
-                return;
-            }
-            const miniModDel = e.target.closest('[data-mod-del]');
-            if (miniModDel) {
-                await removeTempMod(miniModDel.getAttribute('data-mod-del'));
-                syncModsPill();
-                if (_activeResult) _activeResult.summary = 'Mod deleted.';
-                renderMiniReply();
-                return;
-            }
-            if (e.target.closest('[data-mini-expand]')) { expandMiniToFull(); return; }
-            if (e.target.closest('[data-action-apply]')) { await applyPendingAction(); return; }
-            if (e.target.closest('[data-action-dismiss]')) { _activeResult = null; renderActiveResult(); return; }
-            const undoBtn = e.target.closest('[data-action-undo]');
-            if (undoBtn) {
-                const res = await undoChubbyAction(undoBtn.getAttribute('data-action-undo'));
-                if (_activeResult && _activeResult.lane === 'action') {
-                    _activeResult.undoId = null;
-                    _activeResult.summary = res.summary || 'Undone.';
-                    renderActiveResult();
-                }
-                return;
-            }
-            const openQBtn = e.target.closest('[data-open-qid]');
-            if (openQBtn) {
-                openQuestionInApp(openQBtn.getAttribute('data-open-qid'));
-                return;
-            }
-            if (e.target.closest('#chubby-mini-launch-blitz') && _activeResult && _activeResult.blitzPlan) {
-                const bp = _activeResult.blitzPlan;
-                if (bp.questionIds.length > 0 && typeof window.startChubbyBlitzSession === 'function') {
-                    const payload = {
-                        title: bp.title,
-                        sourcePrompt: bp.sourcePrompt,
-                        durationSecs: bp.durationSecs,
-                        questionIds: [...bp.questionIds],
-                    };
-                    closeMiniChubby();
-                    window.startChubbyBlitzSession(payload);
-                }
-            }
-        });
-    }
-}
-
-function stopWakeListener({ keepEnabled = false } = {}) {
-    if (_wakeRestartTimer) { clearTimeout(_wakeRestartTimer); _wakeRestartTimer = null; }
-    if (_wakeInterimTimer) { clearTimeout(_wakeInterimTimer); _wakeInterimTimer = null; }
-    if (_wakeRec) {
-        try { _wakeRec.onresult = null; _wakeRec.onend = null; _wakeRec.onerror = null; _wakeRec.stop(); } catch (_) {}
-        _wakeRec = null;
-    }
-    if (!keepEnabled) _wakeState = 'off';
-    else if (_wakeEnabled && _wakeState !== 'denied') _wakeState = 'paused';
-    syncWakeUi();
-}
-
-function scheduleWakeRestart() {
-    if (_wakeRestartTimer) clearTimeout(_wakeRestartTimer);
-    _wakeRestartTimer = setTimeout(() => {
-        _wakeRestartTimer = null;
-        if (_wakeEnabled && !document.hidden && !_isMiniOpen && !_isOpen && !_miniDictating && !_fullDictating && _wakeState !== 'denied') {
-            startWakeListener();
-        }
-    }, 500);
-}
-
-function handleWakeTranscript(transcript, { isFinal = false } = {}) {
-    const parsed = matchWakePhrase(transcript);
-    if (!parsed.matched) return false;
-
-    const now = performance.now();
-    if (now < _wakeCooldownUntil) return false;
-
-    const reason = getBlockReason();
-    if (reason) {
-        _wakeCooldownUntil = now + 1800;
-        showBlockedWhisper(reason);
-        return false;
-    }
-
-    if (_wakeInterimTimer) { clearTimeout(_wakeInterimTimer); _wakeInterimTimer = null; }
-
-    const fire = (cmd) => {
-        _wakeCooldownUntil = performance.now() + 1800;
-        stopWakeListener({ keepEnabled: true });
-        if (cmd) void openMiniChubby({ origin: 'voice', command: cmd });
-        else void openMiniChubby({ origin: 'voice', autoListen: true });
-    };
-
-    if (isFinal) {
-        fire(parsed.command);
-        return true;
-    }
-
-    const delay = parsed.command ? 650 : 450;
-    _wakeInterimTimer = setTimeout(() => {
-        _wakeInterimTimer = null;
-        if (performance.now() >= _wakeCooldownUntil) fire(parsed.command);
-    }, delay);
-    return true;
-}
-
-function startWakeListener() {
-    const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) {
-        _wakeEnabled = false;
-        _wakeState = 'unsupported';
-        syncWakeUi();
-        return false;
-    }
-    if (!_wakeEnabled || _isMiniOpen || _isOpen || _miniDictating || _fullDictating || document.hidden) {
-        if (_wakeEnabled && _wakeState !== 'denied') _wakeState = 'paused';
-        syncWakeUi();
-        return false;
-    }
-    if (_wakeRec) return true;
-
-    try {
-        const rec = new SR();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = 'en-IN';
-        _wakeRec = rec;
-        _wakeState = 'listening';
-        syncWakeUi();
-
-        rec.onresult = (ev) => {
-            if (!_wakeEnabled || _isMiniOpen || _isOpen) return;
-            for (let i = ev.resultIndex; i < ev.results.length; i++) {
-                const res = ev.results[i];
-                const txt = res && res[0] ? res[0].transcript : '';
-                if (txt && handleWakeTranscript(txt, { isFinal: Boolean(res.isFinal) })) break;
-            }
-        };
-        rec.onerror = (ev) => {
-            const err = ev && ev.error ? String(ev.error) : '';
-            if (_wakeRec === rec) _wakeRec = null;
-            if (err === 'not-allowed' || err === 'service-not-allowed') {
-                _wakeEnabled = false;
-                _wakeState = 'denied';
-                try { localStorage.setItem(WAKE_PREF_KEY, '0'); } catch (_) {}
-                showBlockedWhisper('MIC PERMISSION DENIED');
-                syncWakeUi();
-                return;
-            }
-            if (_wakeEnabled) {
-                _wakeState = 'paused';
-                syncWakeUi();
-                scheduleWakeRestart();
-            }
-        };
-        rec.onend = () => {
-            if (_wakeRec === rec) _wakeRec = null;
-            if (_wakeEnabled && !document.hidden && !_isMiniOpen && !_isOpen && !_miniDictating && !_fullDictating && _wakeState !== 'denied') {
-                _wakeState = 'paused';
-                syncWakeUi();
-                scheduleWakeRestart();
-            } else {
-                syncWakeUi();
-            }
-        };
-        rec.start();
-        return true;
-    } catch (_) {
-        _wakeRec = null;
-        if (_wakeEnabled) {
-            _wakeState = 'standby';
-            syncWakeUi();
-        }
-        return false;
-    }
-}
-
-export function enableWakeWord() {
-    ensureMounted();
-    const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) {
-        _wakeEnabled = false;
-        _wakeState = 'unsupported';
-        syncWakeUi();
-        return false;
-    }
-    _wakeEnabled = true;
-    _wakeState = 'standby';
-    try { localStorage.setItem(WAKE_PREF_KEY, '1'); } catch (_) {}
-    syncWakeUi();
-    return startWakeListener();
-}
-
-export function disableWakeWord() {
-    _wakeEnabled = false;
-    try { localStorage.setItem(WAKE_PREF_KEY, '0'); } catch (_) {}
-    stopWakeListener({ keepEnabled: false });
-}
-
-export function toggleWakeWord() {
-    if (_wakeEnabled) {
-        disableWakeWord();
-        return false;
-    }
-    return enableWakeWord();
-}
-
-export async function openMiniChubby(opts = {}) {
-    const reason = getBlockReason();
-    if (reason) {
-        showBlockedWhisper(reason);
-        return false;
-    }
-
-    ensureMounted();
-    const modal = document.getElementById('chubby-mini-modal');
-    if (!modal) return false;
-
-    if (_isOpen) closeChubby();
-    if (_miniCloseTimer) { clearTimeout(_miniCloseTimer); _miniCloseTimer = null; }
-    if (_miniFocusTimer) { clearTimeout(_miniFocusTimer); _miniFocusTimer = null; }
-    stopWakeListener({ keepEnabled: true });
-
-    modal.hidden = false;
-    _isMiniOpen = true;
-    document.body.classList.add('chubby-mini-open');
-
-    void modal.offsetWidth;
-    modal.classList.add('is-open');
-
-    startFerroLoop();
-    _ferro.pokeAt = performance.now() / 1000;
-    if (opts.origin === 'voice') {
-        try { if (window.HeartbeatAudio?.playDialTick) window.HeartbeatAudio.playDialTick(1); } catch (_) {}
-    }
-
-    const miniInput = document.getElementById('chubby-mini-input');
-    if (opts.command) {
-        _activeResult = null;
-        renderMiniReply();
-        if (miniInput) miniInput.value = opts.command;
-        void runAskPrompt(opts.command);
-        return true;
-    }
-
-    if (opts.autoListen) {
-        _activeResult = null;
-        renderMiniReply();
-        if (miniInput) miniInput.value = '';
-        setMood('listening', 'Listening…');
-        startMiniDictation();
-        return true;
-    }
-
-    if (!opts.preserveResult) {
-        _activeResult = null;
-        if (miniInput) miniInput.value = '';
-    }
-    renderMiniReply();
-
-    if (isOfflineNow()) setMood('offline', 'offline · exact mode only');
-    else if (!_activeResult) setMood('idle', '');
-
-    _miniFocusTimer = setTimeout(() => {
-        _miniFocusTimer = null;
-        if (_isMiniOpen && miniInput && opts.origin !== 'touch' && opts.origin !== 'voice') {
-            try { miniInput.focus(); } catch (_) {}
-        }
-    }, 100);
-
-    return true;
-}
-
-export function closeMiniChubby(opts = {}) {
-    if (!opts.preserveResult && _pendingApproval) {
-        resolvePendingApproval(false, { aborted: true });
-    }
-    if (!opts.preserveResult && _abortController) {
-        try { _abortController.abort(); } catch (_) {}
-        _abortController = null;
-    }
-    stopMiniDictation();
-    if (_miniFocusTimer) { clearTimeout(_miniFocusTimer); _miniFocusTimer = null; }
-    if (_miniCloseTimer) { clearTimeout(_miniCloseTimer); _miniCloseTimer = null; }
-
-    _isMiniOpen = false;
-    if (!_isOpen) stopFerroLoop();
-    if (typeof document !== 'undefined' && document.body) {
-        document.body.classList.remove('chubby-mini-open');
-    }
-    const modal = document.getElementById('chubby-mini-modal');
-    if (modal) {
-        try {
-            if (document.activeElement && modal.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
-                document.activeElement.blur();
-            }
-        } catch (_) {}
-        modal.classList.remove('is-open');
-        _miniCloseTimer = setTimeout(() => {
-            _miniCloseTimer = null;
-            if (!_isMiniOpen && modal) modal.hidden = true;
-        }, 220);
-    }
-
-    if (!opts.skipResumeWake && _wakeEnabled && !_isOpen) {
-        scheduleWakeRestart();
-    }
-}
-
 // ── Public Open / Close / Toggle API ─────────────────────────────────────────
 
 export async function openChubby(opts = {}) {
@@ -4782,12 +4042,6 @@ export async function openChubby(opts = {}) {
     ensureMounted();
     const ov = document.getElementById('chubby-overlay');
     if (!ov) return false;
-
-    const fromMini = Boolean(_isMiniOpen);
-    if (fromMini) {
-        closeMiniChubby({ preserveResult: Boolean(opts.preserveResult), skipResumeWake: true });
-    }
-    stopWakeListener({ keepEnabled: true });
 
     if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
     if (_focusTimer) { clearTimeout(_focusTimer); _focusTimer = null; }
@@ -4863,7 +4117,7 @@ export function closeChubby() {
     if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
 
     _isOpen = false;
-    if (!_isMiniOpen) stopFerroLoop();
+    stopFerroLoop();
     if (typeof document !== 'undefined' && document.body) {
         document.body.classList.remove('chubby-open');
     }
@@ -4879,10 +4133,6 @@ export function closeChubby() {
         _closeTimer = null;
         if (!_isOpen && ov) ov.hidden = true;
     }, 240);
-
-    if (_wakeEnabled && !_isMiniOpen) {
-        scheduleWakeRestart();
-    }
 }
 
 export function toggleChubby(opts = {}) {
@@ -5060,12 +4310,6 @@ function installGlobalTriggers() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
     document.addEventListener('keydown', (e) => {
-        if (_isMiniOpen && e.key === 'Escape') {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            closeMiniChubby();
-            return;
-        }
         if (_isOpen && e.key === 'Escape') {
             if (window.SelectionBar && window.SelectionBar.isActive()) return;
             e.preventDefault();
@@ -5075,7 +4319,7 @@ function installGlobalTriggers() {
         }
 
         const t = e.target;
-        const inClosedChubby = Boolean(t && t.closest && ((t.closest('#chubby-overlay') && !_isOpen) || (t.closest('#chubby-mini-modal') && !_isMiniOpen)));
+        const inClosedChubby = Boolean(t && t.closest && (t.closest('#chubby-overlay') && !_isOpen));
         const isEditable = !inClosedChubby && Boolean(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
 
         const isBacktick = e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
@@ -5177,14 +4421,6 @@ function installGlobalTriggers() {
     window.addEventListener('pointerup', onPointerEnd, { capture: true, passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { capture: true, passive: true });
 
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-            stopWakeListener({ keepEnabled: true });
-        } else if (_wakeEnabled && !_isOpen && !_isMiniOpen) {
-            scheduleWakeRestart();
-        }
-    });
-
     document.addEventListener('jmax:study-tags-changed', () => {
         updateTagsCountBadge();
         if (_isOpen) {
@@ -5192,23 +4428,6 @@ function installGlobalTriggers() {
             else if (_activeTab === 'ask' && _activeResult) renderActiveResult();
         }
     });
-
-    try {
-        const srSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-        if (srSupported && localStorage.getItem(WAKE_PREF_KEY) === '1') {
-            _wakeEnabled = true;
-            _wakeState = 'standby';
-            const armOnce = () => {
-                if (_wakeGestureArmed) return;
-                _wakeGestureArmed = true;
-                window.removeEventListener('pointerdown', armOnce, true);
-                window.removeEventListener('keydown', armOnce, true);
-                if (_wakeEnabled && !_isOpen && !_isMiniOpen) startWakeListener();
-            };
-            window.addEventListener('pointerdown', armOnce, { capture: true, passive: true });
-            window.addEventListener('keydown', armOnce, { capture: true });
-        }
-    } catch (_) {}
 
     document.addEventListener('jmax:temp-mods-changed', () => {
         syncModsPill();
@@ -5239,10 +4458,7 @@ function installGlobalTriggers() {
         updatePracticeCountBadge();
         renderLenses();
         renderActiveResult();
-        closeMiniChubby();
         closeChubby();
-        disableWakeWord();
-        try { localStorage.removeItem(WAKE_PREF_KEY); } catch (_) {}
     });
 }
 
@@ -5257,15 +4473,6 @@ export const Chubby = {
     open: openChubby,
     close: closeChubby,
     toggle: toggleChubby,
-    openMini: openMiniChubby,
-    closeMini: closeMiniChubby,
-    isMiniOpen: () => _isMiniOpen,
-    enableWakeWord,
-    disableWakeWord,
-    toggleWakeWord,
-    isWakeWordEnabled: () => _wakeEnabled,
-    getWakeState: () => _wakeState,
-    simulateWakePhrase: (txt) => handleWakeTranscript(txt, { isFinal: true }),
     openPracticeAutopsy,
     openBlitzPreviewFromIds,
     switchTab: switchChubbyTab,

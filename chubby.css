@@ -544,9 +544,7 @@ body.chubby-open .hb-void {
 }
 
 #chubby-input:focus,
-#chubby-input:focus-visible,
-#chubby-mini-input:focus,
-#chubby-mini-input:focus-visible {
+#chubby-input:focus-visible {
     outline: none !important;
     box-shadow: none !important;
 }
@@ -1611,233 +1609,6 @@ body.chubby-open .hb-void {
     gap: 4px;
 }
 
-/* ── Wake Pill & Sharp Obsidian Quick Mini Modal ─────────────────────────── */
-.chubby-wake-pill {
-    position: fixed;
-    left: 20px;
-    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-    z-index: 45;
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 10px;
-    background: rgba(5, 8, 14, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 3px;
-    color: rgba(206, 224, 248, 0.75);
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 9.5px;
-    font-weight: 500;
-    letter-spacing: 0.16em;
-    cursor: pointer;
-}
-
-.chubby-wake-pill[hidden] { display: none; }
-
-.chubby-wake-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: rgba(182, 208, 240, 0.45);
-}
-
-.chubby-wake-pill[data-wake-state="listening"] .chubby-wake-dot {
-    background: #4be2ff;
-    box-shadow: 0 0 8px #4be2ff;
-}
-
-#chubby-mini-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 9520;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: rgba(1, 2, 6, 0.34);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
-}
-
-#chubby-mini-modal[hidden] { display: none; }
-#chubby-mini-modal.is-open { opacity: 1; pointer-events: auto; }
-
-.chubby-mini-card {
-    width: min(460px, 100%);
-    background: rgba(6, 10, 18, 0.62);
-    backdrop-filter: blur(20px) saturate(1.25);
-    -webkit-backdrop-filter: blur(20px) saturate(1.25);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 4px;
-    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.92);
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace;
-}
-
-.chubby-mini-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-
-.chubby-mini-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 10px;
-    letter-spacing: 0.18em;
-    color: #e6f4ff;
-}
-
-.chubby-mini-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #4be2ff;
-}
-
-.chubby-mini-head-actions {
-    display: flex;
-    gap: 6px;
-}
-
-.chubby-mini-icon-btn {
-    appearance: none;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 2px;
-    color: rgba(206, 224, 248, 0.8);
-    font-family: inherit;
-    font-size: 9.5px;
-    letter-spacing: 0.12em;
-    padding: 4px 8px;
-    cursor: pointer;
-}
-
-.chubby-mini-stage {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-}
-
-#chubby-mini-canvas {
-    width: 72px;
-    height: 72px;
-}
-
-.chubby-mini-whisper {
-    font-size: 9.5px;
-    color: rgba(182, 208, 240, 0.65);
-}
-
-.chubby-mini-reply {
-    max-height: 240px;
-    overflow-y: auto;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    padding-top: 10px;
-}
-
-.chubby-mini-reply[hidden] { display: none; }
-
-.chubby-mini-res {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-}
-
-.chubby-mini-head-line {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: #ffffff;
-}
-
-.chubby-mini-meta,
-.chubby-mini-sub {
-    font-size: 10.5px;
-    color: rgba(182, 208, 240, 0.72);
-}
-
-.chubby-mini-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-}
-
-.chubby-mini-row,
-.chubby-mini-q-btn {
-    appearance: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    text-align: left;
-    padding: 6px 8px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 2px;
-    color: #e6f4ff;
-    font-family: inherit;
-    font-size: 10.5px;
-    cursor: pointer;
-}
-
-.chubby-mini-q-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.chubby-mini-q-meta {
-    color: rgba(182, 208, 240, 0.65);
-    flex-shrink: 0;
-}
-
-.chubby-mini-actions {
-    display: flex;
-    gap: 8px;
-}
-
-.chubby-mini-form {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 5px 4px 10px;
-    background: rgba(4, 8, 16, 0.64);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 3px;
-}
-
-#chubby-mini-input {
-    flex: 1;
-    min-width: 0;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: #ffffff;
-    font-family: 'Inter', sans-serif;
-    font-size: 12.5px;
-}
-
-.chubby-mini-mic-btn,
-.chubby-mini-send-btn {
-    appearance: none;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 2px;
-    color: #e6f4ff;
-    font-family: inherit;
-    font-size: 10px;
-    padding: 5px 9px;
-    cursor: pointer;
-}
-
 /* ── Mobile & Coarse Pointer Hardening ───────────────────────────────────── */
 @media (max-width: 860px) {
     #chubby-overlay {
@@ -1929,17 +1700,12 @@ body.chubby-open .hb-void {
 
 @media (pointer: coarse) {
     #chubby-overlay,
-    .chubby-workbench,
-    #chubby-mini-modal,
-    .chubby-mini-card {
+    .chubby-workbench {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     #chubby-overlay {
         background: rgba(4, 7, 14, 0.84);
-    }
-    .chubby-mini-card {
-        background: rgba(5, 9, 17, 0.88);
     }
 }
 
