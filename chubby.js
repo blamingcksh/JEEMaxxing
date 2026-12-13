@@ -3,8 +3,8 @@
  *
  * Sketch-faithful layout:
  *   • Left Rail: TAGS & HISTORY (with QUERIES | BLITZES toggle inside History)
- *   • Idle Stage: Centered Ferrofluid Core + Sharp Hairline Ask Bar
- *   • Active Stage: Top Ask Bar + Docked Top-Right Ferro + 2–3 Col Question Card Grid
+ *   • Idle Stage: Centered 3D Animated Minecraft Wolf Companion + Sharp Hairline Ask Bar
+ *   • Active Stage: Top Ask Bar + Docked Top-Right Wolf Companion + 2–3 Col Question Card Grid
  *   • Universal Hold-to-Select -> Floating OPTION Dock (TAGS | BLITZ)
  *   • Multi-turn Hydrogen agent loop with rich telemetry, Blitz parity & Undo
  */
@@ -89,6 +89,7 @@ import {
     formatShortDateLabel,
     isScheduledQuestionDone,
 } from './study-tags.js';
+import { ChubbyWolfCompanion } from './chubby-wolf.js';
 
 const HISTORY_IDB_KEY = 'chubby_history';
 const AGENT_MODE_PREF_KEY = 'jeemax_chubby_agent_mode';
@@ -97,39 +98,6 @@ const HOLD_DURATION_MS = 550;
 const HOLD_MOVE_TOLERANCE_PX = 40;
 const RETICLE_RADIUS = 44;
 const RETICLE_CIRCUMFERENCE = 2 * Math.PI * RETICLE_RADIUS;
-
-// ── Ferro Procedural Canvas Constants ────────────────────────────────────────
-
-const STAGE = 360;
-const XENON = [230, 244, 255];
-const UV    = [168, 100, 255];
-const CYAN  = [75, 226, 255];
-const AMBER = [255, 198, 92];
-
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp  = (a, b, k) => a + (b - a) * k;
-const approach = (v, t, st) => (v < t ? Math.min(t, v + st) : Math.max(t, v - st));
-const mix = (a, b, k) => [
-    Math.round(lerp(a[0], b[0], k)),
-    Math.round(lerp(a[1], b[1], k)),
-    Math.round(lerp(a[2], b[2], k)),
-];
-const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-function spring(x, v, target, k, d, dt) {
-    v += (k * (target - x) - d * v) * dt;
-    x += v * dt;
-    return [x, v];
-}
-function roundRectPath(ctx, x, y, w, h, r) {
-    r = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-}
 
 // ── Module State ─────────────────────────────────────────────────────────────
 
@@ -167,27 +135,7 @@ let _fullDictating = false;
 let _logFilter = 'all';
 let _logSearch = '';
 
-let _ferroRaf = 0;
-let _ferroLastMs = 0;
-let _ferroPtr = null;
-const _ferro = {
-    mood: 'idle',
-    moodSince: 0,
-    mt: 0,
-    think: 0,
-    happy: 0,
-    listening: 0,
-    gx: 0, gy: 0, gvx: 0, gvy: 0,
-    blink: 1,
-    blinkAt: -10,
-    nextBlink: 1.4,
-    inside: false,
-    lx: STAGE / 2,
-    ly: STAGE / 2,
-    pokeAt: -10,
-    offline: false,
-    L: {},
-};
+let _wolfCompanion = null;
 
 let _holdState = {
     active: false,
@@ -348,247 +296,7 @@ function showBlockedWhisper(reason) {
     }, 1900);
 }
 
-// ── FERRO: Refined Obsidian Magnetic Ferrofluid Core ─────────────────────────
-
-function drawFerro(ctx, t, dt, s) {
-    const L = s.L;
-    if (!L.init) {
-        L.init = 1;
-        L.sq = 1; L.sqV = 0;
-        L.spikeAmt = 0; L.spikeV = 0;
-        L.magAng = -Math.PI / 2;
-        L.magPull = 0;
-        L.drops = [];
-        L.lastHappy = false;
-        L.lastPoke = 0;
-    }
-
-    const W = STAGE, cx = W / 2;
-    const pokeAgo = t - s.pokeAt;
-    const poked = pokeAgo < 0.65;
-    if (s.pokeAt !== L.lastPoke) {
-        L.lastPoke = s.pokeAt;
-        L.sqV -= 4.8;
-        L.spikeV += 5.5;
-        for (let i = 0; i < 6; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const spd = 70 + Math.random() * 80;
-            L.drops.push({ a, dist: 56, v: spd, r: 3.5 + Math.random() * 3.5, life: 1 });
-        }
-    }
-    if (s.mood === 'happy' && !L.lastHappy) {
-        for (let i = 0; i < 8; i++) {
-            const a = -Math.PI * 0.9 + (i / 7) * Math.PI * 0.8 + (Math.random() - 0.5) * 0.14;
-            L.drops.push({ a, dist: 52, v: 90 + Math.random() * 55, r: 3.5 + Math.random() * 3.5, life: 1 });
-        }
-    }
-    L.lastHappy = s.mood === 'happy';
-
-    let sqTarget = 1 + 0.024 * Math.sin(t * 2.2);
-    let hop = 0;
-    if (s.mood === 'happy') {
-        const ph = (s.mt * 2.1) % 1;
-        sqTarget = ph < 0.16 ? 0.86 : (ph < 0.48 ? 1.09 : 1);
-        hop = ph > 0.14 ? Math.sin(((ph - 0.14) / 0.86) * Math.PI) * 14 : 0;
-    }
-    [L.sq, L.sqV] = spring(L.sq, L.sqV, sqTarget, 220, 9.5, dt);
-
-    const spikeTarget = s.think * 1.0 + (s.inside ? 0.45 : 0.1);
-    [L.spikeAmt, L.spikeV] = spring(L.spikeAmt, L.spikeV, spikeTarget, 115, 9, dt);
-
-    const cy = W * 0.54 - hop + Math.sin(t * 1.8) * 2.5;
-    const baseAccent = s.offline ? AMBER : CYAN;
-    const accent = mix(mix(baseAccent, UV, s.think * 0.85), XENON, s.happy * 0.45);
-
-    if (s.inside) {
-        const dx = s.lx - cx, dy = s.ly - cy;
-        L.magAng = Math.atan2(dy, dx);
-        const dist = Math.hypot(dx, dy);
-        L.magPull = approach(L.magPull, clamp(1 - dist / 190, 0.15, 1), dt * 4.5);
-    } else {
-        L.magPull = approach(L.magPull, 0, dt * 3.0);
-    }
-
-    // Subtle floor pool
-    const poolG = ctx.createRadialGradient(cx, W * 0.78, 6, cx, W * 0.78, 82);
-    poolG.addColorStop(0, rgba(accent, clamp(0.18 - hop * 0.004, 0.05, 0.2)));
-    poolG.addColorStop(1, rgba(accent, 0));
-    ctx.fillStyle = poolG;
-    ctx.beginPath();
-    ctx.ellipse(cx, W * 0.78, 76 - hop * 0.4, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Sonar / magnetic pulse rings when listening or thinking
-    if (s.listening > 0.05 || s.think > 0.05) {
-        const ringAlpha = Math.max(s.listening, s.think);
-        const ringCol = s.think > s.listening ? UV : CYAN;
-        ctx.save();
-        for (let k = 0; k < 2; k++) {
-            const ph = ((t * 0.88 + k * 0.5) % 1);
-            const rr = 68 + ph * 64;
-            ctx.strokeStyle = rgba(ringCol, (1 - ph) * 0.32 * ringAlpha);
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.ellipse(cx, cy + 3, rr, rr * 0.8, 0, 0, Math.PI * 2);
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
-    // Polar Ferrofluid Silhouette Path
-    const sy = L.sq, sx = 1 / Math.sqrt(sy);
-    const N = 128;
-    const pts = [];
-    const baseR = 64;
-    for (let i = 0; i < N; i++) {
-        const a = (i / N) * Math.PI * 2;
-        const bottomWeight = 1 + 0.09 * Math.sin(a) + 0.04 * Math.cos(2 * a);
-        const topMask = clamp(0.35 + 0.65 * Math.max(0, -Math.sin(a)), 0.22, 1);
-        const wave1 = Math.pow(Math.max(0, Math.sin(a * 9 + t * (2.3 + s.think * 4.5))), 2.6);
-        const wave2 = Math.pow(Math.max(0, Math.sin(a * 13 - t * (1.7 + s.think * 3.8))), 3.0);
-        const spike = (wave1 * 15 + wave2 * 9) * clamp(L.spikeAmt, 0, 1.5) * topMask;
-
-        const angDiff = Math.atan2(Math.sin(a - L.magAng), Math.cos(a - L.magAng));
-        const pullGauss = Math.exp(-(angDiff * angDiff) / 0.22);
-        const magBulge = pullGauss * L.magPull * (14 + 7 * Math.pow(Math.max(0, Math.cos(angDiff * 14)), 2));
-        const pokeRipple = poked ? Math.sin(a * 8 + pokeAgo * 22) * Math.exp(-pokeAgo * 4.5) * 9 : 0;
-
-        const r = baseR * bottomWeight + spike + magBulge + pokeRipple;
-        pts.push([cx + Math.cos(a) * r * sx, cy + Math.sin(a) * r * sy * 0.93]);
-    }
-
-    const blob = new Path2D();
-    for (let i = 0; i < N; i++) {
-        const p0 = pts[i];
-        const p1 = pts[(i + 1) % N];
-        const mx = (p0[0] + p1[0]) * 0.5;
-        const my = (p0[1] + p1[1]) * 0.5;
-        if (i === 0) blob.moveTo(mx, my);
-        else blob.quadraticCurveTo(p0[0], p0[1], mx, my);
-    }
-    blob.closePath();
-
-    ctx.save();
-    ctx.shadowColor = rgba(accent, 0.28 + s.think * 0.22);
-    ctx.shadowBlur = 24;
-    const metalG = ctx.createRadialGradient(cx - 24, cy - 30, 6, cx, cy, 98);
-    metalG.addColorStop(0, '#36425e');
-    metalG.addColorStop(0.28, '#141a28');
-    metalG.addColorStop(0.68, '#070910');
-    metalG.addColorStop(1, '#010205');
-    ctx.fillStyle = metalG;
-    ctx.fill(blob);
-    ctx.restore();
-
-    ctx.save();
-    ctx.clip(blob);
-
-    const underG = ctx.createRadialGradient(cx + s.gx * 18, cy + 54, 4, cx, cy + 48, 72);
-    underG.addColorStop(0, rgba(accent, 0.34));
-    underG.addColorStop(1, rgba(accent, 0));
-    ctx.fillStyle = underG;
-    ctx.fillRect(cx - 120, cy - 120, 240, 240);
-
-    ctx.fillStyle = 'rgba(230, 246, 255, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 26 + s.gx * 5, cy - 32 * sy, 26, 10, -0.52, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.30)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 32 + s.gx * 5, cy - 36 * sy, 9.5, 3.5, -0.52, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (L.magPull > 0.05) {
-        const mx = cx + Math.cos(L.magAng) * 66;
-        const my = cy + Math.sin(L.magAng) * 60;
-        const mg = ctx.createRadialGradient(mx, my, 2, mx, my, 46);
-        mg.addColorStop(0, rgba(CYAN, 0.4 * L.magPull));
-        mg.addColorStop(1, rgba(CYAN, 0));
-        ctx.fillStyle = mg;
-        ctx.fillRect(cx - 120, cy - 120, 240, 240);
-    }
-    ctx.restore();
-
-    ctx.strokeStyle = rgba(mix(XENON, accent, 0.55), 0.52);
-    ctx.lineWidth = 1.5;
-    ctx.stroke(blob);
-
-    // Ferrofluid Droplets
-    L.drops = L.drops.filter(d => d.life > 0);
-    for (const d of L.drops) {
-        d.life -= dt * 1.15;
-        d.v -= 220 * dt;
-        d.dist = Math.max(40, d.dist + d.v * dt);
-        const dx = cx + Math.cos(d.a) * d.dist;
-        const dy = cy + Math.sin(d.a) * d.dist * 0.9;
-        const rad = d.r * clamp(d.life * 1.4, 0, 1);
-        if (rad > 0.6) {
-            const dg = ctx.createRadialGradient(dx - rad * 0.3, dy - rad * 0.3, 0.5, dx, dy, rad);
-            dg.addColorStop(0, '#c8e4ff');
-            dg.addColorStop(0.5, rgba(accent, 0.9));
-            dg.addColorStop(1, '#0d1220');
-            ctx.fillStyle = dg;
-            ctx.beginPath();
-            ctx.arc(dx, dy, rad, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
-
-    // Precision Horological Optical Eyes (Zero anime blush / cartoon mouth)
-    const fx = cx + s.gx * 15;
-    const fy = cy - 2 * sy + s.gy * 9;
-    const eyeCol = s.offline ? AMBER : mix(mix(XENON, CYAN, 0.45), UV, s.think * 0.78);
-
-    ctx.save();
-    ctx.shadowColor = rgba(eyeCol, 0.9);
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = rgba(eyeCol, 1);
-    ctx.strokeStyle = rgba(eyeCol, 1);
-    ctx.lineCap = 'round';
-
-    for (const side of [-1, 1]) {
-        const ex = fx + side * 19;
-        if (poked) {
-            ctx.lineWidth = 3.0;
-            ctx.beginPath();
-            ctx.moveTo(ex - side * 7, fy - 5);
-            ctx.lineTo(ex + side * 5, fy);
-            ctx.lineTo(ex - side * 7, fy + 5);
-            ctx.stroke();
-        } else if (s.offline) {
-            ctx.lineWidth = 3.0;
-            ctx.beginPath();
-            ctx.moveTo(ex - 7, fy);
-            ctx.lineTo(ex + 7, fy);
-            ctx.stroke();
-        } else {
-            const w = lerp(9.5, 13, Math.max(s.think, s.happy * 0.6));
-            const h = Math.max(2.6, lerp(13.5, 4.5, s.think) * Math.max(0.08, s.blink));
-            ctx.save();
-            ctx.translate(ex, fy);
-            roundRectPath(ctx, -w / 2, -h / 2, w, h, Math.min(w, h) / 2);
-            ctx.fill();
-            ctx.restore();
-        }
-    }
-
-    // Subtle horological horizontal aperture line instead of a cartoon mouth
-    ctx.shadowBlur = 6;
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = rgba(eyeCol, 0.55);
-    ctx.beginPath();
-    if (s.think > 0.4) {
-        const pulseW = 10 + 4 * Math.sin(t * 7);
-        ctx.moveTo(fx - pulseW, fy + 16);
-        ctx.lineTo(fx + pulseW, fy + 16);
-    } else {
-        ctx.moveTo(fx - 7, fy + 16);
-        ctx.lineTo(fx + 7, fy + 16);
-    }
-    ctx.stroke();
-    ctx.restore();
-}
+// ── 3D Classic Pale Minecraft Wolf Companion Lifecycle ───────────────────────
 
 function isReducedMotion() {
     try {
@@ -598,78 +306,37 @@ function isReducedMotion() {
     return false;
 }
 
-function renderFerroFrame(nowMs) {
+function ensureWolfCompanion() {
     const canvas = document.getElementById('chubby-bot-canvas');
-    if (!canvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const targetSize = Math.round(STAGE * dpr);
-    if (canvas.width !== targetSize || canvas.height !== targetSize) {
-        canvas.width = targetSize;
-        canvas.height = targetSize;
+    if (!canvas) return null;
+    if (_wolfCompanion && _wolfCompanion.canvas === canvas && !_wolfCompanion.disposed) {
+        return _wolfCompanion;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dt = _ferroLastMs ? Math.min(0.05, Math.max(0.001, (nowMs - _ferroLastMs) / 1000)) : 0.016;
-    _ferroLastMs = nowMs;
-    const t = nowMs / 1000;
-
-    _ferro.mt = t - _ferro.moodSince;
-    _ferro.think = approach(_ferro.think, _ferro.mood === 'think' ? 1 : 0, dt * 3.6);
-    _ferro.happy = approach(_ferro.happy, _ferro.mood === 'happy' ? 1 : 0, dt * 4.8);
-    _ferro.listening = approach(_ferro.listening, (_mood === 'listening' && _fullDictating) ? 1 : 0, dt * 4.2);
-
-    if (t >= _ferro.nextBlink) {
-        _ferro.blinkAt = t;
-        _ferro.nextBlink = t + (Math.random() < 0.22 ? 0.28 : 2.2 + Math.random() * 3.6);
+    if (_wolfCompanion) {
+        try { _wolfCompanion.dispose(); } catch (_) {}
+        _wolfCompanion = null;
     }
-    const bk = (t - _ferro.blinkAt) / 0.16;
-    _ferro.blink = bk >= 0 && bk < 1 ? 1 - Math.sin(bk * Math.PI) : 1;
-
-    const r = canvas.getBoundingClientRect();
-    let tgx, tgy;
-    if (_ferroPtr && r.width > 0) {
-        tgx = clamp((_ferroPtr.x - (r.left + r.width / 2)) / 240, -1, 1);
-        tgy = clamp((_ferroPtr.y - (r.top + r.height / 2)) / 240, -1, 1);
-        _ferro.inside = _ferroPtr.x >= r.left && _ferroPtr.x <= r.right && _ferroPtr.y >= r.top && _ferroPtr.y <= r.bottom;
-        _ferro.lx = ((_ferroPtr.x - r.left) / r.width) * STAGE;
-        _ferro.ly = ((_ferroPtr.y - r.top) / r.height) * STAGE;
-    } else {
-        tgx = Math.sin(t * 0.55) * 0.35;
-        tgy = Math.sin(t * 0.41) * 0.22;
-        _ferro.inside = false;
-    }
-    tgx = lerp(tgx, 0.55 * Math.sin(t * 1.1), _ferro.think * 0.5);
-    tgy = lerp(tgy, -0.55, _ferro.think * 0.7);
-    [_ferro.gx, _ferro.gvx] = spring(_ferro.gx, _ferro.gvx, tgx, 85, 13, dt);
-    [_ferro.gy, _ferro.gvy] = spring(_ferro.gy, _ferro.gvy, tgy, 85, 13, dt);
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, STAGE, STAGE);
-    ctx.save();
-    drawFerro(ctx, t, dt, _ferro);
-    ctx.restore();
+    _wolfCompanion = new ChubbyWolfCompanion(canvas, {
+        isReducedMotion,
+    });
+    _wolfCompanion.setCompact(Boolean(_activeResult));
+    _wolfCompanion.setMood(_mood);
+    _wolfCompanion.setDictating(_fullDictating);
+    return _wolfCompanion;
 }
 
-function startFerroLoop() {
-    if (_ferroRaf) return;
-    _ferroLastMs = performance.now();
-    renderFerroFrame(_ferroLastMs);
-    if (isReducedMotion()) return;
-    const loop = (now) => {
-        if (!_isOpen) { _ferroRaf = 0; return; }
-        renderFerroFrame(now);
-        _ferroRaf = requestAnimationFrame(loop);
-    };
-    _ferroRaf = requestAnimationFrame(loop);
+function startWolfLoop() {
+    const wolf = ensureWolfCompanion();
+    if (!wolf) return;
+    wolf.setCompact(Boolean(_activeResult));
+    wolf.setDictating(_fullDictating);
+    wolf.start();
 }
 
-function stopFerroLoop() {
-    if (_ferroRaf) {
-        cancelAnimationFrame(_ferroRaf);
-        _ferroRaf = 0;
+function stopWolfLoop() {
+    if (_wolfCompanion) {
+        _wolfCompanion.stop();
     }
-    _ferroLastMs = 0;
 }
 
 // ── DOM Construction (Sketch-Faithful Obsidian Workbench) ────────────────────
@@ -791,7 +458,7 @@ function ensureMounted() {
                             </div>
                             <div class="chubby-stage-ferro" id="chubby-stage">
                                 <div class="chubby-stage-whisper" id="chubby-stage-whisper"></div>
-                                <canvas id="chubby-bot-canvas" data-mood="idle" title="Click to poke Ferro"></canvas>
+                                <canvas id="chubby-bot-canvas" data-mood="idle" title="Click to pet or trigger tricks · Drag to orbit"></canvas>
                             </div>
                         </div>
 
@@ -821,8 +488,12 @@ function ensureMounted() {
 
 function syncStageMode() {
     const askPane = document.getElementById('chubby-ask-pane');
+    const isActive = Boolean(_activeResult);
     if (askPane) {
-        askPane.setAttribute('data-stage-mode', _activeResult ? 'active' : 'idle');
+        askPane.setAttribute('data-stage-mode', isActive ? 'active' : 'idle');
+    }
+    if (_wolfCompanion) {
+        _wolfCompanion.setCompact(isActive);
     }
 }
 
@@ -832,21 +503,11 @@ function setMood(mood, whisperText) {
     const ov = document.getElementById('chubby-overlay');
     const whisper = document.getElementById('chubby-stage-whisper');
 
-    const nowS = performance.now() / 1000;
     const isSynth = _mood === 'synthesizing' || _mood === 'synthesized';
 
-    let nextFerro = 'idle';
-    if (_mood === 'routing' || _mood === 'synthesizing') nextFerro = 'think';
-    else if (_mood === 'exact' || _mood === 'synthesized') nextFerro = 'happy';
-    else nextFerro = 'idle';
-
-    if (_ferro.mood !== nextFerro) {
-        _ferro.mood = nextFerro;
-        _ferro.moodSince = nowS;
-    }
-    _ferro.offline = _mood === 'offline';
-    if (_mood === 'error') {
-        _ferro.pokeAt = nowS;
+    if (_wolfCompanion) {
+        _wolfCompanion.setDictating(_fullDictating);
+        _wolfCompanion.setMood(_mood);
     }
 
     const offlineFlag = isOfflineNow() ? '1' : '0';
@@ -866,8 +527,8 @@ function setMood(mood, whisperText) {
             whisper.textContent = whisperText || '';
         }
     }
-    if (_isOpen && isReducedMotion()) {
-        renderFerroFrame(performance.now());
+    if (_isOpen && isReducedMotion() && _wolfCompanion) {
+        _wolfCompanion.renderOnce();
     }
 }
 
@@ -3264,17 +2925,11 @@ function bindOverlayEvents(ov) {
         if (e.target === ov) closeChubby();
     });
 
-    document.getElementById('chubby-bot-canvas')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        _ferro.pokeAt = performance.now() / 1000;
-        if (isReducedMotion()) renderFerroFrame(performance.now());
-    });
-
     ov.addEventListener('pointermove', (e) => {
-        _ferroPtr = { x: e.clientX, y: e.clientY };
+        if (_wolfCompanion) _wolfCompanion.setGlobalPointer({ x: e.clientX, y: e.clientY });
     }, { passive: true });
     ov.addEventListener('pointerleave', () => {
-        _ferroPtr = null;
+        if (_wolfCompanion) _wolfCompanion.setGlobalPointer(null);
     }, { passive: true });
 
     document.getElementById('chubby-tab-ask')?.addEventListener('click', () => switchChubbyTab('ask'));
@@ -4058,7 +3713,7 @@ export async function openChubby(opts = {}) {
     void ov.offsetWidth;
     ov.classList.add('is-open');
 
-    startFerroLoop();
+    startWolfLoop();
 
     if (opts.initialInput != null) {
         const input = document.getElementById('chubby-input');
@@ -4082,8 +3737,8 @@ export async function openChubby(opts = {}) {
     else syncStageMode();
     syncPromptHasText();
 
-    if (opts.origin === 'touch') {
-        _ferro.pokeAt = performance.now() / 1000;
+    if (opts.origin === 'touch' && _wolfCompanion) {
+        _wolfCompanion.poke();
     }
 
     if (isOfflineNow()) setMood('offline', 'offline · exact mode only');
@@ -4117,7 +3772,7 @@ export function closeChubby() {
     if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
 
     _isOpen = false;
-    stopFerroLoop();
+    stopWolfLoop();
     if (typeof document !== 'undefined' && document.body) {
         document.body.classList.remove('chubby-open');
     }
@@ -4482,7 +4137,15 @@ export const Chubby = {
     ask: runAskPrompt,
     getHistory: async () => { await loadHistory(); return [..._history]; },
     setMood,
-    poke: () => { _ferro.pokeAt = performance.now() / 1000; },
+    poke: () => {
+        const w = ensureWolfCompanion();
+        return w ? w.poke() : null;
+    },
+    triggerWolfTrick: (name) => {
+        const w = ensureWolfCompanion();
+        return w ? w.triggerTrick(name) : false;
+    },
+    getWolfState: () => (_wolfCompanion ? _wolfCompanion.getState() : null),
     setAgentMode: (mode) => {
         _agentMode = mode === 'classic' ? 'classic' : 'agent';
         try { localStorage.setItem(AGENT_MODE_PREF_KEY, _agentMode); } catch (_) {}

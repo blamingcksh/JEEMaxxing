@@ -411,19 +411,19 @@ body.chubby-open .hb-void {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
 }
 
 #chubby-ask-pane[data-stage-mode="idle"] #chubby-bot-canvas {
-    width: 112px;
-    height: 112px;
+    width: 240px;
+    height: 240px;
 }
 
 #chubby-ask-pane[data-stage-mode="idle"] .chubby-prompt-wrap {
     width: 100%;
 }
 
-/* ACTIVE MODE (Top Ask Bar + Docked Top-Right Ferro + Card Grid) */
+/* ACTIVE MODE (Top Ask Bar + Docked Top-Right Wolf Companion + Card Grid) */
 #chubby-ask-pane[data-stage-mode="active"] {
     justify-content: flex-start;
     gap: 14px;
@@ -453,16 +453,21 @@ body.chubby-open .hb-void {
 }
 
 #chubby-ask-pane[data-stage-mode="active"] #chubby-bot-canvas {
-    width: 44px;
-    height: 44px;
+    width: 72px;
+    height: 72px;
 }
 
 #chubby-bot-canvas {
     display: block;
-    cursor: pointer;
+    cursor: grab;
     user-select: none;
+    touch-action: none;
     -webkit-tap-highlight-color: transparent;
-    transition: width 0.24s ease, height 0.24s ease;
+    transition: width 0.28s cubic-bezier(0.16, 1, 0.3, 1), height 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#chubby-bot-canvas.is-orbiting {
+    cursor: grabbing;
 }
 
 .chubby-stage-whisper {
@@ -1686,12 +1691,16 @@ body.chubby-open .hb-void {
     #chubby-mods-pane {
         padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
     }
+    #chubby-ask-pane[data-stage-mode="idle"] #chubby-bot-canvas {
+        width: 196px;
+        height: 196px;
+    }
     #chubby-ask-pane[data-stage-mode="active"] .chubby-stage-header {
         gap: 8px;
     }
     #chubby-ask-pane[data-stage-mode="active"] #chubby-bot-canvas {
-        width: 36px;
-        height: 36px;
+        width: 54px;
+        height: 54px;
     }
     .chubby-q-grid {
         grid-template-columns: 1fr;

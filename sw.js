@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v203 — Minecraft Overworld 3D floating grass islands, oak trees, moon, blocky clouds, fireflies, falling leaves & silver-blue moonlight physics
-const VERSION = 'jeemax-v203';
+// v204 — 3D animated Classic Pale Minecraft Wolf companion inside Chubby workbench
+const VERSION = 'jeemax-v204';
 
 const SHELL = [
   './',
@@ -64,6 +64,7 @@ const SHELL = [
   './cortex.js',
   './chubby.css',
   './chubby.js',
+  './chubby-wolf.js',
   './chubby-engine.js',
   './chubby-api.js',
   './chubby-actions.js',

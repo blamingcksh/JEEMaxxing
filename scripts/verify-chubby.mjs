@@ -587,25 +587,25 @@ try {
     await page.waitForFunction(() => document.getElementById('heartbeat-void')?.classList.contains('hb-ready'), null, { timeout: 25000 });
     await page.waitForTimeout(450);
 
-    console.log('── [2] Backtick Trigger, Idle Ferro Canvas & Escape Close ──');
+    console.log('── [2] Backtick Trigger, Idle 3D Minecraft Wolf & Escape Close ──');
     const defaultAgentMode = await page.evaluate(() => window.Chubby.getAgentMode());
     check(defaultAgentMode === 'agent', `Fresh boot defaults to Hydrogen-first Agent Mode (got "${defaultAgentMode}")`);
     await page.evaluate(() => window.Chubby.setAgentMode('classic'));
 
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
-    await page.waitForTimeout(260);
+    await page.waitForTimeout(320);
     const botVisible = await page.evaluate(() => {
         const canvas = document.getElementById('chubby-bot-canvas');
         const greet = document.getElementById('chubby-live-greeting');
         const askPane = document.getElementById('chubby-ask-pane');
+        const wolfState = window.Chubby?.getWolfState?.();
         const r = canvas?.getBoundingClientRect();
-        if (!canvas || !r || r.width < 100 || r.height < 100) return false;
-        const ctx = canvas.getContext('2d');
-        const px = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data;
-        return px[3] > 0 && Boolean(greet && !greet.hidden && greet.textContent.trim().length > 8) && askPane?.getAttribute('data-stage-mode') === 'idle';
+        if (!canvas || !r || r.width < 180 || r.height < 180) return false;
+        const rendererReady = Boolean(wolfState && (wolfState.mode === 'three' || wolfState.mode === 'fallback2d'));
+        return rendererReady && canvas.width > 0 && canvas.height > 0 && Boolean(greet && !greet.hidden && greet.textContent.trim().length > 8) && askPane?.getAttribute('data-stage-mode') === 'idle';
     });
-    check(botVisible, 'Backtick opens Chubby in Idle mode with centered Ferro canvas and live greeting');
+    check(botVisible, 'Backtick opens Chubby in Idle mode with centered 3D Minecraft Wolf canvas and live greeting');
     await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-idle-desktop.png') });
 
     await page.keyboard.press('Escape');
@@ -613,7 +613,7 @@ try {
     const closedAfterEsc = await page.evaluate(() => document.getElementById('chubby-overlay')?.hidden === true);
     check(closedAfterEsc, 'Escape closes Chubby cleanly');
 
-    console.log('── [3] Lane A Active Card Grid, Docked Ferro & Inline Toggle (0-API) ──');
+    console.log('── [3] Lane A Active Card Grid, Docked Wolf & Inline Toggle (0-API) ──');
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#chubby-overlay.is-open', { timeout: 8000 });
     await page.fill('#chubby-input', 'show me questions of the chapter i spend the most time on');
@@ -627,7 +627,7 @@ try {
         const mood = document.getElementById('chubby-bot-canvas')?.getAttribute('data-mood');
         const lane = document.getElementById('chubby-overlay')?.getAttribute('data-lane');
         const stageMode = document.getElementById('chubby-ask-pane')?.getAttribute('data-stage-mode');
-        const ferroRect = document.getElementById('chubby-bot-canvas')?.getBoundingClientRect();
+        const wolfRect = document.getElementById('chubby-bot-canvas')?.getBoundingClientRect();
         const askRect = document.getElementById('chubby-prompt-form')?.getBoundingClientRect();
         return {
             headline,
@@ -635,15 +635,15 @@ try {
             mood,
             lane,
             stageMode,
-            ferroDockedRight: Boolean(ferroRect && askRect && ferroRect.width <= 52 && ferroRect.left >= askRect.right),
+            wolfDockedRight: Boolean(wolfRect && askRect && wolfRect.width <= 84 && wolfRect.left >= askRect.right),
         };
     });
     check(decisionCalls === 1, `Lane A called Decision-1 router once (calls=${decisionCalls})`);
-    check(exactState.lane === 'exact' && exactState.stageMode === 'active' && exactState.ferroDockedRight,
-        'Lane A morphs to Active mode with Ask bar at top and Ferro docked top-right beside it');
+    check(exactState.lane === 'exact' && exactState.stageMode === 'active' && exactState.wolfDockedRight,
+        'Lane A morphs to Active mode with Ask bar at top and Wolf docked top-right beside it');
     check(exactState.headline.includes('Rotational Mechanics'), `Lane A resolves top-time chapter (got "${exactState.headline}")`);
     check(exactState.firstRowId === 'jee-phys-rot-q1', 'Slowest question jee-phys-rot-q1 listed first in card grid');
-    check(exactState.mood === 'exact', 'Ferro switches to "exact" mood');
+    check(exactState.mood === 'exact', 'Wolf switches to "exact" mood');
 
     await page.screenshot({ path: path.join(SHOT_DIR, 'chubby-exact-desktop.png') });
 
