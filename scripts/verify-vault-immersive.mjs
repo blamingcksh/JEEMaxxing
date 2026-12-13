@@ -188,25 +188,25 @@ if (!splitCheck.zeroClippingTop) {
 if (splitCheck.shellWidth < 880) {
     throw new Error('Expected 920px shell width in split view, got ' + splitCheck.shellWidth);
 }
-if (splitCheck.moonIcon !== '☾' || splitCheck.isImmersive) {
-    throw new Error('Expected the Parchment moon ☾ with Roast off on open, got ' + JSON.stringify({ moonIcon: splitCheck.moonIcon, isImmersive: splitCheck.isImmersive }));
+if (splitCheck.moonIcon !== '◑' || !splitCheck.isImmersive) {
+    throw new Error('Expected Roast dark mode (◑) by default on open, got ' + JSON.stringify({ moonIcon: splitCheck.moonIcon, isImmersive: splitCheck.isImmersive }));
 }
 
-// Screenshot 1: Wave Optics Split-View in Parchment Mode
+// Screenshot 1: Wave Optics Split-View in Roast Mode
 const shotSplitPath = path.join(ARTIFACT_DIR, 'vault_stage_split_view.png');
 await page.screenshot({ path: shotSplitPath });
 console.log('✓ Screenshot saved:', shotSplitPath);
 
-// Moon toggle: Parchment → Roast. Roast is kept through Log & Next so the
-// in-session theme carry-over can be asserted below.
+// Moon toggle: Roast → Parchment. The chosen theme is persisted & kept through Log & Next.
 await page.click('#sr-moon-btn');
 await page.waitForTimeout(250);
-const roastToggle = await page.evaluate(() => ({
+const parchmentToggleInit = await page.evaluate(() => ({
     isImmersive: document.body.classList.contains('immersive-active'),
     moonIcon: (document.getElementById('sr-moon-btn') || {}).textContent?.trim() || '',
+    saved: localStorage.getItem('jeemax_practice_theme'),
 }));
-if (!roastToggle.isImmersive || roastToggle.moonIcon !== '◑') {
-    throw new Error('Expected Roast (gold ◑) after one moon tap, got ' + JSON.stringify(roastToggle));
+if (parchmentToggleInit.isImmersive || parchmentToggleInit.moonIcon !== '☾' || parchmentToggleInit.saved !== 'parchment') {
+    throw new Error('Expected Parchment (☾) persisted after one moon tap, got ' + JSON.stringify(parchmentToggleInit));
 }
 
 // Test Hold anywhere (on background) 0.8s to reveal answer
@@ -275,22 +275,23 @@ if (debugInfo.overlayExists) {
         isImmersive: document.body.classList.contains('immersive-active'),
         moonIcon: (document.getElementById('sr-moon-btn') || {}).textContent?.trim() || '',
     }));
-    if (!carriedTheme.isImmersive || carriedTheme.moonIcon !== '◑') {
-        throw new Error('Expected Roast to carry into the next card, got ' + JSON.stringify(carriedTheme));
+    if (carriedTheme.isImmersive || carriedTheme.moonIcon !== '☾') {
+        throw new Error('Expected Parchment to carry into the next card, got ' + JSON.stringify(carriedTheme));
     }
-    console.log('✓ Roast theme carried into the next card');
+    console.log('✓ Parchment theme carried into the next card');
 
-    // Back to Parchment for the rest of the run.
+    // Toggle back to Roast and verify persistence.
     await page.click('#sr-moon-btn');
     await page.waitForTimeout(250);
-    const parchmentToggle = await page.evaluate(() => ({
+    const roastToggleBack = await page.evaluate(() => ({
         isImmersive: document.body.classList.contains('immersive-active'),
         moonIcon: (document.getElementById('sr-moon-btn') || {}).textContent?.trim() || '',
+        saved: localStorage.getItem('jeemax_practice_theme'),
     }));
-    if (parchmentToggle.isImmersive || parchmentToggle.moonIcon !== '☾') {
-        throw new Error('Expected Parchment (☾) after the second moon tap, got ' + JSON.stringify(parchmentToggle));
+    if (!roastToggleBack.isImmersive || roastToggleBack.moonIcon !== '◑' || roastToggleBack.saved !== 'roast') {
+        throw new Error('Expected Roast (◑) persisted after the second moon tap, got ' + JSON.stringify(roastToggleBack));
     }
-    console.log('✓ Moon toggled back to Parchment');
+    console.log('✓ Moon toggled back to Roast and persisted');
 }
 
 // =========================================================================

@@ -1140,7 +1140,14 @@ export function openPracticeDrawer(qId, opts) {
 
     // Fresh open vs. in-session navigation (prev / next / Log & Next).
     const _wasOpen = !!document.getElementById('sr-practice-overlay');
-    const _keepRoast = _wasOpen && document.body.classList.contains('immersive-active');
+    const _useRoast = _wasOpen
+        ? document.body.classList.contains('immersive-active')
+        : (typeof window !== 'undefined' && typeof window._getSavedPracticeThemeIsRoast === 'function'
+            ? window._getSavedPracticeThemeIsRoast()
+            : (() => {
+                try { return localStorage.getItem('jeemax_practice_theme') !== 'parchment'; }
+                catch (_) { return true; }
+            })());
 
     // Close any existing drawer (preserve chapter scope across in-session navigation)
     const _savedScope = _explicitScope || (_keepScope ? _activeChapterScope : null);
@@ -1197,8 +1204,8 @@ export function openPracticeDrawer(qId, opts) {
     SessionFocus.acquire('vault-drawer');
     try {
         document.body.classList.add('pq-active');
-        // Parchment by default; only carry Roast over if the user toggled it this session.
-        document.body.classList.toggle('immersive-active', _keepRoast);
+        // Restore last chosen Roast/Parchment theme (defaults to Roast dark mode, never light mode).
+        document.body.classList.toggle('immersive-active', _useRoast);
     } catch (_) {}
     try { if (_wasOpen && window.ChromaWash && window.ChromaWash.notifyQuestionStep) window.ChromaWash.notifyQuestionStep('vault-' + qId); } catch (_) {}
     const isRoast = typeof document !== 'undefined' && document.body.classList.contains('immersive-active');

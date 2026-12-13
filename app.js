@@ -782,13 +782,17 @@ export function openModal(id) {
         // Own the user's attention while a solve is on stage (P0-1 gate).
         SessionFocus.acquire('practice');
         try { document.body.classList.add('pq-active'); } catch (_) {}
-        // Default to Parchment (warm light paper) on open; moon toggles to Roast (warm dark coffee)
+        // Restore last chosen Roast/Parchment theme (defaults to Roast dark mode, never light mode)
         try {
-            document.body.classList.remove('immersive-active');
+            const _useRoast = getSavedPracticeThemeIsRoast();
+            document.body.classList.toggle('immersive-active', _useRoast);
             if (typeof _syncImmersiveBtn === 'function') _syncImmersiveBtn();
             else {
                 const _mb = document.getElementById('immersive-focus-btn');
-                if (_mb && _mb.classList.contains('pq-corner-moon')) { _mb.textContent = '☾'; _mb.style.color = ''; }
+                if (_mb && _mb.classList.contains('pq-corner-moon')) {
+                    _mb.textContent = _useRoast ? '◑' : '☾';
+                    _mb.style.color = _useRoast ? '#d4a017' : '';
+                }
             }
         } catch (_) {}
         try { _pqBindHold(); } catch (_) {}
@@ -14208,6 +14212,18 @@ export function triggerRedFlash() {
     }
 }
 
+const PRACTICE_THEME_STORAGE_KEY = 'jeemax_practice_theme';
+
+function getSavedPracticeThemeIsRoast() {
+    try {
+        const saved = localStorage.getItem(PRACTICE_THEME_STORAGE_KEY);
+        if (saved === 'parchment') return false;
+        if (saved === 'roast') return true;
+    } catch (_) {}
+    // Default to Roast (dark) rather than Parchment (light) when no prior choice exists.
+    return true;
+}
+
 function _syncImmersiveBtn() {
     const on = document.body.classList.contains('immersive-active');
     const btns = [
@@ -14225,13 +14241,17 @@ function _syncImmersiveBtn() {
 }
 
 export function toggleImmersive() {
-    document.body.classList.toggle('immersive-active');
+    const on = document.body.classList.toggle('immersive-active');
+    try {
+        localStorage.setItem(PRACTICE_THEME_STORAGE_KEY, on ? 'roast' : 'parchment');
+    } catch (_) {}
     _syncImmersiveBtn();
 }
 if (typeof window !== 'undefined') {
     window.toggleImmersiveTheme = toggleImmersive;
     window.toggleImmersive = toggleImmersive;
     window._syncImmersiveBtn = _syncImmersiveBtn;
+    window._getSavedPracticeThemeIsRoast = getSavedPracticeThemeIsRoast;
 }
 
 // ==================== EFFECTS & VISUALS ====================

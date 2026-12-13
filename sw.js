@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v204 — 3D animated Classic Pale Minecraft Wolf companion inside Chubby workbench
-const VERSION = 'jeemax-v204';
+// v205 — Persist practice stage Roast/Parchment theme across Question Bank & Vault (defaults to Roast dark mode)
+const VERSION = 'jeemax-v205';
 
 const SHELL = [
   './',
