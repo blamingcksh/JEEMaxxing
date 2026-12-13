@@ -38,10 +38,10 @@ export const VIBES = Object.freeze({
         id: 'aperture',
         name: 'Overworld',
         label: 'OVERWORLD',
-        subtitle: 'Overworld · 88 BPM · F Major · Felt piano & bowed cello (Sweden / Living Mice)',
+        subtitle: 'Overworld · 88 BPM · F Major · Felt piano, bowed cello, harp & gentle meadow suite',
         ensemble: 'feltChamber',
         bpm: 88,
-        scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16], // F Major (warm nostalgic Ionian + 9th/10th)
+        scale: [0, 2, 4, 5, 7, 9, 11, 12, 14, 16], // Warm nostalgic Major + 9th/10th
         leadTimbre: 'feltPiano',
         bassStyle: 'dronePulse',
         subStyle: 'none',
@@ -57,66 +57,121 @@ export const VIBES = Object.freeze({
         percLevel: 0.0,
         accent: '#7dd3fc',
         bedRootCofIdx: 9, // F (F2=41, sits right inside natural felt-piano & cello sample zones)
+        tonalRegions: [
+            { cofIdx: 9,  label: 'F Major',  weight: 0.42 },
+            { cofIdx: 10, label: 'C Major',  weight: 0.24 },
+            { cofIdx: 8,  label: 'Bb Major', weight: 0.22 },
+            { cofIdx: 11, label: 'G Major',  weight: 0.12 },
+        ],
         arcs: [
             // Arc 0: Morning Meadow (Sweden warmth)
             [
-                { name: 'Fmaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [7, 2, 4] },
-                { name: 'Dm9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 0, 11] },
-                { name: 'C6/9',      bassPc: 7, pcs: [7, 11, 2, 4],  colorPcs: [2, 4, 7] },
-                { name: 'Bbmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
-                { name: 'Am7',       bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [2, 11, 7] },
-                { name: 'Dm9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [0, 4, 7] },
-                { name: 'Gm9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 0, 5] },
-                { name: 'C7sus4',    bassPc: 7, pcs: [7, 0, 2, 5],   colorPcs: [2, 0, 7] },
+                { name: 'Imaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [7, 2, 4] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 0, 11] },
+                { name: 'V6/9',      bassPc: 7, pcs: [7, 11, 2, 4],  colorPcs: [2, 4, 7] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [2, 11, 7] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [0, 4, 7] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 0, 5] },
+                { name: 'V7sus4',    bassPc: 7, pcs: [7, 0, 2, 5],   colorPcs: [2, 0, 7] },
             ],
             // Arc 1: Sunlit Rain (Living Mice nostalgia)
             [
-                { name: 'Bbmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [0, 4, 9] },
-                { name: 'Fmaj9/A',   bassPc: 4, pcs: [4, 7, 0, 2],   colorPcs: [2, 0, 7] },
-                { name: 'Gm9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
-                { name: 'C13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],   colorPcs: [4, 2, 0] },
-                { name: 'Dm9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
-                { name: 'Am7',       bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [7, 2, 11] },
-                { name: 'Bbmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
-                { name: 'Fadd9',     bassPc: 0, pcs: [0, 2, 4, 7],   colorPcs: [2, 4, 0] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [0, 4, 9] },
+                { name: 'Imaj9/3',   bassPc: 4, pcs: [4, 7, 0, 2],   colorPcs: [2, 0, 7] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],   colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [7, 2, 11] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
+                { name: 'Iadd9',     bassPc: 0, pcs: [0, 2, 4, 7],   colorPcs: [2, 4, 0] },
             ],
             // Arc 2: Quiet Valley (Subwoofer Lullaby intimacy)
             [
-                { name: 'Dm9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 2, 0] },
-                { name: 'Bbmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [0, 9, 4] },
-                { name: 'Fmaj9',     bassPc: 0, pcs: [0, 4, 7, 2],   colorPcs: [2, 7, 4] },
-                { name: 'C6/9',      bassPc: 7, pcs: [7, 11, 2, 4],  colorPcs: [4, 2, 11] },
-                { name: 'Gm9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
-                { name: 'Dm9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 0, 9] },
-                { name: 'Csus2',     bassPc: 7, pcs: [7, 9, 2, 4],   colorPcs: [2, 9, 7] },
-                { name: 'Fmaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 2, 0] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [0, 9, 4] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [0, 4, 7, 2],   colorPcs: [2, 7, 4] },
+                { name: 'V6/9',      bassPc: 7, pcs: [7, 11, 2, 4],  colorPcs: [4, 2, 11] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 0, 9] },
+                { name: 'Vsus2',     bassPc: 7, pcs: [7, 9, 2, 4],   colorPcs: [2, 9, 7] },
+                { name: 'Imaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [4, 2, 0] },
             ],
-            // Arc 3: Dusk Horizon (bittersweet borrowed Bbm6 minor iv turn)
+            // Arc 3: Dusk Horizon (bittersweet borrowed minor iv6 turn)
             [
-                { name: 'Fmaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [4, 7, 2] },
-                { name: 'Am7',       bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [2, 7, 11] },
-                { name: 'Bbmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
-                { name: 'Bbm6',      bassPc: 5, pcs: [5, 8, 0, 2],   colorPcs: [8, 2, 0] },
-                { name: 'Fmaj9/C',   bassPc: 7, pcs: [7, 0, 4, 2],   colorPcs: [4, 2, 0] },
-                { name: 'Gm9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
-                { name: 'C7sus4',    bassPc: 7, pcs: [7, 0, 2, 5],   colorPcs: [2, 0, 7] },
-                { name: 'Fadd9',     bassPc: 0, pcs: [0, 2, 4, 7],   colorPcs: [2, 0, 4] },
+                { name: 'Imaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [4, 7, 2] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [2, 7, 11] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'iv6',       bassPc: 5, pcs: [5, 8, 0, 2],   colorPcs: [8, 2, 0] },
+                { name: 'Imaj9/5',   bassPc: 7, pcs: [7, 0, 4, 2],   colorPcs: [4, 2, 0] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'V7sus4',    bassPc: 7, pcs: [7, 0, 2, 5],   colorPcs: [2, 0, 7] },
+                { name: 'Iadd9',     bassPc: 0, pcs: [0, 2, 4, 7],   colorPcs: [2, 0, 4] },
+            ],
+            // Arc 4: Birch Forest Shade (reflective relative-minor centered drift)
+            [
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 11, 0] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [11, 7, 2] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 9, 0, 7],   colorPcs: [7, 0, 4] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'vi11',      bassPc: 9, pcs: [9, 0, 2, 4],   colorPcs: [2, 4, 0] },
+                { name: 'V6/9',      bassPc: 7, pcs: [7, 11, 2, 4],  colorPcs: [4, 2, 11] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
+                { name: 'Isus2',     bassPc: 0, pcs: [0, 2, 7, 11],  colorPcs: [2, 7, 11] },
+            ],
+            // Arc 5: Cloudbreak Over Hills (luminous Lydian IV & open-fifth swells)
+            [
+                { name: 'IVmaj7#11', bassPc: 5, pcs: [5, 9, 11, 4],  colorPcs: [11, 4, 9] },
+                { name: 'Vadd9',     bassPc: 7, pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 11] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [0, 4, 7, 2],   colorPcs: [7, 2, 4] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2],  colorPcs: [2, 11, 7] },
+                { name: 'IVmaj7#11', bassPc: 5, pcs: [5, 9, 11, 4],  colorPcs: [4, 11, 9] },
+                { name: 'Imaj9/3',   bassPc: 4, pcs: [4, 7, 0, 2],   colorPcs: [2, 0, 7] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
+            ],
+            // Arc 6: Still Pond Pedal (C418 sustained tonic/fifth meditation)
+            [
+                { name: 'Iadd9',     bassPc: 0, pcs: [0, 2, 4, 7],   colorPcs: [4, 7, 2] },
+                { name: 'IVmaj7/1',  bassPc: 0, pcs: [0, 5, 9, 4],   colorPcs: [9, 4, 5] },
+                { name: 'V6/1',      bassPc: 0, pcs: [0, 2, 7, 11],  colorPcs: [11, 7, 2] },
+                { name: 'Imaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [7, 4, 11] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 0, 11] },
+                { name: 'IVadd9',    bassPc: 5, pcs: [5, 7, 9, 0],   colorPcs: [7, 9, 0] },
+                { name: 'ii11',      bassPc: 2, pcs: [2, 5, 7, 0],   colorPcs: [7, 5, 0] },
+                { name: 'V7sus4',    bassPc: 7, pcs: [7, 0, 2, 5],   colorPcs: [2, 0, 7] },
+            ],
+            // Arc 7: Rain on Timber Roof (warm plagal cadence + nostalgic descent)
+            [
+                { name: 'Imaj9',     bassPc: 0, pcs: [0, 4, 7, 2],   colorPcs: [2, 7, 4] },
+                { name: 'Vadd9/7',   bassPc: 11, pcs: [11, 2, 7, 9], colorPcs: [9, 7, 2] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11],  colorPcs: [4, 11, 0] },
+                { name: 'Imaj9/5',   bassPc: 7, pcs: [7, 0, 4, 2],   colorPcs: [2, 4, 0] },
+                { name: 'IVmaj7',    bassPc: 5, pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'iv6',       bassPc: 5, pcs: [5, 8, 0, 2],   colorPcs: [8, 0, 2] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'Imaj7',     bassPc: 0, pcs: [0, 4, 7, 11],  colorPcs: [4, 7, 0] },
             ],
         ],
         ostinatoPatterns: [
             [0, -1, 1, 2, -1, 3, 2, -1],
             [0, 1, -1, 2, 3, -1, 1, -1],
             [0, -1, 2, -1, 1, 3, -1, 2],
+            [0, -1, -1, 2, -1, 3, -1, -1],
+            [0, 2, -1, 3, -1, 1, 2, -1],
+            [0, -1, 1, -1, 3, -1, 2, 1],
+            [0, -1, 3, 2, -1, 1, -1, -1],
+            [0, -1, -1, 1, 2, -1, 3, -1],
         ],
     }),
     aether: Object.freeze({
         id: 'aether',
         name: 'The End',
         label: 'THE END',
-        subtitle: 'The End · Free-breathing Cinematic · D Major · Rubato felt piano & sweeping cello choir (Dreiton / Alpha)',
+        subtitle: 'The End · Free-breathing Cinematic · D Major · Rubato felt piano, cello choir & cosmos suite',
         ensemble: 'chamberStrings',
         bpm: 54,
-        scale: [0, 2, 4, 5, 7, 9, 11, 12, 14], // D Major / warm Lydian color
+        scale: [0, 2, 4, 5, 7, 9, 11, 12, 14], // Warm Major / Lydian color
         leadTimbre: 'feltPiano',
         bassStyle: 'none',
         subStyle: 'none',
@@ -132,50 +187,100 @@ export const VIBES = Object.freeze({
         percLevel: 0.0,
         accent: '#c4b5fd',
         bedRootCofIdx: 0, // D (D2=38)
+        tonalRegions: [
+            { cofIdx: 0,  label: 'D Major',  weight: 0.42 },
+            { cofIdx: 11, label: 'G Major',  weight: 0.24 },
+            { cofIdx: 1,  label: 'A Major',  weight: 0.22 },
+            { cofIdx: 10, label: 'C Major',  weight: 0.12 },
+        ],
         arcs: [
             // Arc 0: Alpha Credits (descending-bass triumphant nostalgic sweep)
             [
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [2, 4, 7] },
-                { name: 'Aadd9/C#',  bassPc: 11, pcs: [11, 2, 7, 9],  colorPcs: [9, 7, 2] },
-                { name: 'Bm11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 2, 0] },
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
-                { name: 'Dmaj9/F#',  bassPc: 4,  pcs: [4, 7, 0, 2],   colorPcs: [2, 7, 0] },
-                { name: 'Em9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 0, 5] },
-                { name: 'Gmaj7#11',  bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 4, 9] },
-                { name: 'A13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [4, 2, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [2, 4, 7] },
+                { name: 'Vadd9/7',   bassPc: 11, pcs: [11, 2, 7, 9],  colorPcs: [9, 7, 2] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 2, 0] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'Imaj9/3',   bassPc: 4,  pcs: [4, 7, 0, 2],   colorPcs: [2, 7, 0] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 0, 5] },
+                { name: 'IVmaj7#11', bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 4, 9] },
+                { name: 'V13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [4, 2, 0] },
             ],
             // Arc 1: Dreiton Horizon (luminous expansive Lydian lift)
             [
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [7, 4, 2] },
-                { name: 'Em9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
-                { name: 'Bm11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [2, 4, 0] },
-                { name: 'Gmaj7#11',  bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 9, 4] },
-                { name: 'Aadd9',     bassPc: 7,  pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 11] },
-                { name: 'Bm9',       bassPc: 9,  pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [7, 4, 2] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [2, 4, 0] },
+                { name: 'IVmaj7#11', bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 9, 4] },
+                { name: 'Vadd9',     bassPc: 7,  pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 11] },
+                { name: 'vi9',       bassPc: 9,  pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
             ],
-            // Arc 2: End Poem (solemn minor opening blooming into D major light)
+            // Arc 2: End Poem (solemn minor opening blooming into major light)
             [
-                { name: 'Bm11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 0, 2] },
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [0, 4, 9] },
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [2, 7, 4] },
-                { name: 'Aadd9',     bassPc: 7,  pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 7] },
-                { name: 'Em9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
-                { name: 'A13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [2, 4, 0] },
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 0, 2] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [0, 4, 9] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [2, 7, 4] },
+                { name: 'Vadd9',     bassPc: 7,  pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 7] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'V13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [2, 4, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
             ],
-            // Arc 3: Infinite Dawn (bittersweet C418 borrowed Gm6 minor iv turn)
+            // Arc 3: Infinite Dawn (bittersweet C418 borrowed minor iv6 turn)
             [
-                { name: 'Dmaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 7, 2] },
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
-                { name: 'Em9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
-                { name: 'Gm6',       bassPc: 5,  pcs: [5, 8, 0, 2],   colorPcs: [8, 2, 0] },
-                { name: 'Dmaj9/A',   bassPc: 7,  pcs: [7, 0, 4, 2],   colorPcs: [4, 2, 0] },
-                { name: 'Bm11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [2, 4, 0] },
-                { name: 'Gmaj9',     bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
-                { name: 'Dadd9',     bassPc: 0,  pcs: [0, 2, 4, 7],   colorPcs: [2, 0, 4] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 7, 2] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'iv6',       bassPc: 5,  pcs: [5, 8, 0, 2],   colorPcs: [8, 2, 0] },
+                { name: 'Imaj9/5',   bassPc: 7,  pcs: [7, 0, 4, 2],   colorPcs: [4, 2, 0] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [2, 4, 0] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 0, 9] },
+                { name: 'Iadd9',     bassPc: 0,  pcs: [0, 2, 4, 7],   colorPcs: [2, 0, 4] },
+            ],
+            // Arc 4: Obsidian Monolith (contemplative vi -> iii -> IV suspended void)
+            [
+                { name: 'vi9',       bassPc: 9,  pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
+                { name: 'iii7',      bassPc: 4,  pcs: [4, 7, 11, 2],  colorPcs: [7, 2, 11] },
+                { name: 'IVmaj7#11', bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 4, 9] },
+                { name: 'Isus2',     bassPc: 0,  pcs: [0, 2, 7, 11],  colorPcs: [2, 7, 11] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 2, 0] },
+                { name: 'V13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [2, 4, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [7, 2, 4] },
+            ],
+            // Arc 5: Starfield Drift (weightless tonic-pedal cathedral harmonies)
+            [
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 7] },
+                { name: 'Vadd9/1',   bassPc: 0,  pcs: [0, 2, 7, 11],  colorPcs: [11, 7, 2] },
+                { name: 'IVmaj9/1',  bassPc: 0,  pcs: [0, 4, 5, 9],   colorPcs: [9, 4, 0] },
+                { name: 'Imaj7',     bassPc: 0,  pcs: [0, 4, 7, 11],  colorPcs: [7, 11, 4] },
+                { name: 'iii7',      bassPc: 4,  pcs: [4, 7, 11, 2],  colorPcs: [2, 11, 7] },
+                { name: 'IVmaj7#11', bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 9, 4] },
+                { name: 'iv6',       bassPc: 5,  pcs: [5, 8, 0, 2],   colorPcs: [8, 2, 0] },
+                { name: 'Iadd9',     bassPc: 0,  pcs: [0, 2, 4, 7],   colorPcs: [2, 4, 7] },
+            ],
+            // Arc 6: Chorus of Glass (stepwise ascending cinematic lift)
+            [
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [9, 5, 0] },
+                { name: 'Imaj9/3',   bassPc: 4,  pcs: [4, 7, 0, 2],   colorPcs: [2, 7, 0] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [4, 9, 0] },
+                { name: 'V13sus4',   bassPc: 7,  pcs: [7, 0, 2, 4],   colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9,  pcs: [9, 0, 4, 11],  colorPcs: [11, 4, 0] },
+                { name: 'IVmaj7#11', bassPc: 5,  pcs: [5, 9, 11, 4],  colorPcs: [11, 4, 9] },
+                { name: 'Vadd9',     bassPc: 7,  pcs: [7, 11, 2, 9],  colorPcs: [9, 2, 11] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [2, 4, 7] },
+            ],
+            // Arc 7: Event Horizon Sigh (soft deceptive turns into lingering tonic)
+            [
+                { name: 'Imaj7',     bassPc: 0,  pcs: [0, 4, 7, 11],  colorPcs: [7, 11, 4] },
+                { name: 'iii7',      bassPc: 4,  pcs: [4, 7, 11, 2],  colorPcs: [11, 7, 2] },
+                { name: 'vi11',      bassPc: 9,  pcs: [9, 0, 4, 2],   colorPcs: [4, 2, 0] },
+                { name: 'ii9',       bassPc: 2,  pcs: [2, 5, 9, 0],   colorPcs: [0, 9, 5] },
+                { name: 'IVmaj9',    bassPc: 5,  pcs: [5, 9, 0, 4],   colorPcs: [9, 4, 0] },
+                { name: 'V6/9',      bassPc: 7,  pcs: [7, 11, 2, 4],  colorPcs: [4, 2, 11] },
+                { name: 'IVadd9',    bassPc: 5,  pcs: [5, 7, 9, 0],   colorPcs: [7, 9, 0] },
+                { name: 'Imaj9',     bassPc: 0,  pcs: [0, 4, 7, 2],   colorPcs: [4, 2, 0] },
             ],
         ],
         ostinatoPatterns: [], // Free-breathing cinematic rubato (zero metronome grid)
@@ -184,10 +289,10 @@ export const VIBES = Object.freeze({
         id: 'kinetic',
         name: 'Redstone',
         label: 'REDSTONE',
-        subtitle: 'Redstone · 116 BPM · E Minor · Wooden marimba pulse, nylon guitar, pizz bass & acoustic pocket (Aria Math / Otherside)',
+        subtitle: 'Redstone · 116 BPM · E Minor · Marimba, kalimba, nylon guitar, pizz bass & rotating acoustic pockets',
         ensemble: 'acousticMomentum',
         bpm: 116,
-        scale: [0, 2, 3, 5, 7, 8, 10, 12, 14], // E Natural Minor (matches Cmaj9 & Am9 cleanly)
+        scale: [0, 2, 3, 5, 7, 8, 10, 12, 14], // Natural Minor (matches bVImaj9 & iv9 cleanly)
         leadTimbre: 'marimba',
         bassStyle: 'syncopated',
         subStyle: 'drive',
@@ -203,66 +308,121 @@ export const VIBES = Object.freeze({
         percLevel: 0.038,
         accent: '#6ee7b7',
         bedRootCofIdx: 2, // E (E2=40)
+        tonalRegions: [
+            { cofIdx: 2, label: 'E Minor', weight: 0.42 },
+            { cofIdx: 1, label: 'A Minor', weight: 0.24 },
+            { cofIdx: 3, label: 'B Minor', weight: 0.22 },
+            { cofIdx: 0, label: 'D Minor', weight: 0.12 },
+        ],
         arcs: [
             // Arc 0: Aria Math Pulse (hypnotic minor -> bVI -> bVII motion)
             [
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 7, 3] },
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 3, 0] },
-                { name: 'D6',        bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 7, 5] },
-                { name: 'Bm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [5, 2, 10] },
-                { name: 'Am9',       bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 0, 3] },
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 7, 0] },
-                { name: 'D6/9',      bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [5, 2, 7] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 7, 3] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 3, 0] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 7, 5] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [5, 2, 10] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 0, 3] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 7, 0] },
+                { name: 'bVII6/9',   bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [5, 2, 7] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
             ],
-            // Arc 1: Otherside Sprint (bright Dorian lift with Gmaj7 bloom)
+            // Arc 1: Otherside Sprint (bright relative-major bIIImaj7 bloom)
             [
-                { name: 'Am9',       bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 3, 0] },
-                { name: 'D6',        bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [7, 5, 2] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 2, 7] },
-                { name: 'Gmaj7',     bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [2, 10, 7] },
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 0, 3] },
-                { name: 'Bm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [5, 2, 10] },
-                { name: 'D6',        bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 0, 5] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [0, 7, 3] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 3, 0] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [7, 5, 2] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 2, 7] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [2, 10, 7] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 0, 3] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [5, 2, 10] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 0, 5] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [0, 7, 3] },
             ],
-            // Arc 2: Pigstep Pocket (funky minor groove with B7sus4 turnaround)
+            // Arc 2: Pigstep Pocket (funky minor groove with v7sus4 turnaround)
             [
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 2] },
-                { name: 'Gmaj7',     bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [10, 7, 2] },
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 0, 7] },
-                { name: 'B7sus4',    bassPc: 7,  pcs: [7, 0, 2, 5],   colorPcs: [5, 2, 0] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 3, 7] },
-                { name: 'Am9',       bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 7, 3] },
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 3, 0] },
-                { name: 'D6',        bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [5, 2, 0] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 2] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [10, 7, 2] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 0, 7] },
+                { name: 'v7sus4',    bassPc: 7,  pcs: [7, 0, 2, 5],   colorPcs: [5, 2, 0] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 3, 7] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 7, 3] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 3, 0] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [5, 2, 0] },
             ],
-            // Arc 3: Clockwork Circuit (stepwise rising drive back to Em9)
+            // Arc 3: Clockwork Circuit (stepwise rising drive back to tonic)
             [
-                { name: 'Cmaj9',     bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [0, 3, 7] },
-                { name: 'D6/9',      bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 5, 7] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
-                { name: 'Bm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [2, 5, 10] },
-                { name: 'Am9',       bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 3, 7] },
-                { name: 'Gmaj7',     bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [7, 10, 2] },
-                { name: 'D6',        bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 7, 5] },
-                { name: 'Em9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 0] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [0, 3, 7] },
+                { name: 'bVII6/9',   bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 5, 7] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [2, 5, 10] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 3, 7] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [7, 10, 2] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 7, 5] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 0] },
+            ],
+            // Arc 4: Deep Slate Pulse (hypnotic tonic-pedal ostinato progression)
+            [
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 2, 3] },
+                { name: 'ivm7/1',    bassPc: 0,  pcs: [0, 5, 8, 3],   colorPcs: [8, 5, 3] },
+                { name: 'bVIIadd9/1',bassPc: 0,  pcs: [0, 2, 5, 10],  colorPcs: [10, 5, 2] },
+                { name: 'im11',      bassPc: 0,  pcs: [0, 3, 5, 7],   colorPcs: [5, 7, 3] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 7, 0] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 0, 8] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [2, 5, 10] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
+            ],
+            // Arc 5: Copper Relay (bright relative-major detour back to minor groove)
+            [
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [10, 7, 2] },
+                { name: 'bVII6/9',   bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [7, 5, 2] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 7, 3] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 7, 3] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [7, 2, 10] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [0, 3, 7] },
+                { name: 'v7sus4',    bassPc: 7,  pcs: [7, 0, 2, 5],   colorPcs: [2, 5, 0] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 2] },
+            ],
+            // Arc 6: Cavern Gearworks (minor-fourth brooding tension & release)
+            [
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [0, 7, 8] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [3, 7, 2] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [5, 2, 10] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [7, 3, 0] },
+                { name: 'ivm11',     bassPc: 5,  pcs: [5, 8, 10, 0],  colorPcs: [10, 0, 8] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 7, 5] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [10, 2, 7] },
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [2, 3, 7] },
+            ],
+            // Arc 7: Signal Cascade (descending bassline momentum)
+            [
+                { name: 'im9',       bassPc: 0,  pcs: [0, 3, 7, 2],   colorPcs: [7, 3, 2] },
+                { name: 'bVII6',     bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [5, 2, 7] },
+                { name: 'bVImaj9',   bassPc: 8,  pcs: [8, 0, 3, 7],   colorPcs: [3, 0, 7] },
+                { name: 'vm7',       bassPc: 7,  pcs: [7, 10, 2, 5],  colorPcs: [2, 5, 10] },
+                { name: 'ivm9',      bassPc: 5,  pcs: [5, 8, 0, 7],   colorPcs: [7, 0, 3] },
+                { name: 'bIIImaj7',  bassPc: 3,  pcs: [3, 7, 10, 2],  colorPcs: [7, 10, 2] },
+                { name: 'bVII6/9',   bassPc: 10, pcs: [10, 2, 5, 7],  colorPcs: [2, 5, 7] },
+                { name: 'im11',      bassPc: 0,  pcs: [0, 3, 5, 7],   colorPcs: [5, 3, 7] },
             ],
         ],
         ostinatoPatterns: [
             [0, 2, 1, 3, 0, 2, 3, 1],
             [0, 1, 3, 2, 0, 3, 1, 2],
             [0, -1, 2, 1, 3, -1, 2, 0],
+            [0, -1, 1, -1, 2, 3, -1, 1],
+            [0, 3, -1, 2, 1, -1, 3, -1],
+            [0, -1, 2, 3, -1, 1, 2, -1],
+            [0, 1, -1, 2, -1, 3, -1, 2],
+            [0, -1, -1, 2, 0, -1, 3, 1],
         ],
     }),
     solstice: Object.freeze({
         id: 'solstice',
         name: 'Lantern',
         label: 'LANTERN',
-        subtitle: 'Lantern · 80 BPM · Bb Major 9 · Warm Rhodes, nylon guitar, upright bass & swung brushes (Wet Hands / Haggstrom)',
+        subtitle: 'Lantern · 80 BPM · Bb Major 9 · Warm Rhodes, nylon guitar, vibraphone, upright bass & swung brushes',
         ensemble: 'goldenStudio',
         bpm: 80,
-        scale: [0, 2, 4, 7, 9, 11, 12, 14], // Bb Major 9 / Pentatonic-Add9
+        scale: [0, 2, 4, 7, 9, 11, 12, 14], // Warm Major 9 / Pentatonic-Add9
         leadTimbre: 'nylonGuitar',
         bassStyle: 'warmGroove',
         subStyle: 'warm',
@@ -277,57 +437,112 @@ export const VIBES = Object.freeze({
         delayWet: 0.09,
         percLevel: 0.026,
         accent: '#fcd34d',
-        bedRootCofIdx: 8, // Bb (Bb1=34; phrase root normalized to Bb3=58 for contiguous melodies)
+        bedRootCofIdx: 8, // Bb (Bb1=34; phrase root normalized cleanly for contiguous melodies)
+        tonalRegions: [
+            { cofIdx: 8,  label: 'Bb Major', weight: 0.42 },
+            { cofIdx: 9,  label: 'F Major',  weight: 0.24 },
+            { cofIdx: 7,  label: 'Eb Major', weight: 0.22 },
+            { cofIdx: 10, label: 'C Major',  weight: 0.12 },
+        ],
         arcs: [
-            // Arc 0: Wet Hands Glow (warm Bb Major 9 sway)
+            // Arc 0: Wet Hands Glow (warm Major 9 sway)
             [
-                { name: 'Bbmaj9',    bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 11, 4] },
-                { name: 'Gm9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [11, 4, 7] },
-                { name: 'Ebmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [4, 7, 9] },
-                { name: 'F13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [2, 11, 9] },
-                { name: 'Dm7',       bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
-                { name: 'Gm9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [4, 0, 11] },
-                { name: 'Cm9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 7] },
-                { name: 'F13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 11] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 11, 4] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [11, 4, 7] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [4, 7, 9] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [2, 11, 9] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [4, 0, 11] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 7] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 11] },
             ],
             // Arc 1: Haggstrom Dusk (gentle IV-V-iii-vi drift)
             [
-                { name: 'Ebmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [7, 4, 11] },
-                { name: 'F13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 9, 2] },
-                { name: 'Dm7',       bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [2, 11, 7] },
-                { name: 'Gm9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [11, 4, 0] },
-                { name: 'Cm9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 0] },
-                { name: 'Fadd9',     bassPc: 7, pcs: [7, 9, 11, 2], colorPcs: [2, 9, 11] },
-                { name: 'Ebmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
-                { name: 'Bbmaj9',    bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 0] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [7, 4, 11] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 9, 2] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [2, 11, 7] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [11, 4, 0] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 0] },
+                { name: 'Vadd9',     bassPc: 7, pcs: [7, 9, 11, 2], colorPcs: [2, 9, 11] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 0] },
             ],
-            // Arc 2: Danny Hearth (bittersweet borrowed Ebm6 minor iv turn)
+            // Arc 2: Danny Hearth (bittersweet borrowed minor iv6 turn)
             [
-                { name: 'Bbmaj9',    bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 11] },
-                { name: 'Dm7',       bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [7, 2, 11] },
-                { name: 'Ebmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
-                { name: 'Ebm6',      bassPc: 5, pcs: [5, 8, 0, 2],  colorPcs: [8, 2, 0] },
-                { name: 'Bbmaj9/F',  bassPc: 7, pcs: [7, 0, 4, 2],  colorPcs: [4, 2, 0] },
-                { name: 'Gm9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [0, 4, 11] },
-                { name: 'Cm9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 5, 2] },
-                { name: 'F13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 11] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [7, 2, 11] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
+                { name: 'iv6',       bassPc: 5, pcs: [5, 8, 0, 2],  colorPcs: [8, 2, 0] },
+                { name: 'Imaj9/5',   bassPc: 7, pcs: [7, 0, 4, 2],  colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [0, 4, 11] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 5, 2] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
             ],
             // Arc 3: Dry Hands Midnight (late-night lounge turnaround)
             [
-                { name: 'Gm9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [4, 11, 0] },
-                { name: 'Cm9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 5] },
-                { name: 'F13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
-                { name: 'Bbmaj9',    bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 7, 4] },
-                { name: 'Ebmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [4, 9, 7] },
-                { name: 'Dm7',       bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
-                { name: 'Cm9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 2] },
-                { name: 'Bbmaj9',    bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [4, 11, 0] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 5] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 7, 4] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [4, 9, 7] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 2] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 2, 0] },
+            ],
+            // Arc 4: Brass Lamp Study (intimate vi9 neo-soul groove)
+            [
+                { name: 'vi9',       bassPc: 9, pcs: [9, 0, 4, 11], colorPcs: [4, 11, 0] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 5] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
+                { name: 'vi11',      bassPc: 9, pcs: [9, 0, 2, 4],  colorPcs: [2, 4, 0] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [7, 4, 9] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 4, 7] },
+            ],
+            // Arc 5: Porchlight Drizzle (stepwise descending jazz walk)
+            [
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [9, 4, 7] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [7, 2, 11] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 5] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 7, 4] },
+                { name: 'IVmaj9',    bassPc: 5, pcs: [5, 7, 9, 4],  colorPcs: [4, 7, 9] },
+                { name: 'iv6',       bassPc: 5, pcs: [5, 8, 0, 2],  colorPcs: [8, 2, 0] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [2, 4, 0] },
+                { name: 'I6/9',      bassPc: 0, pcs: [0, 4, 7, 9],  colorPcs: [9, 4, 7] },
+            ],
+            // Arc 6: Hearth Pedal Glow (warm sustained root with shifting upper Rhodes voicings)
+            [
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [2, 4, 7] },
+                { name: 'IVmaj9/1',  bassPc: 0, pcs: [0, 4, 7, 9],  colorPcs: [9, 4, 7] },
+                { name: 'V6/1',      bassPc: 0, pcs: [0, 2, 7, 11], colorPcs: [11, 7, 2] },
+                { name: 'Imaj9',     bassPc: 0, pcs: [4, 7, 11, 2], colorPcs: [4, 11, 2] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 5] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [11, 4, 0] },
+                { name: 'Vadd9',     bassPc: 7, pcs: [7, 9, 11, 2], colorPcs: [2, 9, 11] },
+            ],
+            // Arc 7: Velvet Nightcap (tender turnaround resolving softly to I6/9)
+            [
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [9, 4, 5] },
+                { name: 'V13sus4',   bassPc: 7, pcs: [7, 0, 4, 5],  colorPcs: [4, 2, 0] },
+                { name: 'iii7',      bassPc: 4, pcs: [4, 7, 11, 2], colorPcs: [11, 7, 2] },
+                { name: 'vi9',       bassPc: 9, pcs: [9, 11, 0, 4], colorPcs: [4, 0, 11] },
+                { name: 'ii9',       bassPc: 2, pcs: [2, 4, 5, 9],  colorPcs: [4, 9, 5] },
+                { name: 'iv6',       bassPc: 5, pcs: [5, 8, 0, 2],  colorPcs: [8, 2, 0] },
+                { name: 'Imaj9/5',   bassPc: 7, pcs: [7, 0, 4, 2],  colorPcs: [2, 4, 0] },
+                { name: 'I6/9',      bassPc: 0, pcs: [0, 4, 7, 9],  colorPcs: [9, 4, 7] },
             ],
         ],
         ostinatoPatterns: [
             [0, -1, -1, 2, -1, 1, -1, 3],
             [0, -1, 2, -1, -1, 1, 3, -1],
             [0, -1, -1, 1, -1, 2, -1, 0],
+            [0, -1, 1, -1, 3, -1, -1, 2],
+            [0, -1, -1, -1, 2, -1, 3, -1],
+            [0, 1, -1, -1, 2, -1, 1, -1],
+            [0, -1, 3, -1, -1, 2, -1, 1],
+            [0, -1, -1, 2, -1, -1, 1, 3],
         ],
     }),
 });
@@ -341,12 +556,65 @@ const CHAPTER_SPEC = {
     exhale:   { minBars: 8,  maxBars: 12, sub: 0.08, bass: 0.22, motif: 0.42, pad: 1.10, shimmer: 1.15, perc: 0.08, filter: 0.52, next: [['lock', 0.82], ['ignition', 0.18]] },
 };
 
-// Vibe-specific bass patterns (drumless cello pedal vs driving syncopated pizz vs swung upright jazz)
+// ── 6-Movement Macro Suite Director per Vibe (mapped cleanly onto the 4 3D Void Ambience visual profiles) ──
+const SUITE_MOVEMENTS = Object.freeze({
+    aperture: [
+        { id: 'soloMeadow',     visualSection: 'soloPiano',    minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',     ostBank: 'feltPiano',   density: 0.86, reverbScale: 1.00, delayScale: 0.92, tempoShift: 0.0,  clearingChance: 0.45 },
+        { id: 'celloBloom',     visualSection: 'celloBloom',   minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',     ostBank: 'feltPiano',   density: 0.96, reverbScale: 1.12, delayScale: 1.00, tempoShift: -0.6, clearingChance: 0.60 },
+        { id: 'harpFlow',       visualSection: 'arpeggioFlow', minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'harp',      ostBank: 'harp',        density: 1.00, reverbScale: 1.06, delayScale: 1.12, tempoShift: 0.8,  clearingChance: 0.55 },
+        { id: 'fluteCanopy',    visualSection: 'celloBloom',   minBars: 16, maxBars: 24, holdBars: 6, leadTimbre: 'feltPiano',   counterVoice: 'woodFlute', ostBank: 'nylonGuitar', density: 0.82, reverbScale: 1.18, delayScale: 1.08, tempoShift: -1.0, clearingChance: 0.70 },
+        { id: 'twilightVibes',  visualSection: 'arpeggioFlow', minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'warmVibes',   counterVoice: 'harp',      ostBank: 'kalimba',     density: 0.78, reverbScale: 1.15, delayScale: 1.18, tempoShift: -0.4, clearingChance: 0.75 },
+        { id: 'quietExhale',    visualSection: 'quietExhale',  minBars: 12, maxBars: 16, holdBars: 6, leadTimbre: 'nylonGuitar', counterVoice: 'warmVibes', ostBank: 'feltPiano',   density: 0.58, reverbScale: 1.24, delayScale: 1.15, tempoShift: -1.4, clearingChance: 0.85 },
+    ],
+    aether: [
+        { id: 'openingPiano',   visualSection: 'openingPiano',  minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',     ostBank: 'feltPiano',   density: 0.88, reverbScale: 1.00, delayScale: 0.96, tempoShift: 0.0,  clearingChance: 0.50 },
+        { id: 'stringSwell',    visualSection: 'stringSwell',   minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',     ostBank: 'feltPiano',   density: 0.95, reverbScale: 1.14, delayScale: 1.05, tempoShift: -0.5, clearingChance: 0.65 },
+        { id: 'harpNebula',     visualSection: 'openingPiano',  minBars: 12, maxBars: 20, holdBars: 6, leadTimbre: 'harp',        counterVoice: 'woodFlute', ostBank: 'harp',        density: 0.76, reverbScale: 1.20, delayScale: 1.22, tempoShift: -0.9, clearingChance: 0.75 },
+        { id: 'cinematicPeak',  visualSection: 'cinematicPeak', minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',     ostBank: 'feltPiano',   density: 1.04, reverbScale: 1.18, delayScale: 1.12, tempoShift: 0.8,  clearingChance: 0.80 },
+        { id: 'glassCathedral', visualSection: 'stringSwell',   minBars: 12, maxBars: 20, holdBars: 6, leadTimbre: 'warmVibes',   counterVoice: 'harp',      ostBank: 'feltPiano',   density: 0.72, reverbScale: 1.24, delayScale: 1.24, tempoShift: -1.2, clearingChance: 0.82 },
+        { id: 'endPoemFade',    visualSection: 'endPoemFade',   minBars: 12, maxBars: 16, holdBars: 6, leadTimbre: 'nylonGuitar', counterVoice: 'woodFlute', ostBank: 'harp',        density: 0.56, reverbScale: 1.26, delayScale: 1.20, tempoShift: -1.4, clearingChance: 0.88 },
+    ],
+    kinetic: [
+        { id: 'marimbaPulse',    visualSection: 'marimbaPulse',    minBars: 16, maxBars: 24, holdBars: 2, leadTimbre: 'marimba',     counterVoice: 'nylonGuitar', ostBank: 'nylonGuitar', density: 0.92, reverbScale: 0.96, delayScale: 0.95, tempoShift: 0.0,  clearingChance: 0.40 },
+        { id: 'fullCircuit',     visualSection: 'fullCircuit',     minBars: 16, maxBars: 28, holdBars: 2, leadTimbre: 'marimba',     counterVoice: 'kalimba',     ostBank: 'nylonGuitar', density: 1.02, reverbScale: 1.00, delayScale: 1.06, tempoShift: 1.0,  clearingChance: 0.55 },
+        { id: 'kalimbaInterlock',visualSection: 'marimbaPulse',    minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'kalimba',     counterVoice: 'nylonGuitar', ostBank: 'nylonGuitar', density: 0.88, reverbScale: 1.10, delayScale: 1.16, tempoShift: -0.8, clearingChance: 0.55 },
+        { id: 'guitarBreakdown', visualSection: 'guitarBreakdown', minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'nylonGuitar', counterVoice: 'cello',       ostBank: 'feltPiano',   density: 0.72, reverbScale: 1.18, delayScale: 1.12, tempoShift: -1.4, clearingChance: 0.78 },
+        { id: 'clockworkDrive',  visualSection: 'clockworkDrive',  minBars: 16, maxBars: 28, holdBars: 2, leadTimbre: 'marimba',     counterVoice: 'cello',       ostBank: 'nylonGuitar', density: 1.00, reverbScale: 1.04, delayScale: 1.04, tempoShift: 0.6,  clearingChance: 0.62 },
+        { id: 'cavernHalfTime',  visualSection: 'guitarBreakdown', minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'warmVibes',   counterVoice: 'nylonGuitar', ostBank: 'kalimba',     density: 0.68, reverbScale: 1.22, delayScale: 1.18, tempoShift: -1.2, clearingChance: 0.80 },
+    ],
+    solstice: [
+        { id: 'hearthGroove',   visualSection: 'hearthGroove',  minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'nylonGuitar', counterVoice: 'warmVibes',   ostBank: 'rhodes',      density: 0.90, reverbScale: 1.00, delayScale: 0.96, tempoShift: 0.0,  clearingChance: 0.45 },
+        { id: 'wetHandsPiano',  visualSection: 'wetHandsPiano', minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'feltPiano',   counterVoice: 'cello',       ostBank: 'rhodes',      density: 0.86, reverbScale: 1.08, delayScale: 1.02, tempoShift: -0.6, clearingChance: 0.55 },
+        { id: 'vibraphoneGlow', visualSection: 'wetHandsPiano', minBars: 12, maxBars: 20, holdBars: 4, leadTimbre: 'warmVibes',   counterVoice: 'nylonGuitar', ostBank: 'rhodes',      density: 0.82, reverbScale: 1.16, delayScale: 1.14, tempoShift: -0.8, clearingChance: 0.68 },
+        { id: 'guitarSway',     visualSection: 'guitarSway',    minBars: 16, maxBars: 24, holdBars: 4, leadTimbre: 'nylonGuitar', counterVoice: 'harp',        ostBank: 'rhodes',      density: 0.94, reverbScale: 1.04, delayScale: 1.06, tempoShift: 0.7,  clearingChance: 0.58 },
+        { id: 'porchlightHarp', visualSection: 'guitarSway',    minBars: 12, maxBars: 20, holdBars: 6, leadTimbre: 'feltPiano',   counterVoice: 'harp',        ostBank: 'feltPiano',   density: 0.74, reverbScale: 1.18, delayScale: 1.16, tempoShift: -1.0, clearingChance: 0.75 },
+        { id: 'midnightEmber',  visualSection: 'midnightEmber', minBars: 12, maxBars: 16, holdBars: 6, leadTimbre: 'warmVibes',   counterVoice: 'cello',       ostBank: 'rhodes',      density: 0.58, reverbScale: 1.24, delayScale: 1.18, tempoShift: -1.4, clearingChance: 0.85 },
+    ],
+});
+
+// Vibe-specific multi-book bass patterns (4 distinct variations per style so bass never feels like a 1-bar loop)
 const BASS_GRIDS = {
-    none:       [0, 0, 0, 0,        0, 0, 0, 0,     0, 0, 0, 0,     0, 0, 0, 0],
-    dronePulse: [0.80, 0, 0, 0,     0, 0, 0, 0,     0, 0, 0, 0,     0, 0, 0, 0],
-    syncopated: [0.92, 0, 0, 0.56,  0, 0, 0.70, 0,  0.86, 0, 0.52, 0, 0, 0, 0.64, 0],
-    warmGroove: [0.86, 0, 0, 0,     0, 0, 0.54, 0,  0.74, 0, 0, 0.40, 0, 0, 0.48, 0],
+    none: [
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    dronePulse: [
+        [0.80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0.78, 0, 0, 0, 0, 0, 0, 0, 0.52, 0, 0, 0, 0, 0, 0, 0],
+        [0.82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.44, 0, 0, 0],
+        [0.74, 0, 0, 0, 0, 0, 0.46, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    syncopated: [
+        [0.92, 0, 0, 0.56, 0, 0, 0.70, 0, 0.86, 0, 0.52, 0, 0, 0, 0.64, 0],
+        [0.90, 0, 0, 0, 0, 0, 0.66, 0, 0.82, 0, 0, 0, 0, 0, 0.56, 0],
+        [0.92, 0, 0.44, 0, 0, 0, 0.72, 0, 0, 0, 0.62, 0, 0.78, 0, 0, 0.46],
+        [0.88, 0, 0, 0.52, 0, 0, 0, 0, 0.84, 0, 0, 0.58, 0, 0, 0.60, 0],
+    ],
+    warmGroove: [
+        [0.86, 0, 0, 0, 0, 0, 0.54, 0, 0.74, 0, 0, 0.40, 0, 0, 0.48, 0],
+        [0.84, 0, 0, 0, 0, 0, 0, 0, 0.76, 0, 0, 0, 0, 0, 0.46, 0],
+        [0.88, 0, 0, 0.42, 0, 0, 0.58, 0, 0, 0, 0.66, 0, 0, 0, 0.44, 0],
+        [0.82, 0, 0, 0, 0, 0.44, 0, 0, 0.72, 0, 0, 0.48, 0, 0, 0, 0],
+    ],
 };
 
 
@@ -366,7 +634,7 @@ const PERMS_4 = (() => {
     return out;
 })();
 
-// ── Hand-Composed 4-Bar Themes per Vibe (Scale-Degree Motifs, Real Intervals & Phrasing) ──
+// ── 48 Hand-Composed 4-Bar Themes (12 per Vibe) for Combinatorial Antecedent/Consequent Pairing ──
 // Format: [bar0, bar1, bar2, bar3], each bar is a list of [step16 (0..15), scaleDeg (0..8), octShift (0|1), vel (0..1), durSteps]
 const COMPOSED_THEMES = {
     aperture: [
@@ -412,6 +680,48 @@ const COMPOSED_THEMES = {
             [[0, 2, 1, 0.76, 4], [4, 4, 1, 0.84, 4], [8, 5, 1, 0.88, 8]],
             [[0, 4, 1, 0.76, 6], [6, 2, 1, 0.68, 12]],
         ],
+        // Theme 6: Birch Shadow (reflective 6th -> 3rd sigh -> open breathing rest)
+        [
+            [[0, 5, 1, 0.74, 8], [8, 2, 1, 0.78, 8]],
+            [[4, 1, 1, 0.72, 6], [10, 2, 1, 0.70, 6]],
+            [[0, 4, 1, 0.80, 6], [6, 5, 1, 0.84, 6], [12, 4, 1, 0.76, 4]],
+            [[2, 2, 1, 0.72, 8], [10, 0, 1, 0.62, 10]],
+        ],
+        // Theme 7: Sunbeam Clearing (gentle syncopated offbeat bells)
+        [
+            [[4, 2, 1, 0.74, 6], [10, 4, 1, 0.82, 6]],
+            [[2, 5, 1, 0.80, 8], [12, 4, 1, 0.70, 6]],
+            [[4, 7, 1, 0.84, 6], [10, 5, 1, 0.78, 6]],
+            [[0, 4, 1, 0.76, 6], [8, 2, 1, 0.66, 10]],
+        ],
+        // Theme 8: Mossy Brook (flowing three-note ripples with calm pauses)
+        [
+            [[0, 0, 1, 0.70, 4], [4, 2, 1, 0.76, 4], [8, 4, 1, 0.82, 8]],
+            [[4, 5, 1, 0.80, 6], [10, 4, 1, 0.72, 6]],
+            [[0, 2, 1, 0.74, 4], [4, 1, 1, 0.72, 4], [8, 0, 1, 0.70, 8]],
+            [[4, 1, 1, 0.68, 6], [10, 2, 1, 0.66, 10]],
+        ],
+        // Theme 9: Cloud Observatory (high floating 9th descending gracefully)
+        [
+            [[0, 8, 1, 0.78, 8], [8, 7, 1, 0.82, 8]],
+            [[2, 5, 1, 0.78, 6], [8, 4, 1, 0.74, 8]],
+            [[0, 4, 1, 0.76, 6], [6, 5, 1, 0.84, 6], [12, 7, 1, 0.82, 4]],
+            [[2, 4, 1, 0.74, 8], [10, 2, 1, 0.64, 10]],
+        ],
+        // Theme 10: Raindrop Eaves (minimalist two-note questions & answers)
+        [
+            [[2, 4, 1, 0.72, 8], [12, 5, 1, 0.76, 4]],
+            [[4, 4, 1, 0.70, 10]],
+            [[2, 2, 1, 0.74, 8], [12, 4, 1, 0.80, 4]],
+            [[4, 2, 1, 0.68, 6], [10, 0, 1, 0.62, 10]],
+        ],
+        // Theme 11: Evening Lantern Walk (warm arch peaking on bar 2)
+        [
+            [[0, 1, 1, 0.70, 6], [6, 2, 1, 0.76, 6], [12, 4, 1, 0.80, 4]],
+            [[2, 5, 1, 0.82, 10]],
+            [[0, 4, 1, 0.78, 4], [4, 5, 1, 0.84, 4], [8, 7, 1, 0.86, 8]],
+            [[0, 5, 1, 0.78, 6], [6, 4, 1, 0.70, 6], [12, 0, 1, 0.62, 10]],
+        ],
     ],
     aether: [
         // Theme 0: Alpha Hymn (stately rising fifth -> warm bloom -> long breath)
@@ -456,6 +766,48 @@ const COMPOSED_THEMES = {
             [[3, 4, 1, 0.76, 14]],
             [[6, 0, 1, 0.64, 16]],
         ],
+        // Theme 6: Amethyst Drift (floating high fifth -> warm inner descent)
+        [
+            [[0, 7, 1, 0.76, 12], [11, 6, 1, 0.78, 10]],
+            [[4, 4, 1, 0.76, 14]],
+            [[0, 5, 1, 0.80, 10], [9, 4, 1, 0.78, 12]],
+            [[5, 2, 1, 0.70, 16]],
+        ],
+        // Theme 7: Distant Monolith (solemn low root rising slowly to 6th)
+        [
+            [[0, 0, 1, 0.72, 12], [10, 2, 1, 0.78, 10]],
+            [[4, 5, 1, 0.82, 14]],
+            [[2, 4, 1, 0.78, 10], [11, 2, 1, 0.74, 12]],
+            [[6, 1, 1, 0.68, 16]],
+        ],
+        // Theme 8: Nebula Bell (crystalline upper-register droplets with vast air)
+        [
+            [[3, 8, 1, 0.74, 12]],
+            [[0, 7, 1, 0.78, 10], [10, 4, 1, 0.72, 12]],
+            [[4, 5, 1, 0.80, 12]],
+            [[2, 4, 1, 0.72, 8], [10, 2, 1, 0.66, 14]],
+        ],
+        // Theme 9: Starlight Arch (graceful 3-note swell -> serene landing)
+        [
+            [[0, 2, 1, 0.72, 8], [7, 4, 1, 0.80, 8], [13, 5, 1, 0.84, 10]],
+            [[6, 4, 1, 0.76, 14]],
+            [[0, 1, 1, 0.72, 10], [9, 2, 1, 0.78, 12]],
+            [[5, 0, 1, 0.68, 16]],
+        ],
+        // Theme 10: Cosmic Tide (suspended 9th leaning into warm 3rd)
+        [
+            [[2, 1, 1, 0.74, 10], [11, 2, 1, 0.80, 12]],
+            [[5, 4, 1, 0.82, 14]],
+            [[0, 6, 1, 0.80, 10], [9, 5, 1, 0.76, 12]],
+            [[4, 4, 1, 0.72, 16]],
+        ],
+        // Theme 11: Horizon Silence (ultra-sparse contemplative shimmer)
+        [
+            [[4, 4, 1, 0.72, 14]],
+            [[8, 2, 1, 0.70, 14]],
+            [[2, 5, 1, 0.78, 12], [12, 4, 1, 0.72, 10]],
+            [[6, 0, 1, 0.64, 16]],
+        ],
     ],
     kinetic: [
         // Theme 0: Aria Math Interlock (3+3+2 hypnotic rosewood marimba syncopation)
@@ -465,14 +817,14 @@ const COMPOSED_THEMES = {
             [[0, 4, 1, 0.86, 3], [3, 5, 1, 0.80, 3], [6, 7, 1, 0.90, 4], [12, 5, 1, 0.78, 4]],
             [[0, 4, 1, 0.82, 4], [6, 2, 1, 0.74, 4], [10, 0, 1, 0.76, 6]],
         ],
-        // Theme 1: Piston Syncopation (buoyant Dorian bounce with breathing rests)
+        // Theme 1: Piston Syncopation (buoyant bounce with breathing rests)
         [
             [[0, 4, 1, 0.84, 3], [4, 2, 1, 0.76, 3], [8, 4, 1, 0.86, 3], [11, 6, 1, 0.82, 5]],
             [[2, 4, 1, 0.76, 4], [8, 2, 1, 0.72, 4], [14, 1, 1, 0.68, 3]],
             [[0, 0, 1, 0.84, 3], [3, 2, 1, 0.78, 3], [6, 4, 1, 0.90, 4], [10, 6, 1, 0.84, 4]],
             [[0, 4, 1, 0.80, 4], [6, 2, 1, 0.74, 4], [12, 0, 1, 0.78, 5]],
         ],
-        // Theme 2: Otherside Run (rising Dorian 6th arc -> warm melodic cascade)
+        // Theme 2: Otherside Run (rising minor-6th arc -> warm melodic cascade)
         [
             [[0, 2, 1, 0.78, 3], [3, 4, 1, 0.82, 3], [6, 5, 1, 0.88, 4], [10, 7, 1, 0.84, 6]],
             [[2, 5, 1, 0.80, 4], [8, 4, 1, 0.74, 4], [12, 2, 1, 0.72, 4]],
@@ -500,9 +852,51 @@ const COMPOSED_THEMES = {
             [[0, 5, 1, 0.84, 6], [10, 4, 1, 0.80, 6]],
             [[4, 2, 1, 0.76, 5], [10, 0, 1, 0.74, 6]],
         ],
+        // Theme 6: Copper Pendulum (hypnotic 5-step cross-rhythm marimba sway)
+        [
+            [[0, 2, 1, 0.80, 3], [5, 4, 1, 0.84, 3], [10, 6, 1, 0.82, 4]],
+            [[0, 4, 1, 0.78, 4], [6, 2, 1, 0.74, 4], [12, 3, 1, 0.76, 4]],
+            [[0, 5, 1, 0.84, 3], [5, 4, 1, 0.80, 3], [10, 2, 1, 0.78, 4]],
+            [[0, 0, 1, 0.76, 6], [8, 2, 1, 0.74, 6]],
+        ],
+        // Theme 7: Deepslate Echo (spacious half-time cavern bell phrasing)
+        [
+            [[0, 4, 1, 0.82, 5], [8, 3, 1, 0.78, 6]],
+            [[2, 2, 1, 0.74, 6], [10, 0, 1, 0.72, 6]],
+            [[0, 6, 1, 0.84, 5], [8, 4, 1, 0.80, 6]],
+            [[4, 2, 1, 0.76, 5], [10, 0, 1, 0.74, 6]],
+        ],
+        // Theme 8: Quartz Hopper (crisp offbeat kalimba/marimba interplay)
+        [
+            [[2, 0, 1, 0.78, 3], [6, 2, 1, 0.82, 3], [10, 4, 1, 0.86, 4]],
+            [[0, 3, 1, 0.78, 3], [4, 2, 1, 0.74, 4], [12, 1, 1, 0.72, 4]],
+            [[2, 4, 1, 0.84, 3], [6, 5, 1, 0.86, 3], [10, 7, 1, 0.88, 4]],
+            [[0, 5, 1, 0.80, 4], [6, 4, 1, 0.76, 4], [12, 2, 1, 0.72, 5]],
+        ],
+        // Theme 9: Torchlight Glide (smooth stepwise minor melody with warm air)
+        [
+            [[0, 7, 1, 0.84, 4], [4, 6, 1, 0.80, 4], [8, 4, 1, 0.82, 6]],
+            [[2, 3, 1, 0.76, 4], [8, 2, 1, 0.74, 6]],
+            [[0, 4, 1, 0.82, 4], [4, 3, 1, 0.78, 4], [8, 2, 1, 0.76, 6]],
+            [[2, 1, 1, 0.74, 4], [8, 0, 1, 0.74, 8]],
+        ],
+        // Theme 10: Observer Tick (playful syncopated 2-note cells)
+        [
+            [[0, 0, 1, 0.80, 2], [3, 4, 1, 0.84, 4], [10, 3, 1, 0.78, 4]],
+            [[2, 2, 1, 0.76, 3], [8, 0, 1, 0.74, 6]],
+            [[0, 2, 1, 0.82, 2], [3, 5, 1, 0.86, 4], [10, 4, 1, 0.80, 4]],
+            [[2, 3, 1, 0.78, 3], [8, 2, 1, 0.74, 6]],
+        ],
+        // Theme 11: Midnight Furnace (grounding low-register anchor)
+        [
+            [[0, 0, 1, 0.82, 4], [6, 2, 1, 0.78, 4], [12, 3, 1, 0.80, 4]],
+            [[4, 2, 1, 0.74, 6], [12, 0, 1, 0.72, 4]],
+            [[0, 4, 1, 0.84, 4], [6, 3, 1, 0.78, 4], [12, 2, 1, 0.76, 4]],
+            [[4, 0, 1, 0.76, 10]],
+        ],
     ],
     solstice: [
-        // Theme 0: Wet Hands Cascade (warm Bbmaj9 pickups & tender 9th resolutions)
+        // Theme 0: Wet Hands Cascade (warm pickups & tender 9th resolutions)
         [
             [[2, 1, 1, 0.72, 4], [6, 2, 1, 0.82, 4], [10, 4, 1, 0.86, 6]],
             [[2, 5, 1, 0.84, 6], [8, 4, 1, 0.74, 8]],
@@ -544,51 +938,233 @@ const COMPOSED_THEMES = {
             [[0, 5, 1, 0.78, 8], [10, 4, 1, 0.74, 8]],
             [[4, 2, 1, 0.70, 6], [12, 0, 1, 0.66, 8]],
         ],
+        // Theme 6: Amber Windowpane (warm upward major-7th stretch)
+        [
+            [[0, 1, 1, 0.74, 6], [8, 5, 1, 0.82, 8]],
+            [[2, 4, 1, 0.76, 6], [10, 3, 1, 0.72, 6]],
+            [[0, 2, 1, 0.76, 6], [8, 6, 1, 0.84, 8]],
+            [[2, 4, 1, 0.74, 6], [10, 2, 1, 0.68, 8]],
+        ],
+        // Theme 7: Tea Kettle Steam (unhurried swung triplets feel)
+        [
+            [[0, 3, 1, 0.74, 5], [6, 4, 1, 0.80, 5], [12, 3, 1, 0.74, 4]],
+            [[2, 2, 1, 0.72, 8], [12, 1, 1, 0.68, 4]],
+            [[0, 2, 1, 0.74, 5], [6, 3, 1, 0.80, 5], [12, 4, 1, 0.82, 4]],
+            [[4, 2, 1, 0.72, 6], [10, 0, 1, 0.68, 8]],
+        ],
+        // Theme 8: Hearthside Rhodes (neo-soul pickup into suspended 9th)
+        [
+            [[4, 2, 1, 0.76, 4], [8, 4, 1, 0.82, 8]],
+            [[2, 3, 1, 0.76, 6], [10, 2, 1, 0.70, 6]],
+            [[4, 5, 1, 0.82, 4], [8, 4, 1, 0.78, 6], [14, 3, 1, 0.72, 4]],
+            [[4, 1, 1, 0.72, 10]],
+        ],
+        // Theme 9: Golden Dusk (delicate pentatonic shimmer)
+        [
+            [[0, 4, 1, 0.74, 4], [6, 5, 1, 0.80, 6], [12, 4, 1, 0.74, 4]],
+            [[4, 2, 1, 0.72, 10]],
+            [[0, 3, 1, 0.76, 4], [6, 4, 1, 0.82, 6], [12, 2, 1, 0.74, 4]],
+            [[4, 0, 1, 0.68, 10]],
+        ],
+        // Theme 10: Candlelight Waltz-Sway (wide breathing 2-note sighs)
+        [
+            [[2, 6, 1, 0.78, 8], [10, 5, 1, 0.76, 6]],
+            [[4, 4, 1, 0.74, 10]],
+            [[2, 4, 1, 0.78, 8], [10, 3, 1, 0.74, 6]],
+            [[4, 2, 1, 0.70, 6], [12, 1, 1, 0.66, 8]],
+        ],
+        // Theme 11: Midnight Lantern (low velvet resolution)
+        [
+            [[0, 0, 1, 0.72, 6], [8, 2, 1, 0.78, 8]],
+            [[2, 3, 1, 0.76, 6], [10, 4, 1, 0.80, 6]],
+            [[0, 3, 1, 0.76, 6], [8, 2, 1, 0.74, 8]],
+            [[4, 1, 1, 0.70, 5], [10, 0, 1, 0.66, 9]],
+        ],
     ],
 };
 
-// ── 4-Bar Multi-Dynamic Acoustic Beat Charts (Ghost Notes + Bar-4 Turnarounds) ──
+// ── Multi-Book 4-Bar Acoustic Beat Charts (4 Distinct Books per Rhythmic Vibe) ──
 const GROOVE_BOOKS = {
-    kinetic: {
-        kick: [
-            [0.95, 0, 0, 0,   0, 0, 0.42, 0,   0.86, 0, 0, 0,   0, 0, 0.48, 0],
-            [0.95, 0, 0, 0,   0, 0, 0.46, 0,   0.88, 0, 0.34, 0, 0, 0, 0, 0],
-            [0.95, 0, 0, 0,   0, 0, 0.42, 0,   0.86, 0, 0, 0,   0, 0, 0.48, 0],
-            [0.95, 0, 0, 0,   0, 0, 0.50, 0,   0.84, 0, 0.38, 0, 0, 0.34, 0.52, 0],
-        ],
-        rim: [
-            [0, 0, 0, 0,   0.82, 0, 0, 0.24,   0, 0, 0, 0,   0.86, 0, 0, 0.22],
-            [0, 0, 0, 0,   0.82, 0, 0, 0.28,   0, 0.20, 0, 0, 0.88, 0, 0, 0],
-            [0, 0, 0, 0,   0.82, 0, 0, 0.24,   0, 0, 0, 0,   0.86, 0, 0, 0.26],
-            [0, 0, 0, 0,   0.84, 0, 0, 0.28,   0, 0, 0.34, 0, 0.88, 0, 0.38, 0.44],
-        ],
-        shaker: [
-            [0.58, 0, 0.28, 0,  0.52, 0, 0.32, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.36, 0],
-            [0.58, 0, 0.28, 0,  0.52, 0, 0.34, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.34, 0.20],
-            [0.58, 0, 0.28, 0,  0.52, 0, 0.32, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.36, 0],
-            [0.58, 0, 0.28, 0,  0.52, 0, 0.34, 0,  0.56, 0, 0.32, 0,  0.58, 0, 0.42, 0],
-        ],
-    },
-    solstice: {
-        kick: [
-            [0.88, 0, 0, 0,   0, 0, 0.44, 0,   0.76, 0, 0, 0,   0, 0, 0, 0],
-            [0.88, 0, 0, 0,   0, 0, 0.42, 0,   0.74, 0, 0, 0,   0, 0, 0.34, 0],
-            [0.88, 0, 0, 0,   0, 0, 0.46, 0,   0.78, 0, 0, 0,   0, 0, 0, 0],
-            [0.88, 0, 0, 0,   0, 0, 0.42, 0,   0.74, 0, 0.32, 0, 0, 0, 0.38, 0],
-        ],
-        rim: [
-            [0, 0, 0, 0,   0.74, 0, 0, 0,     0, 0, 0, 0,   0.78, 0, 0, 0.20],
-            [0, 0, 0, 0,   0.74, 0, 0, 0.18,  0, 0, 0, 0,   0.78, 0, 0, 0],
-            [0, 0, 0, 0,   0.74, 0, 0, 0,     0, 0, 0, 0,   0.78, 0, 0, 0.22],
-            [0, 0, 0, 0,   0.76, 0, 0, 0.22,  0, 0, 0, 0,   0.80, 0, 0.30, 0.36],
-        ],
-        shaker: [
-            [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
-            [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
-            [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
-            [0.44, 0, 0, 0,   0.38, 0, 0.30, 0,  0.42, 0, 0, 0,   0.44, 0, 0.34, 0],
-        ],
-    },
+    kinetic: [
+        // Book 0: Aria Pocket (signature driving cajon/rim/shaker)
+        {
+            name: 'ariaPocket',
+            kick: [
+                [0.95, 0, 0, 0,   0, 0, 0.42, 0,   0.86, 0, 0, 0,   0, 0, 0.48, 0],
+                [0.95, 0, 0, 0,   0, 0, 0.46, 0,   0.88, 0, 0.34, 0, 0, 0, 0, 0],
+                [0.95, 0, 0, 0,   0, 0, 0.42, 0,   0.86, 0, 0, 0,   0, 0, 0.48, 0],
+                [0.95, 0, 0, 0,   0, 0, 0.50, 0,   0.84, 0, 0.38, 0, 0, 0.34, 0.52, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.82, 0, 0, 0.24,   0, 0, 0, 0,   0.86, 0, 0, 0.22],
+                [0, 0, 0, 0,   0.82, 0, 0, 0.28,   0, 0.20, 0, 0, 0.88, 0, 0, 0],
+                [0, 0, 0, 0,   0.82, 0, 0, 0.24,   0, 0, 0, 0,   0.86, 0, 0, 0.26],
+                [0, 0, 0, 0,   0.84, 0, 0, 0.28,   0, 0, 0.34, 0, 0.88, 0, 0.38, 0.44],
+            ],
+            shaker: [
+                [0.58, 0, 0.28, 0,  0.52, 0, 0.32, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.36, 0],
+                [0.58, 0, 0.28, 0,  0.52, 0, 0.34, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.34, 0.20],
+                [0.58, 0, 0.28, 0,  0.52, 0, 0.32, 0,  0.56, 0, 0.28, 0,  0.54, 0, 0.36, 0],
+                [0.58, 0, 0.28, 0,  0.52, 0, 0.34, 0,  0.56, 0, 0.32, 0,  0.58, 0, 0.42, 0],
+            ],
+        },
+        // Book 1: Half-Time Cavern (spacious beat-3 backbeat for wide breathing room)
+        {
+            name: 'halfTimeCavern',
+            kick: [
+                [0.92, 0, 0, 0,   0, 0, 0, 0,      0, 0, 0.44, 0,   0, 0, 0, 0],
+                [0.92, 0, 0, 0,   0, 0, 0.36, 0,   0, 0, 0, 0,      0, 0, 0.40, 0],
+                [0.92, 0, 0, 0,   0, 0, 0, 0,      0, 0, 0.46, 0,   0, 0, 0, 0],
+                [0.92, 0, 0, 0,   0, 0, 0.42, 0,   0, 0, 0.38, 0,   0, 0, 0.48, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0, 0, 0, 0.22,      0.84, 0, 0, 0,   0, 0, 0.24, 0],
+                [0, 0, 0, 0,   0, 0, 0.20, 0,      0.84, 0, 0, 0.22, 0, 0, 0, 0],
+                [0, 0, 0, 0,   0, 0, 0, 0.24,      0.84, 0, 0, 0,   0, 0, 0.26, 0],
+                [0, 0, 0, 0,   0, 0, 0.22, 0,      0.86, 0, 0, 0.28, 0, 0.24, 0.36, 0],
+            ],
+            shaker: [
+                [0.48, 0, 0, 0,   0.42, 0, 0.24, 0,  0.48, 0, 0, 0,   0.44, 0, 0.28, 0],
+                [0.48, 0, 0, 0,   0.42, 0, 0.26, 0,  0.48, 0, 0.20, 0, 0.44, 0, 0.26, 0],
+                [0.48, 0, 0, 0,   0.42, 0, 0.24, 0,  0.48, 0, 0, 0,   0.44, 0, 0.28, 0],
+                [0.48, 0, 0, 0,   0.44, 0, 0.28, 0,  0.50, 0, 0.24, 0, 0.48, 0, 0.34, 0],
+            ],
+        },
+        // Book 2: Woodblock Syncopation (interlocking offbeat rim accents)
+        {
+            name: 'woodblockSync',
+            kick: [
+                [0.90, 0, 0, 0.42, 0, 0, 0, 0,     0.82, 0, 0, 0,   0, 0, 0.44, 0],
+                [0.90, 0, 0, 0,    0, 0, 0.48, 0,  0.80, 0, 0.36, 0, 0, 0, 0, 0],
+                [0.90, 0, 0, 0.44, 0, 0, 0, 0,     0.82, 0, 0, 0,   0, 0, 0.46, 0],
+                [0.90, 0, 0, 0.40, 0, 0, 0.44, 0,  0.84, 0, 0, 0.34, 0, 0, 0.50, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.74, 0, 0.28, 0,   0, 0, 0.30, 0,   0.78, 0, 0, 0.24],
+                [0, 0, 0.22, 0, 0.74, 0, 0, 0.26,  0, 0, 0.28, 0,   0.80, 0, 0.24, 0],
+                [0, 0, 0, 0,   0.74, 0, 0.30, 0,   0, 0, 0.30, 0,   0.78, 0, 0, 0.26],
+                [0, 0, 0.24, 0, 0.76, 0, 0.26, 0,  0, 0.28, 0, 0,   0.82, 0, 0.34, 0.38],
+            ],
+            shaker: [
+                [0.52, 0, 0.30, 0,  0, 0, 0.36, 0,   0.50, 0, 0.30, 0,  0, 0, 0.38, 0],
+                [0.52, 0, 0.28, 0,  0.34, 0, 0.34, 0, 0.50, 0, 0.28, 0, 0.34, 0, 0.36, 0],
+                [0.52, 0, 0.30, 0,  0, 0, 0.36, 0,   0.50, 0, 0.30, 0,  0, 0, 0.38, 0],
+                [0.52, 0, 0.30, 0,  0.38, 0, 0.36, 0, 0.52, 0, 0.32, 0, 0.42, 0, 0.42, 0],
+            ],
+        },
+        // Book 3: Brushed Circuit (ultra-soft steady motion for deep-focus flow)
+        {
+            name: 'brushedCircuit',
+            kick: [
+                [0.84, 0, 0, 0,   0, 0, 0, 0,      0.74, 0, 0, 0,   0, 0, 0, 0],
+                [0.84, 0, 0, 0,   0, 0, 0.38, 0,   0.74, 0, 0, 0,   0, 0, 0.36, 0],
+                [0.84, 0, 0, 0,   0, 0, 0, 0,      0.74, 0, 0, 0,   0, 0, 0, 0],
+                [0.84, 0, 0, 0,   0, 0, 0.40, 0,   0.76, 0, 0, 0,   0, 0, 0.42, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.64, 0, 0, 0,      0, 0, 0, 0,      0.68, 0, 0, 0],
+                [0, 0, 0, 0,   0.64, 0, 0, 0.20,   0, 0, 0, 0,      0.68, 0, 0, 0],
+                [0, 0, 0, 0,   0.64, 0, 0, 0,      0, 0, 0, 0,      0.68, 0, 0, 0.22],
+                [0, 0, 0, 0,   0.66, 0, 0, 0.22,   0, 0, 0, 0,      0.70, 0, 0.26, 0],
+            ],
+            shaker: [
+                [0.44, 0, 0.24, 0,  0.40, 0, 0.26, 0,  0.44, 0, 0.24, 0,  0.42, 0, 0.28, 0],
+                [0.44, 0, 0.24, 0,  0.40, 0, 0.26, 0,  0.44, 0, 0.24, 0,  0.42, 0, 0.28, 0],
+                [0.44, 0, 0.24, 0,  0.40, 0, 0.26, 0,  0.44, 0, 0.24, 0,  0.42, 0, 0.28, 0],
+                [0.44, 0, 0.24, 0,  0.42, 0, 0.28, 0,  0.44, 0, 0.26, 0,  0.46, 0, 0.32, 0],
+            ],
+        },
+    ],
+    solstice: [
+        // Book 0: Swung Hearth (classic laid-back Lantern pocket)
+        {
+            name: 'swungHearth',
+            kick: [
+                [0.88, 0, 0, 0,   0, 0, 0.44, 0,   0.76, 0, 0, 0,   0, 0, 0, 0],
+                [0.88, 0, 0, 0,   0, 0, 0.42, 0,   0.74, 0, 0, 0,   0, 0, 0.34, 0],
+                [0.88, 0, 0, 0,   0, 0, 0.46, 0,   0.78, 0, 0, 0,   0, 0, 0, 0],
+                [0.88, 0, 0, 0,   0, 0, 0.42, 0,   0.74, 0, 0.32, 0, 0, 0, 0.38, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.74, 0, 0, 0,     0, 0, 0, 0,   0.78, 0, 0, 0.20],
+                [0, 0, 0, 0,   0.74, 0, 0, 0.18,  0, 0, 0, 0,   0.78, 0, 0, 0],
+                [0, 0, 0, 0,   0.74, 0, 0, 0,     0, 0, 0, 0,   0.78, 0, 0, 0.22],
+                [0, 0, 0, 0,   0.76, 0, 0, 0.22,  0, 0, 0, 0,   0.80, 0, 0.30, 0.36],
+            ],
+            shaker: [
+                [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
+                [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
+                [0.44, 0, 0, 0,   0.38, 0, 0.26, 0,  0.42, 0, 0, 0,   0.40, 0, 0.28, 0],
+                [0.44, 0, 0, 0,   0.38, 0, 0.30, 0,  0.42, 0, 0, 0,   0.44, 0, 0.34, 0],
+            ],
+        },
+        // Book 1: Minimal Rim Whisper (sparse nocturnal jazz rim clicks & breath)
+        {
+            name: 'minimalRim',
+            kick: [
+                [0.82, 0, 0, 0,   0, 0, 0, 0,      0, 0, 0, 0,      0, 0, 0, 0],
+                [0.80, 0, 0, 0,   0, 0, 0, 0,      0.66, 0, 0, 0,   0, 0, 0, 0],
+                [0.82, 0, 0, 0,   0, 0, 0, 0,      0, 0, 0, 0,      0, 0, 0.30, 0],
+                [0.80, 0, 0, 0,   0, 0, 0.36, 0,   0.68, 0, 0, 0,   0, 0, 0, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.52, 0, 0, 0,     0, 0, 0, 0,      0.54, 0, 0, 0],
+                [0, 0, 0, 0,   0.52, 0, 0, 0,     0, 0, 0.24, 0,   0.54, 0, 0, 0],
+                [0, 0, 0, 0,   0.52, 0, 0, 0.18,  0, 0, 0, 0,      0.54, 0, 0, 0],
+                [0, 0, 0, 0,   0.54, 0, 0, 0,     0, 0, 0, 0,      0.58, 0, 0.24, 0],
+            ],
+            shaker: [
+                [0.36, 0, 0, 0,   0, 0, 0.22, 0,  0.34, 0, 0, 0,   0, 0, 0.24, 0],
+                [0.36, 0, 0, 0,   0, 0, 0.22, 0,  0.34, 0, 0, 0,   0.26, 0, 0.24, 0],
+                [0.36, 0, 0, 0,   0, 0, 0.22, 0,  0.34, 0, 0, 0,   0, 0, 0.24, 0],
+                [0.36, 0, 0, 0,   0, 0, 0.24, 0,  0.36, 0, 0, 0,   0.28, 0, 0.28, 0],
+            ],
+        },
+        // Book 2: Late-Night Brushes (gentle continuous brush sway, feather-light kick)
+        {
+            name: 'lateBrushes',
+            kick: [
+                [0.78, 0, 0, 0,   0, 0, 0.34, 0,   0, 0, 0, 0,      0, 0, 0.32, 0],
+                [0.78, 0, 0, 0,   0, 0, 0, 0,      0.70, 0, 0, 0,   0, 0, 0, 0],
+                [0.78, 0, 0, 0,   0, 0, 0.36, 0,   0, 0, 0, 0,      0, 0, 0.32, 0],
+                [0.78, 0, 0, 0,   0, 0, 0.34, 0,   0.72, 0, 0, 0,   0, 0, 0.36, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0, 0, 0, 0,        0, 0, 0, 0,      0.66, 0, 0, 0],
+                [0, 0, 0, 0,   0.62, 0, 0, 0,     0, 0, 0, 0,      0.66, 0, 0, 0.18],
+                [0, 0, 0, 0,   0, 0, 0, 0,        0, 0, 0, 0,      0.66, 0, 0, 0],
+                [0, 0, 0, 0,   0.64, 0, 0, 0.20,  0, 0, 0, 0,      0.70, 0, 0.26, 0],
+            ],
+            shaker: [
+                [0.48, 0, 0.22, 0,  0.42, 0, 0.28, 0,  0.46, 0, 0.22, 0,  0.44, 0, 0.30, 0],
+                [0.48, 0, 0.22, 0,  0.42, 0, 0.28, 0,  0.46, 0, 0.22, 0,  0.44, 0, 0.30, 0],
+                [0.48, 0, 0.22, 0,  0.42, 0, 0.28, 0,  0.46, 0, 0.22, 0,  0.44, 0, 0.30, 0],
+                [0.48, 0, 0.22, 0,  0.44, 0, 0.30, 0,  0.46, 0, 0.24, 0,  0.46, 0, 0.34, 0],
+            ],
+        },
+        // Book 3: Warm Two-Step (breezy porchlight groove with syncopated turnaround)
+        {
+            name: 'warmTwoStep',
+            kick: [
+                [0.86, 0, 0, 0,   0, 0, 0, 0,      0.72, 0, 0.38, 0, 0, 0, 0, 0],
+                [0.86, 0, 0, 0,   0, 0, 0.44, 0,   0.74, 0, 0, 0,    0, 0, 0, 0],
+                [0.86, 0, 0, 0,   0, 0, 0, 0,      0.72, 0, 0.40, 0, 0, 0, 0.32, 0],
+                [0.86, 0, 0, 0,   0, 0, 0.44, 0,   0.76, 0, 0, 0.32, 0, 0, 0.40, 0],
+            ],
+            rim: [
+                [0, 0, 0, 0,   0.72, 0, 0, 0.20,  0, 0, 0, 0,      0.76, 0, 0, 0],
+                [0, 0, 0, 0,   0.72, 0, 0, 0,     0, 0, 0.26, 0,   0.76, 0, 0, 0.22],
+                [0, 0, 0, 0,   0.72, 0, 0, 0.20,  0, 0, 0, 0,      0.76, 0, 0, 0],
+                [0, 0, 0, 0,   0.74, 0, 0, 0.24,  0, 0, 0.28, 0,   0.78, 0, 0.32, 0.34],
+            ],
+            shaker: [
+                [0.42, 0, 0, 0,   0.38, 0, 0.26, 0,  0.40, 0, 0, 0,   0.38, 0, 0.28, 0],
+                [0.42, 0, 0, 0,   0.38, 0, 0.28, 0,  0.40, 0, 0.20, 0, 0.38, 0, 0.28, 0],
+                [0.42, 0, 0, 0,   0.38, 0, 0.26, 0,  0.40, 0, 0, 0,   0.38, 0, 0.28, 0],
+                [0.42, 0, 0, 0,   0.40, 0, 0.30, 0,  0.42, 0, 0.22, 0, 0.42, 0, 0.32, 0],
+            ],
+        },
+    ],
 };
 
 // 128-point equal-power crossfade curves (sin / cos) for zero-seam Far-Hall Chamber Bed looping
@@ -774,9 +1350,10 @@ let _swellFiredForBar = -1;
 let _sessionStartedAt = Date.now();
 let _lastSliderBumpAt = 0;
 
-// OST Composer Brain State (Multi-Arc Harmonies, Antecedent-Consequent Phrasing & Ostinato Rotation)
+// OST Composer Brain State (Multi-Arc Harmonies, Suite Movements, C418 Clearings & Combinatorial Phrasing)
 let _arcIdx = 0;
 let _arcStepIdx = 0;
+let _arcHistory = [0];
 let _activeChord = null;
 let _nextChordBar = 0;
 let _ostinatoIdx = 0;
@@ -795,6 +1372,26 @@ const REDSTONE_SECTIONS = ['marimbaPulse', 'fullCircuit', 'guitarBreakdown', 'cl
 let _redstoneSectionIdx = 0;
 const LANTERN_SECTIONS = ['hearthGroove', 'wetHandsPiano', 'guitarSway', 'midnightEmber'];
 let _lanternSectionIdx = 0;
+
+// Macro Suite Movement Director, C418 Clearings, Related-Key Drift & Multi-Book Rotation
+let _movementIdx = 0;
+let _movementEndBar = 16;
+let _movementHistory = [0];
+let _movementsVisitedCount = 1;
+let _clearingBarsRemaining = 0;
+let _clearingLength = 0;
+let _clearingsCount = 0;
+let _clearingTotalBars = 0;
+let _tonalRegionIdx = 0;
+let _tonalShiftsCount = 0;
+let _themeAIdx = 0;
+let _themeBIdx = 0;
+let _themeHistory = [0];
+let _hybridPhrasesCount = 0;
+let _grooveBookIdx = 0;
+let _bassBookIdx = 0;
+let _macroTempoShiftBpm = 0;
+let _wetDipUntil = 0;
 
 // Long-session iOS/WebKit stability state (zero leaks, zero param-timeline bloat, stall self-heal)
 let _paramLast = Object.create(null);
@@ -836,7 +1433,7 @@ function _rootHz() {
 }
 
 function _stepSecs() {
-    const bpm = clamp(_vibe().bpm + _tempoOffsetBpm, 48, 136);
+    const bpm = clamp(_vibe().bpm + _tempoOffsetBpm + _macroTempoShiftBpm, 48, 136);
     return 60 / bpm / 4;
 }
 
@@ -1016,18 +1613,199 @@ function _voiceLeadChord(targetPcs, rootMidi, prevVoicing) {
     return bestVoices;
 }
 
+function _activeMovement(vibeId = _vibeId) {
+    const list = SUITE_MOVEMENTS[vibeId] || SUITE_MOVEMENTS.aperture;
+    return list[_movementIdx % list.length] || list[0];
+}
+
+function _activeTonalRegion(vibe = _vibe()) {
+    const list = vibe && Array.isArray(vibe.tonalRegions) ? vibe.tonalRegions : null;
+    if (!list || !list.length) {
+        return { cofIdx: vibe ? vibe.bedRootCofIdx : 0, label: 'Home' };
+    }
+    return list[_tonalRegionIdx % list.length] || list[0];
+}
+
+function _syncVisualSectionFromMovement() {
+    const mov = _activeMovement();
+    if (!mov || !mov.visualSection) return;
+    if (_vibeId === 'aperture') {
+        const idx = OVERWORLD_SECTIONS.indexOf(mov.visualSection);
+        if (idx >= 0) _overworldSectionIdx = idx;
+    } else if (_vibeId === 'aether') {
+        const idx = END_SECTIONS.indexOf(mov.visualSection);
+        if (idx >= 0) _endSectionIdx = idx;
+    } else if (_vibeId === 'kinetic') {
+        const idx = REDSTONE_SECTIONS.indexOf(mov.visualSection);
+        if (idx >= 0) _redstoneSectionIdx = idx;
+    } else if (_vibeId === 'solstice') {
+        const idx = LANTERN_SECTIONS.indexOf(mov.visualSection);
+        if (idx >= 0) _lanternSectionIdx = idx;
+    }
+}
+
+function _selectNextPhraseThemes(vibeId = _vibeId) {
+    const pool = COMPOSED_THEMES[vibeId];
+    if (!Array.isArray(pool) || !pool.length) {
+        _themeAIdx = 0;
+        _themeBIdx = 0;
+        return;
+    }
+    if (_phrasesCompleted === 0 || pool.length === 1) {
+        _themeAIdx = 0;
+        _themeBIdx = 0;
+        _themeHistory = [0];
+        return;
+    }
+    const recentA = _themeHistory.slice(-3);
+    const candA = [];
+    for (let i = 0; i < pool.length; i++) {
+        if (!recentA.includes(i)) candA.push(i);
+    }
+    const pickA = candA.length ? candA[Math.floor(_rng() * candA.length)] : ((_themeAIdx + 1) % pool.length);
+    let pickB = pickA;
+    // 35% intact 4-bar theme, 65% combinatorial A(bars 0-1) + B(bars 2-3) antecedent/consequent pairing
+    if (pool.length >= 2 && _rng() < 0.65) {
+        const recentB = _themeHistory.slice(-2);
+        const candB = [];
+        for (let i = 0; i < pool.length; i++) {
+            if (i !== pickA && !recentB.includes(i)) candB.push(i);
+        }
+        if (candB.length) {
+            pickB = candB[Math.floor(_rng() * candB.length)];
+        } else {
+            pickB = (pickA + 1 + Math.floor(_rng() * (pool.length - 1))) % pool.length;
+        }
+        _hybridPhrasesCount += 1;
+    }
+    _themeAIdx = pickA;
+    _themeBIdx = pickB;
+    _themeHistory.push(pickA);
+    if (pickB !== pickA) _themeHistory.push(pickB);
+    if (_themeHistory.length > 5) _themeHistory = _themeHistory.slice(-5);
+}
+
+function _maybeDriftTonalRegion(vibe = _vibe(), inFlowPlateau = false) {
+    if (!vibe) return false;
+    // Strictly key-lock whenever a custom Far-Hall audio bed is loaded for this vibe
+    if (_isCustomBedActive(vibe.id)) {
+        _tonalRegionIdx = 0;
+        if (_cofIndex !== vibe.bedRootCofIdx) {
+            _cofIndex = vibe.bedRootCofIdx;
+            _voicingMidi = _voiceLeadChord((_activeChord || vibe.arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
+        }
+        return false;
+    }
+    const regions = vibe.tonalRegions;
+    if (!Array.isArray(regions) || regions.length < 2) return false;
+    const driftChance = inFlowPlateau ? 0.34 : 0.48;
+    if (_rng() >= driftChance) return false;
+
+    // Gentle gravitational pull home when away, otherwise weighted drift to a closely related key
+    let nextIdx = _tonalRegionIdx;
+    if (_tonalRegionIdx !== 0 && _rng() < 0.38) {
+        nextIdx = 0;
+    } else {
+        let totalW = 0;
+        for (let i = 0; i < regions.length; i++) {
+            if (i !== _tonalRegionIdx) totalW += (regions[i].weight || 0.25);
+        }
+        let r = _rng() * totalW;
+        for (let i = 0; i < regions.length; i++) {
+            if (i === _tonalRegionIdx) continue;
+            r -= (regions[i].weight || 0.25);
+            if (r <= 0) { nextIdx = i; break; }
+        }
+    }
+    if (nextIdx === _tonalRegionIdx) return false;
+    _tonalRegionIdx = nextIdx;
+    _cofIndex = regions[nextIdx].cofIdx;
+    _tonalShiftsCount += 1;
+    _voicingMidi = _voiceLeadChord((_activeChord || vibe.arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
+    return true;
+}
+
+function _advanceSuiteMovement(bar, inFlowPlateau = false) {
+    const vibe = _vibe();
+    const list = SUITE_MOVEMENTS[vibe.id] || SUITE_MOVEMENTS.aperture;
+    const recent = _movementHistory.slice(-2);
+    const cands = [];
+    for (let i = 0; i < list.length; i++) {
+        if (!recent.includes(i)) cands.push(i);
+    }
+    const nextIdx = cands.length ? cands[Math.floor(_rng() * cands.length)] : ((_movementIdx + 1) % list.length);
+    _movementIdx = nextIdx;
+    _movementHistory.push(nextIdx);
+    if (_movementHistory.length > 4) _movementHistory = _movementHistory.slice(-4);
+    _movementsVisitedCount += 1;
+
+    const mov = _activeMovement(vibe.id);
+    const span = mov.minBars + Math.floor(_rng() * (mov.maxBars - mov.minBars + 1));
+    _movementEndBar = bar + span;
+    _syncVisualSectionFromMovement();
+
+    // Subtle macro tempo breathing (±1.4 BPM) across movements (restrained during active solving)
+    _macroTempoShiftBpm = inFlowPlateau
+        ? clamp((mov.tempoShift || 0) * 0.45, -0.8, 0.8)
+        : clamp(mov.tempoShift || 0, -2.0, 2.0);
+
+    // Open each new movement on a fresh curated harmonic arc so movements feel like distinct pieces in a suite
+    if (Array.isArray(vibe.arcs) && vibe.arcs.length > 1) {
+        _arcStepIdx = 0;
+        _arcIdx = _pickArcWeighted(vibe, _arcIdx % vibe.arcs.length);
+        _arcsVisitedCount += 1;
+    }
+
+    // Staggered rotation of ostinato, bass book & groove book across movements
+    if (Array.isArray(vibe.ostinatoPatterns) && vibe.ostinatoPatterns.length > 1) {
+        _ostinatoIdx = (_ostinatoIdx + 1 + Math.floor(_rng() * (vibe.ostinatoPatterns.length - 1))) % vibe.ostinatoPatterns.length;
+    }
+    const bassBooks = BASS_GRIDS[vibe.bassStyle];
+    if (Array.isArray(bassBooks) && bassBooks.length > 1) {
+        _bassBookIdx = (_bassBookIdx + 1 + Math.floor(_rng() * (bassBooks.length - 1))) % bassBooks.length;
+    }
+    const grooveBooks = GROOVE_BOOKS[vibe.id];
+    if (Array.isArray(grooveBooks) && grooveBooks.length > 1) {
+        _grooveBookIdx = (_grooveBookIdx + 1 + Math.floor(_rng() * (grooveBooks.length - 1))) % grooveBooks.length;
+    }
+
+    // Gentle related-key modulation when no custom Far-Hall bed is loaded
+    _maybeDriftTonalRegion(vibe, inFlowPlateau);
+    return mov;
+}
+
+function _maybeStartClearing(mov, inFlowPlateau = false) {
+    if (_barCount < 12) return 0;
+    const baseChance = (mov && mov.clearingChance != null) ? mov.clearingChance : 0.55;
+    const effChance = inFlowPlateau ? baseChance * 0.72 : baseChance;
+    if (_rng() >= effChance) return 0;
+
+    // Natural C418 breathing pause: 4-8 bars in ambient vibes, 2-4 bars in Kinetic or active solving
+    const shortBreath = (_vibeId === 'kinetic') || inFlowPlateau;
+    const len = shortBreath
+        ? (2 + Math.floor(_rng() * 3))
+        : (4 + Math.floor(_rng() * 5));
+    _clearingBarsRemaining = len;
+    _clearingLength = len;
+    _clearingsCount += 1;
+    _clearingTotalBars += len;
+    return len;
+}
+
 function _pickArcWeighted(vibe, prevArcIdx) {
     const arcs = vibe.arcs;
     if (!Array.isArray(arcs) || !arcs.length) return 0;
     if (arcs.length === 1) return 0;
+    const recent = arcs.length > 3 ? _arcHistory.slice(-2) : [prevArcIdx];
     const candidates = [];
     for (let i = 0; i < arcs.length; i++) {
-        if (i !== prevArcIdx) candidates.push(i);
+        if (i !== prevArcIdx && !recent.includes(i)) candidates.push(i);
     }
-    if (_chapter === 'peak' || _chapter === 'ascent') {
-        return candidates[Math.floor(_rng() * candidates.length)];
-    }
-    return candidates[Math.floor(_rng() * candidates.length)];
+    const pool = candidates.length ? candidates : arcs.map((_, i) => i).filter((i) => i !== prevArcIdx);
+    const chosen = pool[Math.floor(_rng() * pool.length)];
+    _arcHistory.push(chosen);
+    if (_arcHistory.length > 4) _arcHistory = _arcHistory.slice(-4);
+    return chosen;
 }
 
 function _advanceArcChord() {
@@ -1042,8 +1820,8 @@ function _advanceArcChord() {
         _arcIdx = _pickArcWeighted(v, _arcIdx % arcs.length);
         arc = arcs[_arcIdx];
         _arcsVisitedCount += 1;
-        if (Array.isArray(v.ostinatoPatterns) && v.ostinatoPatterns.length) {
-            _ostinatoIdx = (_ostinatoIdx + 1 + Math.floor(_rng() * v.ostinatoPatterns.length)) % v.ostinatoPatterns.length;
+        if (Array.isArray(v.ostinatoPatterns) && v.ostinatoPatterns.length > 1) {
+            _ostinatoIdx = (_ostinatoIdx + 1 + Math.floor(_rng() * (v.ostinatoPatterns.length - 1))) % v.ostinatoPatterns.length;
         }
     }
     const target = arc[_arcStepIdx];
@@ -1067,14 +1845,13 @@ function _advanceChapter(bar) {
     _chapterStartBar = bar;
     const span = nextSpec.minBars + Math.floor(_rng() * (nextSpec.maxBars - nextSpec.minBars + 1));
     _chapterEndBar = bar + span;
-
-    // Each vibe stays locked to its signature key (F Maj / D Maj / E Min / Bb Maj)
     return _chapter;
 }
 
-// Seed initial harmonic arc & voice-leading state cleanly
+// Seed initial harmonic arc, movement span & voice-leading state cleanly
 _activeChord = _vibe().arcs[0][0];
 _arcStepIdx = 1;
+_movementEndBar = _activeMovement().minBars;
 _voicingMidi = _voiceLeadChord(_activeChord.pcs, _rootMidi(), _voicingMidi);
 
 function _zoneForSlider(v) {
@@ -2519,6 +3296,82 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
             return;
         }
 
+        if (timbre === 'warmVibes') {
+            _instruments.playZoneNote({
+                bank: 'warmVibes',
+                midi: mMidi,
+                time: t,
+                dur: durOverride || 2.8,
+                vel: vNorm,
+                amp: 0.118 * ampMul,
+                atk: clamp(0.011 * softness, 0.009, 0.048),
+                rel: 1.25,
+                pan: clamp(panPos * 1.5, -0.64, 0.64),
+                lpFreq: (1620 + filterOpen * 780) / Math.pow(softness, 0.3),
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.86,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.24,
+                    rev: _reverbSend,
+                    revGain: 0.32,
+                    del: _delaySend,
+                    delGain: 0.15,
+                },
+            });
+            return;
+        }
+
+        if (timbre === 'kalimba') {
+            _instruments.playZoneNote({
+                bank: 'kalimba',
+                midi: mMidi,
+                time: t,
+                dur: durOverride || 1.45,
+                vel: vNorm,
+                amp: 0.114 * ampMul,
+                atk: clamp(0.009 * softness, 0.007, 0.042),
+                rel: 0.62,
+                pan: clamp(panPos * 1.6, -0.64, 0.64),
+                lpFreq: (1680 + filterOpen * 820) / Math.pow(softness, 0.3),
+                destinations: {
+                    dry: _midBus || _duckBus,
+                    dryGain: 0.88,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.26,
+                    rev: _reverbSend,
+                    revGain: 0.24,
+                    del: _delaySend,
+                    delGain: 0.14,
+                },
+            });
+            return;
+        }
+
+        if (timbre === 'woodFlute' && typeof _instruments.playWoodFluteNote === 'function') {
+            _instruments.playWoodFluteNote({
+                midi: mMidi,
+                time: t,
+                dur: durOverride || 2.6,
+                vel: vNorm * 0.86,
+                amp: 0.092 * ampMul,
+                pan: clamp(panPos * 1.4, -0.58, 0.58),
+                lpFreq: (1320 + filterOpen * 480) / Math.pow(softness, 0.25),
+                softness,
+                destinations: {
+                    dry: _farBus || _midBus || _duckBus,
+                    dryGain: 0.76,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.20,
+                    rev: _reverbSend,
+                    revGain: 0.36,
+                    del: _delaySend,
+                    delGain: 0.14,
+                },
+            });
+            return;
+        }
+
         if (timbre === 'vintageRhodes') {
             // Warm nylon guitar melody over Lantern Rhodes chords (kept in natural woody register)
             _instruments.playZoneNote({
@@ -2565,14 +3418,15 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
     car.stop(t + (durOverride || 1.1) + 0.05);
 }
 
-/** Left-Hand Broken-Chord Ostinato Voice (cradles the 4-voice voice-led inner harmony). */
-function _schedOstinatoVoice(ac, time, midi, dur, vel, panPos, vibe, filterOpen = 0.7, softness = 1.0) {
+/** Left-Hand Broken-Chord Ostinato Voice (cradles the 4-voice voice-led inner harmony across warm acoustic banks). */
+function _schedOstinatoVoice(ac, time, midi, dur, vel, panPos, vibe, filterOpen = 0.7, softness = 1.0, ostBankOverride = null) {
     if (!_instruments) return;
     const t = Math.max(ac.currentTime + 0.004, time);
     const vNorm = clamp(vel, 0.05, 1.0);
     const soft = clamp(softness, 1.0, 4.5);
 
-    if (vibe.id === 'solstice') {
+    const useRhodes = ostBankOverride === 'rhodes' || (!ostBankOverride && vibe.id === 'solstice');
+    if (useRhodes) {
         _instruments.playRhodesNote({
             midi: _foldMidiRange(midi, 48, 66),
             time: t,
@@ -2595,57 +3449,56 @@ function _schedOstinatoVoice(ac, time, midi, dur, vel, panPos, vibe, filterOpen 
     }
 
     const owArpGuitar = (vibe.id === 'aperture' && OVERWORLD_SECTIONS[_overworldSectionIdx] === 'arpeggioFlow');
-    const bank = (vibe.id === 'kinetic' || owArpGuitar) ? 'nylonGuitar' : 'feltPiano';
+    const validBanks = ['feltPiano', 'nylonGuitar', 'harp', 'kalimba', 'warmVibes'];
+    const bank = (ostBankOverride && validBanks.includes(ostBankOverride))
+        ? ostBankOverride
+        : ((vibe.id === 'kinetic' || owArpGuitar) ? 'nylonGuitar' : 'feltPiano');
+    const isWarmBody = (bank === 'nylonGuitar' || bank === 'kalimba' || bank === 'warmVibes');
     _instruments.playZoneNote({
         bank,
         midi: _foldMidiRange(midi, 48, 66),
         time: t,
         dur: clamp(dur, 0.45, 1.9),
         vel: vNorm,
-        amp: 0.044,
+        amp: bank === 'harp' ? 0.042 : (bank === 'kalimba' ? 0.040 : 0.044),
         atk: clamp(0.014 * soft, 0.010, 0.055),
-        rel: 0.56,
+        rel: bank === 'harp' ? 0.82 : 0.56,
         pan: panPos,
         lpFreq: (1350 + filterOpen * 750) / Math.pow(soft, 0.3),
         destinations: {
             dry: _midBus || _duckBus,
             dryGain: 0.88,
-            body: bank === 'nylonGuitar' ? _bodyWarmSend : _bodyPianoSend,
+            body: isWarmBody ? _bodyWarmSend : _bodyPianoSend,
             bodyGain: 0.20,
             rev: _reverbSend,
-            revGain: 0.18,
+            revGain: bank === 'harp' ? 0.24 : 0.18,
             del: _delaySend,
             delGain: 0.06,
         },
     });
 }
 
-/** Lyrical Call-and-Response Counter-Voice (Solo Legato Cello / Nylon Guitar singing inside melody rests). */
-function _scheduleCounterPhrase(ac, time, stepSecs, ensemble, filterOpen, level, isCadenceEcho = false) {
+/** Lyrical Call-and-Response Counter-Voice (Solo Legato Cello / Wood Flute / Harp / Vibraphone / Kalimba / Nylon Guitar). */
+function _scheduleCounterPhrase(ac, time, stepSecs, ensemble, filterOpen, level, isCadenceEcho = false, counterVoice = null) {
     if (!_instruments || !_voicingMidi || _voicingMidi.length < 3) return;
     const octBoost = ensemble === 'chamberStrings' ? 12 : 0;
+    const voice = counterVoice || ((ensemble === 'feltChamber' || ensemble === 'chamberStrings') ? 'cello' : 'nylonGuitar');
 
-    if (isCadenceEcho) {
-        const sighPc = (_activeChord && _activeChord.pcs && _activeChord.pcs[0] != null) ? _activeChord.pcs[0] : 0;
-        let sighMidi = _rootMidi() + sighPc;
-        while (sighMidi < 48) sighMidi += 12;
-        while (sighMidi > 62) sighMidi -= 12;
-        sighMidi += octBoost;
-        const tEcho = time + stepSecs * 1.5 + (_rng() - 0.5) * 0.008;
-        if (ensemble === 'feltChamber' || ensemble === 'chamberStrings') {
+    const playSingleCounter = (midi, fromMidi, startTime, durS, velVal, panVal) => {
+        if (voice === 'cello') {
             _instruments.playZoneNote({
                 bank: 'celloBowed',
-                midi: sighMidi,
-                fromMidi: _lastSoloMidi != null ? _lastSoloMidi : sighMidi + 2,
+                midi,
+                fromMidi: fromMidi != null ? fromMidi : midi + 2,
                 glideSecs: 0.075,
-                time: tEcho,
-                dur: stepSecs * 5.4,
-                vel: level * 0.78,
-                amp: 0.074,
-                atk: 0.22,
-                rel: 0.95,
-                pan: 0.26,
-                lpFreq: 1250 + filterOpen * 1100,
+                time: startTime,
+                dur: durS,
+                vel: velVal,
+                amp: isCadenceEcho ? 0.074 : 0.084,
+                atk: 0.20,
+                rel: 0.90,
+                pan: panVal,
+                lpFreq: 1300 + filterOpen * 1150,
                 loop: true,
                 delayedVibrato: true,
                 destinations: {
@@ -2657,31 +3510,91 @@ function _scheduleCounterPhrase(ac, time, stepSecs, ensemble, filterOpen, level,
                     revGain: 0.26,
                 },
             });
-            _lastSoloMidi = sighMidi;
-        } else {
+            _lastSoloMidi = midi;
+            return;
+        }
+        if (voice === 'woodFlute' && typeof _instruments.playWoodFluteNote === 'function') {
+            _instruments.playWoodFluteNote({
+                midi: _foldMidiRange(midi + 12, 62, 77),
+                time: startTime,
+                dur: Math.max(1.4, durS),
+                vel: velVal * 0.82,
+                amp: 0.078,
+                pan: panVal,
+                lpFreq: 1350 + filterOpen * 450,
+                softness: 1.25,
+                destinations: {
+                    dry: _farBus || _midBus || _duckBus,
+                    dryGain: 0.72,
+                    body: _bodyWarmSend,
+                    bodyGain: 0.20,
+                    rev: _reverbSend,
+                    revGain: 0.36,
+                    del: _delaySend,
+                    delGain: 0.14,
+                },
+            });
+            return;
+        }
+        if (voice === 'harp' || voice === 'warmVibes' || voice === 'kalimba') {
+            const folded = _foldMidiRange(midi + 12, 57, 76);
             _instruments.playZoneNote({
-                bank: 'nylonGuitar',
-                midi: sighMidi + 12,
-                time: tEcho,
-                dur: 1.8,
-                vel: level * 0.72,
-                amp: 0.068,
-                atk: 0.010,
-                rel: 0.85,
-                pan: 0.28,
-                lpFreq: 1950 + filterOpen * 1300,
+                bank: voice,
+                midi: folded,
+                time: startTime,
+                dur: Math.max(1.5, durS),
+                vel: velVal * 0.78,
+                amp: voice === 'kalimba' ? 0.068 : 0.072,
+                atk: 0.012,
+                rel: voice === 'kalimba' ? 0.65 : 1.05,
+                pan: panVal,
+                lpFreq: 1550 + filterOpen * 850,
                 destinations: {
                     dry: _midBus || _duckBus,
                     dryGain: 0.76,
-                    body: _bodyWarmSend,
-                    bodyGain: 0.24,
+                    body: voice === 'harp' ? _bodyPianoSend : _bodyWarmSend,
+                    bodyGain: 0.22,
                     rev: _reverbSend,
-                    revGain: 0.26,
+                    revGain: 0.32,
                     del: _delaySend,
-                    delGain: 0.10,
+                    delGain: 0.14,
                 },
             });
+            return;
         }
+        // Default: intimate Nylon Guitar answer
+        _instruments.playZoneNote({
+            bank: 'nylonGuitar',
+            midi: _foldMidiRange(midi + 12, 55, 76),
+            time: startTime,
+            dur: Math.max(1.5, durS),
+            vel: velVal * 0.76,
+            amp: isCadenceEcho ? 0.068 : 0.075,
+            atk: 0.010,
+            rel: 0.80,
+            pan: panVal,
+            lpFreq: 1950 + filterOpen * 1250,
+            destinations: {
+                dry: _midBus || _duckBus,
+                dryGain: 0.78,
+                body: _bodyWarmSend,
+                bodyGain: 0.24,
+                rev: _reverbSend,
+                revGain: 0.26,
+                del: _delaySend,
+                delGain: 0.10,
+            },
+        });
+    };
+
+    if (isCadenceEcho) {
+        const sighPc = (_activeChord && _activeChord.pcs && _activeChord.pcs[0] != null) ? _activeChord.pcs[0] : 0;
+        let sighMidi = _rootMidi() + sighPc;
+        while (sighMidi < 48) sighMidi += 12;
+        while (sighMidi > 62) sighMidi -= 12;
+        sighMidi += octBoost;
+        const tEcho = time + stepSecs * 1.5 + (_rng() - 0.5) * 0.008;
+        playSingleCounter(sighMidi, _lastSoloMidi, tEcho, stepSecs * 5.4, level * 0.78, 0.26);
         return;
     }
 
@@ -2689,103 +3602,68 @@ function _scheduleCounterPhrase(ac, time, stepSecs, ensemble, filterOpen, level,
     const pB = _voicingMidi[2] + octBoost;
     const tA = time + stepSecs * 1.5 + (_rng() - 0.5) * 0.008;
     const tB = time + stepSecs * 5.0 + (_rng() - 0.5) * 0.008;
+    playSingleCounter(pA, _lastSoloMidi != null ? _lastSoloMidi : pA - 2, tA, stepSecs * 3.8, level, -0.26);
+    playSingleCounter(pB, pA, tB, stepSecs * 4.5, level * 0.90, 0.24);
+}
 
-    if (ensemble === 'feltChamber' || ensemble === 'chamberStrings') {
-        const fromA = _lastSoloMidi != null ? _lastSoloMidi : pA - 2;
-        _instruments.playZoneNote({
-            bank: 'celloBowed',
-            midi: pA,
-            fromMidi: fromA,
-            glideSecs: 0.072,
-            time: tA,
-            dur: stepSecs * 3.8,
-            vel: level,
-            amp: 0.088,
-            atk: 0.18,
-            rel: 0.65,
-            pan: -0.26,
-            lpFreq: 1350 + filterOpen * 1250,
-            loop: true,
-            delayedVibrato: true,
-            destinations: {
-                dry: _farBus || _neuralAmBus || _duckBus,
-                dryGain: 0.72,
-                body: _bodyStringSend,
-                bodyGain: 0.24,
-                rev: _reverbSend,
-                revGain: 0.26,
-            },
+/**
+ * Natural C418 Breathing Clearing: sparse open-fifth exhale + Velvet Hall room air
+ * between suite movements so long study sessions reset listener ear fatigue cleanly.
+ */
+function _schedClearingBreath(ac, time, stepSecs, vibe, mov, barIntoClearing, clearingLen, filterOpen, cocoon) {
+    if (!_instruments) return;
+    const t = Math.max(ac.currentTime + 0.006, time);
+    const soft = 1.45 + clamp(cocoon || 0, 0, 1) * 1.8;
+
+    // Bar 0 of clearing: single whisper-soft open-fifth chord that dissolves into room air
+    if (barIntoClearing === 0) {
+        let rootM = _rootMidi();
+        while (rootM < 48) rootM += 12;
+        while (rootM > 59) rootM -= 12;
+        const breathBank = (vibe.id === 'solstice' || (mov && mov.leadTimbre === 'warmVibes')) ? 'warmVibes' : 'feltPiano';
+        const openNotes = [rootM, rootM + 7, rootM + 14];
+        openNotes.forEach((m, idx) => {
+            _instruments.playZoneNote({
+                bank: breathBank,
+                midi: m,
+                time: t + idx * 0.14 + (_rng() - 0.5) * 0.012,
+                dur: Math.min(6.4, stepSecs * 26),
+                vel: 0.42 - idx * 0.05,
+                amp: 0.082,
+                atk: clamp(0.024 * soft, 0.02, 0.08),
+                rel: 2.4,
+                pan: (idx - 1) * 0.34,
+                lpFreq: 1320 + filterOpen * 420,
+                destinations: {
+                    dry: _farBus || _midBus || _duckBus,
+                    dryGain: 0.68,
+                    body: breathBank === 'warmVibes' ? _bodyWarmSend : _bodyPianoSend,
+                    bodyGain: 0.24,
+                    rev: _reverbSend,
+                    revGain: 0.46,
+                    del: _delaySend,
+                    delGain: 0.14,
+                },
+            });
         });
-        _instruments.playZoneNote({
-            bank: 'celloBowed',
-            midi: pB,
-            fromMidi: pA,
-            glideSecs: 0.078,
-            time: tB,
-            dur: stepSecs * 4.5,
-            vel: level * 0.92,
-            amp: 0.082,
-            atk: 0.16,
-            rel: 0.85,
-            pan: 0.22,
-            lpFreq: 1350 + filterOpen * 1250,
-            loop: true,
-            delayedVibrato: true,
-            destinations: {
-                dry: _farBus || _neuralAmBus || _duckBus,
-                dryGain: 0.72,
-                body: _bodyStringSend,
-                bodyGain: 0.24,
-                rev: _reverbSend,
-                revGain: 0.26,
-            },
-        });
-        _lastSoloMidi = pB;
-    } else {
-        const bank = 'nylonGuitar';
-        _instruments.playZoneNote({
-            bank,
-            midi: pA + 12,
-            time: tA,
-            dur: 1.5,
-            vel: level * 0.85,
-            amp: 0.078,
-            atk: 0.008,
-            rel: 0.65,
-            pan: -0.32,
-            lpFreq: 2100 + filterOpen * 1400,
-            destinations: {
-                dry: _midBus || _duckBus,
-                dryGain: 0.78,
-                body: _bodyWarmSend,
-                bodyGain: 0.24,
-                rev: _reverbSend,
-                revGain: 0.26,
-                del: _delaySend,
-                delGain: 0.10,
-            },
-        });
-        _instruments.playZoneNote({
-            bank,
-            midi: pB + 12,
-            time: tB,
-            dur: 1.7,
-            vel: level * 0.78,
-            amp: 0.072,
-            atk: 0.008,
-            rel: 0.75,
-            pan: 0.34,
-            lpFreq: 2100 + filterOpen * 1400,
-            destinations: {
-                dry: _midBus || _duckBus,
-                dryGain: 0.78,
-                body: _bodyWarmSend,
-                bodyGain: 0.24,
-                rev: _reverbSend,
-                revGain: 0.26,
-                del: _delaySend,
-                delGain: 0.10,
-            },
+        return;
+    }
+
+    // Mid-clearing distant harmonic echo on longer breaths (bars 4..7)
+    if (barIntoClearing === 4 && clearingLen >= 6) {
+        let baseM = _rootMidi();
+        while (baseM < 60) baseM += 12;
+        while (baseM > 71) baseM -= 12;
+        const echoMidi = baseM + (_rng() < 0.5 ? 7 : 12);
+        const echoVoice = (mov && (mov.counterVoice === 'woodFlute' || mov.counterVoice === 'harp' || mov.counterVoice === 'warmVibes'))
+            ? mov.counterVoice
+            : 'harp';
+        _schedMotifVoice(ac, t + stepSecs * 2.5, midiToFreq(echoMidi), 0.38, (_rng() < 0.5 ? -0.36 : 0.36), echoVoice, 0.45, {
+            dur: stepSecs * 14,
+            softness: soft * 1.2,
+            ampMul: 0.68,
+            foldRange: true,
+            maxMidi: 76,
         });
     }
 }
@@ -2919,9 +3797,10 @@ function _scheduleStep(stepIndex, time) {
     const tide = _macroTide();
     const stepSecs = _stepSecs();
 
-    // Bar boundary housekeeping: arrangement chapters, harmonic arcs, phrase contour, risers
+    // Bar boundary housekeeping: arrangement chapters, suite movements, C418 clearings, harmonic arcs & phrase pairing
     const barInPhrase = bar % 4;
     _phraseRole = barInPhrase < 2 ? 'antecedent' : 'consequent';
+    let isClearingBar = _clearingBarsRemaining > 0;
 
     if (step === 0) {
         const skipBoundary = _skipBoundaryAdvance;
@@ -2940,33 +3819,61 @@ function _scheduleStep(stepIndex, time) {
                 _schedBreathSwell(_ac, time, 32 * stepSecs, inVoid ? 1.0 : 0.45);
             }
         }
-        if (!skipBoundary && bar > 0 && bar % 4 === 0) {
-            _phrasesCompleted += 1;
-            if (_vibeId === 'aperture') {
-                if (_phrasesCompleted % 2 === 0) {
-                    _overworldSectionIdx = (_overworldSectionIdx + 1) % OVERWORLD_SECTIONS.length;
+
+        // C418 Breathing Clearing countdown & Macro Suite Movement transitions
+        if (_clearingBarsRemaining > 0) {
+            isClearingBar = true;
+            const movBefore = _activeMovement();
+            const barIntoClearing = Math.max(0, _clearingLength - _clearingBarsRemaining);
+            _schedClearingBreath(_ac, time, stepSecs, vibe, movBefore, barIntoClearing, _clearingLength, 0.56, studyCtx.cocoon);
+            _clearingBarsRemaining -= 1;
+            if (_clearingBarsRemaining === 0) {
+                _advanceSuiteMovement(bar + 1, inFlowPlateau);
+                _nextPadBar = bar + 1;
+                _nextChordBar = bar + 1;
+            }
+        } else if (!skipBoundary && bar >= _movementEndBar) {
+            const movEnding = _activeMovement();
+            const startedClearing = _maybeStartClearing(movEnding, inFlowPlateau);
+            if (startedClearing > 0) {
+                isClearingBar = true;
+                _schedClearingBreath(_ac, time, stepSecs, vibe, movEnding, 0, _clearingLength, 0.56, studyCtx.cocoon);
+                _clearingBarsRemaining -= 1;
+                if (_clearingBarsRemaining === 0) {
+                    _advanceSuiteMovement(bar + 1, inFlowPlateau);
+                    _nextPadBar = bar + 1;
+                    _nextChordBar = bar + 1;
                 }
+            } else {
+                _advanceSuiteMovement(bar, inFlowPlateau);
+            }
+        }
+
+        if (!isClearingBar && !skipBoundary && bar > 0 && bar % 4 === 0) {
+            _phrasesCompleted += 1;
+            _selectNextPhraseThemes(vibe.id);
+            // Staggered mid-movement rotation of bass & percussion books so pockets never feel loopy
+            const bassBooksNow = BASS_GRIDS[vibe.bassStyle];
+            if (_phrasesCompleted % 2 === 0 && Array.isArray(bassBooksNow) && bassBooksNow.length > 1) {
+                _bassBookIdx = (_bassBookIdx + 1) % bassBooksNow.length;
+            }
+            const grooveBooksNow = GROOVE_BOOKS[vibe.id];
+            if (_phrasesCompleted % 3 === 0 && Array.isArray(grooveBooksNow) && grooveBooksNow.length > 1) {
+                _grooveBookIdx = (_grooveBookIdx + 1) % grooveBooksNow.length;
+            }
+            if (_vibeId === 'aperture') {
                 const sec = OVERWORLD_SECTIONS[_overworldSectionIdx];
                 _overworldGuitarSwap = (sec === 'quietExhale') && (_phrasesCompleted % 2 === 1);
                 _overworldGraceActive = (sec !== 'quietExhale') && _rng() < 0.50;
-            } else if (_vibeId === 'aether') {
-                if (_phrasesCompleted % 2 === 0) {
-                    _endSectionIdx = (_endSectionIdx + 1) % END_SECTIONS.length;
-                }
-            } else if (_vibeId === 'kinetic') {
-                if (_phrasesCompleted % 2 === 0) {
-                    _redstoneSectionIdx = (_redstoneSectionIdx + 1) % REDSTONE_SECTIONS.length;
-                }
-            } else if (_vibeId === 'solstice') {
-                if (_phrasesCompleted % 2 === 0) {
-                    _lanternSectionIdx = (_lanternSectionIdx + 1) % LANTERN_SECTIONS.length;
-                }
             }
         }
-        // Advance curated 8-chord harmonic arc every 4 bars (2 bars in Kinetic) with clean non-overlapping release
-        if (bar >= _nextPadBar) {
+
+        // Advance curated 8-chord harmonic arc on variable movement hold cadence (2 / 4 / 6 bars)
+        if (!isClearingBar && bar >= _nextPadBar) {
             const isFirst = (bar === 0);
-            const holdBars = (vibe.id === 'kinetic' && _chapter !== 'exhale') ? 2 : 4;
+            const movNow = _activeMovement();
+            const baseHold = (movNow && movNow.holdBars) ? movNow.holdBars : ((vibe.id === 'kinetic') ? 2 : 4);
+            const holdBars = (_chapter === 'exhale') ? Math.max(4, baseHold) : baseHold;
             _nextPadBar = bar + holdBars;
             _nextChordBar = _nextPadBar;
             if (!isFirst && !skipBoundary) _advanceArcChord();
@@ -2978,6 +3885,11 @@ function _scheduleStep(stepIndex, time) {
         }
     }
 
+    // During a C418 breathing clearing, let the room air & soft exhale ring cleanly without busy layers
+    if (isClearingBar) return;
+
+    const movNow = _activeMovement();
+    const movDensity = clamp((movNow && movNow.density != null) ? movNow.density : 0.90, 0.50, 1.08);
     const chap = CHAPTER_SPEC[_chapter] || CHAPTER_SPEC.lock;
     const cp = _computeCocoonProfile(studyCtx.cocoon);
 
@@ -3007,22 +3919,26 @@ function _scheduleStep(stepIndex, time) {
     const studyPercTrim = (inVoid || inFlowPlateau) ? 1.0 : 0.38;
     const studySubTrim = (inVoid || inFlowPlateau) ? 1.0 : 0.84;
 
-    // Gentle cadence sigh in Bar 3's empty space (only when Bar 3 of the active theme has no late melody events)
+    // Gentle cadence sigh in Bar 3's empty space (only when Bar 3 of the active consequent theme has no late notes)
     if (step === 8 && barInPhrase === 3 && _chapter !== 'exhale' && studyCtx.cocoon < 0.45 && !_recapDuckActive) {
         const poolNow = COMPOSED_THEMES[vibe.id];
         const bar3Evs = (poolNow && poolNow.length)
-            ? (poolNow[(_arcIdx * 2 + _phrasesCompleted) % poolNow.length][3] || [])
+            ? ((poolNow[_themeBIdx % poolNow.length] || [])[3] || [])
             : [];
         const hasLateBar3Note = bar3Evs.some((ev) => ev[0] >= 8);
         if (!hasLateBar3Note) {
             const cLv = clamp((1 - studyCtx.cocoon * 1.45) * (inVoid ? 0.62 : 0.48) * (0.78 + 0.20 * tide), 0.12, 0.72);
-            _scheduleCounterPhrase(_ac, time, stepSecs, ensemble, filterOpen, cLv, true);
+            const counterVoice = inFlowPlateau ? null : (movNow && movNow.counterVoice ? movNow.counterVoice : null);
+            _scheduleCounterPhrase(_ac, time, stepSecs, ensemble, filterOpen, cLv, true, counterVoice);
         }
     }
 
-    // 1. Multi-Bar Acoustic Kick & Pocket (4-bar groove book with turnarounds)
-    const grooveBook = GROOVE_BOOKS[vibe.id] || null;
-    const subGrid = (grooveBook && grooveBook.kick[barInPhrase]) || BASS_GRIDS.none;
+    // 1. Multi-Book Acoustic Kick & Pocket (4 distinct 4-bar groove books per rhythmic vibe)
+    const grooveList = GROOVE_BOOKS[vibe.id];
+    const grooveBook = Array.isArray(grooveList)
+        ? grooveList[_grooveBookIdx % grooveList.length]
+        : (grooveList || null);
+    const subGrid = (grooveBook && grooveBook.kick[barInPhrase]) || BASS_GRIDS.none[0];
     const subVel = subGrid[step] || 0;
     const rsSecNow = vibe.id === 'kinetic' ? (REDSTONE_SECTIONS[_redstoneSectionIdx] || 'marimbaPulse') : null;
     const lnSecNow = vibe.id === 'solstice' ? (LANTERN_SECTIONS[_lanternSectionIdx] || 'hearthGroove') : null;
@@ -3034,10 +3950,11 @@ function _scheduleStep(stepIndex, time) {
         _schedSubThump(_ac, time, subVel, duckAmt, thumpScale);
     }
 
-    // 2. Acoustic Cello Pizzicato + Warm Sub-Bass (anchored to active OST chord bass / fifth)
+    // 2. Multi-Book Acoustic Cello Pizzicato + Warm Sub-Bass (anchored to active OST chord bass / fifth)
     const owSecNow = vibe.id === 'aperture' ? (OVERWORLD_SECTIONS[_overworldSectionIdx] || 'soloPiano') : null;
-    const bassGrid = BASS_GRIDS[vibe.bassStyle] || BASS_GRIDS.none;
-    const bassVel = bassGrid[step];
+    const bassList = BASS_GRIDS[vibe.bassStyle] || BASS_GRIDS.none;
+    const bassGrid = Array.isArray(bassList[0]) ? bassList[_bassBookIdx % bassList.length] : bassList;
+    const bassVel = bassGrid[step] || 0;
     if (bassVel > 0 && bassScale > 0.12 && vibe.bassLevel > 0.01 && owSecNow !== 'soloPiano') {
         const chord = _activeChord || vibe.arcs[0][0];
         const useFifth = (step === 6 || step === 14) && _rng() < 0.45;
@@ -3052,7 +3969,7 @@ function _scheduleStep(stepIndex, time) {
         _schedRollingBass(_ac, time, bMidi, bDur, bLevel, filterOpen, ensemble);
     }
 
-    // 3. Composed 4-Bar Theme Engine (16th-note precision for real hooks, pickups & expressive phrasing)
+    // 3. Combinatorial 4-Bar Theme Engine (12 themes per vibe = 144 natural A+B pairings + gentle living variation)
     const noteTime = Math.max(_ac.currentTime + 0.005, time);
     const chord = _activeChord || vibe.arcs[0][0];
     const phraseProgress = (barInPhrase * 16 + step) / 64;
@@ -3063,10 +3980,10 @@ function _scheduleStep(stepIndex, time) {
     const owSec = vibe.id === 'aperture' ? (OVERWORLD_SECTIONS[_overworldSectionIdx] || 'soloPiano') : null;
     const endSec = vibe.id === 'aether' ? (END_SECTIONS[_endSectionIdx] || 'openingPiano') : null;
     if (themePool && themePool.length && motifScale > 0.05) {
-        // Non-repeating rotation across all composed themes + pass-shifted pairing for multi-hour freshness
         const themePass = Math.floor(_phrasesCompleted / themePool.length);
-        const themeIdx = (_arcIdx * 2 + _phrasesCompleted + themePass) % themePool.length;
-        const activeTheme = themePool[themeIdx];
+        const themeA = themePool[_themeAIdx % themePool.length];
+        const themeB = themePool[_themeBIdx % themePool.length];
+        const activeTheme = [themeA[0], themeA[1], themeB[2], themeB[3]];
         const barEvents = activeTheme[barInPhrase] || [];
         // Keep Lantern (Bb) melody in [70..82] cleanly above [48..66] Rhodes chords
         const maxMidi = vibe.id === 'solstice' ? 82 : 78;
@@ -3075,6 +3992,8 @@ function _scheduleStep(stepIndex, time) {
             const [evStep, deg, octShift, evVel, durSteps] = barEvents[i];
             if (evStep !== step) continue;
             if (((_chapter === 'exhale' && endSec !== 'cinematicPeak' && rsSecNow !== 'clockworkDrive') || owSec === 'quietExhale' || (inFlowPlateau && vibe.id === 'kinetic')) && i > 1) continue;
+            // Subtle focus-safe rhythmic omission on short offbeat passing notes after opening phrases
+            if (_phrasesCompleted >= 2 && (durSteps || 5) <= 3 && evStep % 4 !== 0 && i > 0 && _rng() < 0.16) continue;
             melodyFired = true;
             // Subtle repeat-pass variation (pass >= 1): occasional ±1 passing-tone inflection on short weak beats
             let effDeg = deg;
@@ -3106,13 +4025,26 @@ function _scheduleStep(stepIndex, time) {
                 ? Math.max(-0.04, endRubato)
                 : (vibe.id === 'solstice' ? 0.006 : (vibe.id === 'aperture' && isPhraseEnd ? 0.014 : 0));
 
+            // Freeze timbre swaps during active solving so instrument color shifts never hijack working memory
+            let leadVoice = vibe.leadTimbre;
+            if (!inFlowPlateau) {
+                if (movNow && movNow.leadTimbre) {
+                    leadVoice = movNow.leadTimbre;
+                }
+                if (vibe.id === 'aether' && endSec === 'endPoemFade' && (barInPhrase % 2 === 1)) {
+                    leadVoice = 'nylonGuitar';
+                } else if (vibe.id === 'aperture' && _overworldGuitarSwap && owSec === 'quietExhale') {
+                    leadVoice = 'nylonGuitar';
+                }
+            }
+
             // Delicate grace-note ornament (Overworld active grace OR repeat-pass breath on The End / Lantern when not in deep cocoon)
             const allowGrace = (vibe.id === 'aperture' && _overworldGraceActive)
                 || (!inFlowPlateau && studyCtx.cocoon < 0.4 && themePass >= 1 && (vibe.id === 'aether' || vibe.id === 'solstice') && _rng() < 0.30);
             if (allowGrace && i === 0 && (barInPhrase === 0 || barInPhrase === 2) && deg > 0 && (noteTime - 0.036 >= _ac.currentTime + 0.006)) {
                 const gIdx = (((deg - 1) % vibe.scale.length) + vibe.scale.length) % vibe.scale.length;
                 const graceMidi = _fitBorrowedMinorIv(phraseBase + vibe.scale[gIdx], chord);
-                _schedMotifVoice(_ac, noteTime - 0.036, midiToFreq(graceMidi), melVel * 0.44, melPan, vibe.leadTimbre, filterOpen * 0.72, {
+                _schedMotifVoice(_ac, noteTime - 0.036, midiToFreq(graceMidi), melVel * 0.44, melPan, leadVoice, filterOpen * 0.72, {
                     dur: stepSecs * 2.2,
                     softness: cp.softness * 1.30,
                     ampMul: 0.76,
@@ -3121,19 +4053,6 @@ function _scheduleStep(stepIndex, time) {
                 });
             }
 
-            // Freeze timbre swaps during active solving so instrument color shifts never hijack working memory
-            let leadVoice = vibe.leadTimbre;
-            if (!inFlowPlateau) {
-                if (vibe.id === 'aether' && endSec === 'endPoemFade' && (barInPhrase % 2 === 1)) {
-                    leadVoice = 'nylonGuitar';
-                } else if (vibe.id === 'aperture' && _overworldGuitarSwap && owSec === 'quietExhale') {
-                    leadVoice = 'nylonGuitar';
-                } else if (vibe.id === 'kinetic' && rsSecNow === 'guitarBreakdown') {
-                    leadVoice = 'nylonGuitar';
-                } else if (vibe.id === 'solstice' && lnSecNow === 'wetHandsPiano') {
-                    leadVoice = 'feltPiano';
-                }
-            }
             _schedMotifVoice(_ac, Math.max(_ac.currentTime + 0.005, noteTime + pocketOffset), midiToFreq(mMidi), melVel, melPan, leadVoice, filterOpen, {
                 dur: vibe.id === 'aether' ? melDur * 1.25 : melDur,
                 softness: cp.softness * (vibe.id === 'aether' ? 1.24 : 1.12),
@@ -3141,6 +4060,7 @@ function _scheduleStep(stepIndex, time) {
                 foldRange: true,
                 maxMidi,
             });
+
             // Warm delayed acoustic fifth-harmony answer in cinematicPeak (sweeping Alpha film-score depth)
             if (vibe.id === 'aether' && endSec === 'cinematicPeak' && i === 0 && (barInPhrase === 0 || barInPhrase === 2) && _rng() < 0.65) {
                 let fifthMidi = _fitBorrowedMinorIv(mMidi + 7, chord, durSteps || 6);
@@ -3152,11 +4072,23 @@ function _scheduleStep(stepIndex, time) {
                     foldRange: true,
                     maxMidi,
                 });
+            } else if (!inFlowPlateau && studyCtx.cocoon < 0.35 && barInPhrase === 2 && i === 0 && (durSteps || 5) >= 6 && _rng() < 0.30) {
+                // Soft warm acoustic glint (vibraphone or harp upper-3rd/5th bloom on sustained consequent phrasing)
+                let glintMidi = _fitBorrowedMinorIv(mMidi + (_rng() < 0.55 ? 7 : 4), chord, durSteps || 6);
+                if (glintMidi > maxMidi) glintMidi -= 12;
+                const glintVoice = (vibe.id === 'solstice' || vibe.id === 'kinetic') ? 'warmVibes' : 'harp';
+                _schedMotifVoice(_ac, Math.max(_ac.currentTime + 0.005, noteTime + pocketOffset + 0.11), midiToFreq(glintMidi), melVel * 0.44, -melPan * 0.85, glintVoice, filterOpen * 0.76, {
+                    dur: melDur * 1.2,
+                    softness: cp.softness * 1.30,
+                    ampMul: 0.72,
+                    foldRange: true,
+                    maxMidi,
+                });
             }
         }
     }
 
-    // 3b. Idiomatic Accompaniment (Even 8th-note grid: Piano arpeggio / Guitar drive / Rhodes comping)
+    // 3b. Idiomatic Accompaniment (Even 8th-note grid: Piano arpeggio / Harp / Kalimba / Guitar drive / Rhodes comping)
     if (step % 2 === 0) {
         const eighth = step >> 1;
         const ostPatterns = vibe.ostinatoPatterns;
@@ -3175,8 +4107,9 @@ function _scheduleStep(stepIndex, time) {
                 while (ostMidi > 72) ostMidi -= 12;
                 const accent = (eighth === 0 ? (melodyFired ? 0.62 : 0.78) : (eighth === 4 ? 0.70 : 0.54));
                 const ostCocoon = inFlowPlateau ? (1 - studyCtx.cocoon * 0.55) : 1.0;
-                const ostAmp = clamp(accent * velArc * (vibe.motifLevel / 0.115) * clamp(0.50 + 0.45 * chap.pad, 0.38, 0.94) * ostCocoon * (inVoid ? 1.0 : 0.78), 0.06, 0.84);
-                _schedOstinatoVoice(_ac, noteTime, ostMidi, stepSecs * (vibe.id === 'kinetic' ? 2.6 : 4.8), ostAmp, (slot - 1.5) * 0.18, vibe, filterOpen, cp.softness);
+                const ostAmp = clamp(accent * velArc * (vibe.motifLevel / 0.115) * clamp(0.50 + 0.45 * chap.pad, 0.38, 0.94) * ostCocoon * movDensity * (inVoid ? 1.0 : 0.78), 0.06, 0.84);
+                const ostBank = inFlowPlateau ? null : (movNow && movNow.ostBank ? movNow.ostBank : null);
+                _schedOstinatoVoice(_ac, noteTime, ostMidi, stepSecs * (vibe.id === 'kinetic' ? 2.6 : 4.8), ostAmp, (slot - 1.5) * 0.18, vibe, filterOpen, cp.softness, ostBank);
             }
         }
         // Solstice Neo-Soul Rhodes anticipated comping stab on Bar 1 & Bar 3 beat '& of 3' (step 10)
@@ -3202,18 +4135,18 @@ function _scheduleStep(stepIndex, time) {
         }
     }
 
-    // 4. Multi-Bar Acoustic Percussion Groove (Ghost Notes, Accented Shaker & Laid-Back Snare Pocket)
+    // 4. Multi-Book Acoustic Percussion Groove (Ghost Notes, Accented Shaker & Laid-Back Snare Pocket)
     if (percScale > 0.12 && vibe.percLevel > 0.005 && grooveBook && lnSecNow !== 'midnightEmber') {
         const shVel = grooveBook.shaker[barInPhrase][step] || 0;
         if (shVel > 0) {
-            const sv = shVel * (vibe.percLevel / 0.032) * percScale * studyPercTrim;
+            const sv = shVel * (vibe.percLevel / 0.032) * percScale * studyPercTrim * movDensity;
             if (sv > 0.06) {
                 _schedVelvetShaker(_ac, time, sv, (step % 4 === 0) ? -0.18 : 0.20, ensemble);
             }
         }
         const rimVel = grooveBook.rim[barInPhrase][step] || 0;
         if (rimVel > 0) {
-            const rv = rimVel * (vibe.percLevel / 0.032) * percScale * studyPercTrim;
+            const rv = rimVel * (vibe.percLevel / 0.032) * percScale * studyPercTrim * movDensity;
             if (rv > 0.06) {
                 // Intentional laid-back snare/brush pocket on Solstice (+7ms) vs crisp on-grid Kinetic
                 const snarePocket = vibe.id === 'solstice' ? 0.007 : 0;
@@ -3314,6 +4247,14 @@ function _applyHealthModulation() {
     if (_atmosGain) _rampParam('atmos', _atmosGain.gain, atmosTarget, now, 0.32, 0.004);
     if (_atmosLpA) _rampParam('atmosLpA', _atmosLpA.frequency, _nyquistSafe(_ac, atmosCut), now, 0.35, 10);
     if (_atmosLpB) _rampParam('atmosLpB', _atmosLpB.frequency, _nyquistSafe(_ac, atmosCut * 1.18), now, 0.35, 10);
+    // Subtle movement-level acoustic room breathing (reverb & delay swell gently between movements)
+    if (now >= _wetDipUntil) {
+        const movRoom = _activeMovement();
+        const revScale = (movRoom && movRoom.reverbScale) ? movRoom.reverbScale : 1.0;
+        const delScale = (movRoom && movRoom.delayScale) ? movRoom.delayScale : 1.0;
+        if (_reverbWet) _rampParam('revWet', _reverbWet.gain, clamp(vibe.reverbWet * revScale, 0.14, 0.46), now, 0.65, 0.004);
+        if (_delayWet) _rampParam('delWet', _delayWet.gain, clamp(vibe.delayWet * delScale, 0.03, 0.22), now, 0.65, 0.003);
+    }
     if (_farBedMixGain) {
         const bedTarget = hasCustomBed ? clamp(_farBedBalance * 0.88 * cp.bedLift, 0.0001, 1.2) : 0.0001;
         _rampParam('farBedMix', _farBedMixGain.gain, bedTarget, now, 0.24, 0.003);
@@ -3496,6 +4437,7 @@ async function _decodeStoredBedForVibe(vibeId) {
             sampleRate: decoded.sampleRate,
         };
         if (vibeId === _vibeId) {
+            _tonalRegionIdx = 0;
             _cofIndex = _vibe().bedRootCofIdx;
             _voicingMidi = _voiceLeadChord((_activeChord || _vibe().arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
             _applyHealthModulation();
@@ -3777,6 +4719,7 @@ function _retireMusicBuses(nowFade, fadeSecs, nextRevWet, nextDelWet) {
                 _reverbWet.gain.setValueAtTime(0.0001, nowFade + 0.21);
                 _reverbWet.gain.linearRampToValueAtTime(targetRev, nowFade + 0.26);
                 _paramLast['revWet'] = targetRev;
+                _wetDipUntil = Math.max(_wetDipUntil, nowFade + 0.34);
                 dippedRev = true;
             } catch (_) {}
         }
@@ -3813,28 +4756,46 @@ function _jumpToSection(vibeKey) {
     }
 }
 
+function _syncMovementToVisualSection(vibeKey, secName) {
+    const list = SUITE_MOVEMENTS[vibeKey];
+    if (!Array.isArray(list)) return;
+    const found = list.findIndex((m) => m.visualSection === secName);
+    if (found >= 0) {
+        _movementIdx = found;
+        _clearingBarsRemaining = 0;
+    }
+}
+
 export function _nextEndSection() {
     _endSectionIdx = (_endSectionIdx + 1) % END_SECTIONS.length;
+    const sec = END_SECTIONS[_endSectionIdx];
+    _syncMovementToVisualSection('aether', sec);
     _jumpToSection('aether');
-    return END_SECTIONS[_endSectionIdx];
+    return sec;
 }
 
 export function _nextLanternSection() {
     _lanternSectionIdx = (_lanternSectionIdx + 1) % LANTERN_SECTIONS.length;
+    const sec = LANTERN_SECTIONS[_lanternSectionIdx];
+    _syncMovementToVisualSection('solstice', sec);
     _jumpToSection('solstice');
-    return LANTERN_SECTIONS[_lanternSectionIdx];
+    return sec;
 }
 
 export function _nextRedstoneSection() {
     _redstoneSectionIdx = (_redstoneSectionIdx + 1) % REDSTONE_SECTIONS.length;
+    const sec = REDSTONE_SECTIONS[_redstoneSectionIdx];
+    _syncMovementToVisualSection('kinetic', sec);
     _jumpToSection('kinetic');
-    return REDSTONE_SECTIONS[_redstoneSectionIdx];
+    return sec;
 }
 
 export function _nextOverworldSection() {
     _overworldSectionIdx = (_overworldSectionIdx + 1) % OVERWORLD_SECTIONS.length;
+    const sec = OVERWORLD_SECTIONS[_overworldSectionIdx];
+    _syncMovementToVisualSection('aperture', sec);
     _jumpToSection('aperture');
-    return OVERWORLD_SECTIONS[_overworldSectionIdx];
+    return sec;
 }
 
 export function setVibe(id) {
@@ -3843,22 +4804,34 @@ export function setVibe(id) {
     _farBedStatusError = '';
     _savePrefs(_enabled, _vibeId);
 
-    // Seed fresh OST harmonic arc, phrasing template & voice-leading for the newly chosen vibe
+    // Seed fresh OST harmonic arc, suite movement, phrase pairing & voice-leading for the newly chosen vibe
     const vibe = _vibe();
     _chordIdx = 0;
     _arcIdx = 0;
     _arcStepIdx = 0;
+    _arcHistory = [0];
     _ostinatoIdx = 0;
     _overworldSectionIdx = 0;
     _endSectionIdx = 0;
     _redstoneSectionIdx = 0;
     _lanternSectionIdx = 0;
+    _movementIdx = 0;
+    _movementHistory = [0];
+    _clearingBarsRemaining = 0;
+    _clearingLength = 0;
+    _tonalRegionIdx = 0;
+    _themeAIdx = 0;
+    _themeBIdx = 0;
+    _themeHistory = [0];
+    _grooveBookIdx = 0;
+    _bassBookIdx = 0;
+    _macroTempoShiftBpm = 0;
     _activeChord = vibe.arcs[0][0];
     _arcStepIdx = 1;
-    // Always snap to each vibe's signature tonal center (F Major / D Major / E Minor / Bb Major)
+    // Always open on each vibe's signature home tonal center (F Major / D Major / E Minor / Bb Major)
     _cofIndex = vibe.bedRootCofIdx;
     _voicingMidi = _voiceLeadChord(_activeChord.pcs, _rootMidi(), _voicingMidi);
-    // Reset transport & phrase state cleanly to bar 0 so new vibe always opens on Chord 0 & Section 0 in Lock
+    // Reset transport & phrase state cleanly to bar 0 so new vibe always opens on Chord 0 & Movement 0 in Lock
     _stepCounter = 0;
     _barCount = 0;
     _nextPadBar = 0;
@@ -3871,6 +4844,7 @@ export function setVibe(id) {
     _chapter = 'lock';
     _chapterStartBar = 0;
     _chapterEndBar = CHAPTER_SPEC.lock.minBars;
+    _movementEndBar = _activeMovement(nextId).minBars;
     let dippedRev = false;
     let dippedDel = false;
     if (_ac && _ac.state === 'running') {
@@ -3974,6 +4948,7 @@ export async function loadFarBed(fileOrArrayBuffer, opts = {}) {
         }
 
         if (vibeId === _vibeId) {
+            _tonalRegionIdx = 0;
             _cofIndex = _vibe().bedRootCofIdx;
             _voicingMidi = _voiceLeadChord((_activeChord || _vibe().arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
             _applyHealthModulation();
@@ -5375,15 +6350,38 @@ export function getDiagnostics() {
             airEnergy = bandAvg(1500, 5000);
         }
     } catch (_) {}
+    const themePoolDiag = COMPOSED_THEMES[_vibeId];
+    const activeDiagPhrase = (themePoolDiag && themePoolDiag.length)
+        ? [
+            themePoolDiag[_themeAIdx % themePoolDiag.length][0],
+            themePoolDiag[_themeAIdx % themePoolDiag.length][1],
+            themePoolDiag[_themeBIdx % themePoolDiag.length][2],
+            themePoolDiag[_themeBIdx % themePoolDiag.length][3],
+        ]
+        : [];
+    const movDiag = _activeMovement();
+    const regionDiag = _activeTonalRegion();
+    const grooveListDiag = GROOVE_BOOKS[_vibeId];
+    const grooveBookDiag = Array.isArray(grooveListDiag)
+        ? grooveListDiag[_grooveBookIdx % grooveListDiag.length]
+        : (grooveListDiag || null);
     return {
         vibe: _vibeId,
         chapter: _chapter,
+        movement: movDiag ? movDiag.id : '',
+        clearingActive: _clearingBarsRemaining > 0,
+        clearingsCount: _clearingsCount,
+        tonalRegion: regionDiag ? regionDiag.label : '',
+        tonalShiftsCount: _tonalShiftsCount,
+        grooveBook: grooveBookDiag ? grooveBookDiag.name : null,
+        bassBookIndex: _bassBookIdx,
+        hybridPhrasesCount: _hybridPhrasesCount,
         barCount: _barCount,
         stepCounter: _stepCounter,
         rootMidi: _rootMidi(),
         rootHz: _rootHz(),
         voicingMidi: _voicingMidi.slice(),
-        motifLen: ((COMPOSED_THEMES[_vibeId] && COMPOSED_THEMES[_vibeId][(_arcIdx * 2 + _phrasesCompleted) % COMPOSED_THEMES[_vibeId].length]) || []).reduce((n, bar) => n + (bar ? bar.length : 0), 0),
+        motifLen: activeDiagPhrase.reduce((n, bar) => n + (bar ? bar.length : 0), 0),
         tide: _macroTide(),
         neuralAmHz: _vibe().neuralAmHz,
         neuralAmDepth: _neuralAmDepthGain ? Number((_neuralAmDepthGain.gain.value * 2).toFixed(3)) : (_focusAmEnabled ? 0.055 : 0),
@@ -5480,13 +6478,23 @@ export function getVisualTelemetry(out = {}) {
 export function _simulateBars(count = 64) {
     const chaptersSeen = new Set([_chapter]);
     const rootsSeen = new Set([_rootMidi()]);
+    const movementsSeen = new Set([_activeMovement().id]);
+    const grooveBooksSeen = new Set();
+    const bassBooksSeen = new Set([_bassBookIdx]);
     let totalVoiceMoves = 0;
     let chordTransitions = 0;
     let mutations = 0;
     let phrasesCompleted = 0;
     const startArcs = _arcsVisitedCount;
+    const startClearings = _clearingsCount;
+    const startHybrids = _hybridPhrasesCount;
+    const startTonalShifts = _tonalShiftsCount;
     let prevVoicing = _voicingMidi.slice();
     const startBar = _barCount;
+    const vId = _vibeId;
+    const gList = GROOVE_BOOKS[vId];
+    if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+
     for (let b = startBar; b < startBar + count; b++) {
         _barCount = b;
         if (b >= _chapterEndBar) {
@@ -5494,12 +6502,59 @@ export function _simulateBars(count = 64) {
             chaptersSeen.add(_chapter);
             rootsSeen.add(_rootMidi());
         }
-        if (b > 0 && b % 4 === 0) {
+        let clearingBar = false;
+        if (_clearingBarsRemaining > 0) {
+            clearingBar = true;
+            _clearingBarsRemaining -= 1;
+            if (_clearingBarsRemaining === 0) {
+                _advanceSuiteMovement(b + 1, false);
+                movementsSeen.add(_activeMovement().id);
+                rootsSeen.add(_rootMidi());
+                bassBooksSeen.add(_bassBookIdx);
+                if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+                _nextPadBar = b + 1;
+            }
+        } else if (b >= _movementEndBar) {
+            const started = _maybeStartClearing(_activeMovement(), false);
+            if (started > 0) {
+                clearingBar = true;
+                _clearingBarsRemaining -= 1;
+                if (_clearingBarsRemaining === 0) {
+                    _advanceSuiteMovement(b + 1, false);
+                    movementsSeen.add(_activeMovement().id);
+                    rootsSeen.add(_rootMidi());
+                    bassBooksSeen.add(_bassBookIdx);
+                    if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+                    _nextPadBar = b + 1;
+                }
+            } else {
+                _advanceSuiteMovement(b, false);
+                movementsSeen.add(_activeMovement().id);
+                rootsSeen.add(_rootMidi());
+                bassBooksSeen.add(_bassBookIdx);
+                if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+            }
+        }
+
+        if (!clearingBar && b > 0 && b % 4 === 0) {
             mutations++;
             phrasesCompleted++;
+            _phrasesCompleted++;
+            _selectNextPhraseThemes(vId);
+            const bassBooksNow = BASS_GRIDS[_vibe().bassStyle];
+            if (_phrasesCompleted % 2 === 0 && Array.isArray(bassBooksNow) && bassBooksNow.length > 1) {
+                _bassBookIdx = (_bassBookIdx + 1) % bassBooksNow.length;
+                bassBooksSeen.add(_bassBookIdx);
+            }
+            if (_phrasesCompleted % 3 === 0 && Array.isArray(gList) && gList.length > 1) {
+                _grooveBookIdx = (_grooveBookIdx + 1) % gList.length;
+                grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+            }
         }
-        if (b >= _nextPadBar) {
-            const holdBars = (_vibe().id === 'kinetic' && _chapter !== 'exhale') ? 2 : 4;
+        if (!clearingBar && b >= _nextPadBar) {
+            const movNow = _activeMovement();
+            const baseHold = (movNow && movNow.holdBars) ? movNow.holdBars : ((_vibe().id === 'kinetic') ? 2 : 4);
+            const holdBars = (_chapter === 'exhale') ? Math.max(4, baseHold) : baseHold;
             _nextPadBar = b + holdBars;
             _advanceArcChord();
             let move = 0;
@@ -5517,6 +6572,12 @@ export function _simulateBars(count = 64) {
         mutations,
         arcsVisited: Math.max(1, _arcsVisitedCount - startArcs + 1),
         phrasesCompleted,
+        movementsVisited: movementsSeen.size,
+        clearings: _clearingsCount - startClearings,
+        hybridPhrases: _hybridPhrasesCount - startHybrids,
+        tonalShifts: _tonalShiftsCount - startTonalShifts,
+        grooveBooksVisited: grooveBooksSeen.size,
+        bassBooksVisited: bassBooksSeen.size,
     };
 }
 

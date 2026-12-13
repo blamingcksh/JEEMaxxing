@@ -234,6 +234,61 @@ function _bakeMarimbaZone(ac, midi, durSecs = 0.85) {
     return _normalizeBuffer(buf, 0.72);
 }
 
+/** Warm Felt-Mallet Vibraphone bar synthesis (pure 1 : 3.99 modal bar + soft yarn knock, zero piercing ring). */
+function _bakeVibraphoneZone(ac, midi, durSecs = 2.35) {
+    const sr = ac.sampleRate || 44100;
+    const len = Math.floor(sr * durSecs);
+    const buf = ac.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const f0 = midiToFreq(midi);
+    const f1 = f0 * 3.99;
+    const f2 = f0 * 2.001; // soft warm body resonance
+    let yarnLp = 0;
+    for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const atk = t < 0.008 ? t / 0.008 : 1.0;
+        const fundDecay = 1.05 + 0.55 * (60 / Math.max(45, midi));
+        // Gentle slow acoustic resonator beating (~3.4 Hz) baked cleanly into the sustain tail
+        const motor = 0.88 + 0.12 * Math.sin(2 * Math.PI * 3.4 * t);
+        let s = Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / fundDecay) * motor;
+        if (f2 < sr * 0.42) s += 0.11 * Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.34);
+        if (f1 < sr * 0.42) s += 0.14 * Math.sin(2 * Math.PI * f1 * t) * Math.exp(-t / 0.14);
+        if (t < 0.022) {
+            yarnLp += ((Math.random() * 2 - 1) - yarnLp) * 0.14;
+            s += yarnLp * Math.exp(-t / 0.005) * 0.22;
+        }
+        const tailFade = i > len - sr * 0.14 ? (len - i) / (sr * 0.14) : 1.0;
+        out[i] = s * atk * tailFade;
+    }
+    return _normalizeBuffer(buf, 0.70);
+}
+
+/** Soft Wooden Kalimba / Thumb-Piano tine synthesis (warm wooden cavity + rounded tine pluck). */
+function _bakeKalimbaZone(ac, midi, durSecs = 1.15) {
+    const sr = ac.sampleRate || 44100;
+    const len = Math.floor(sr * durSecs);
+    const buf = ac.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+    const f0 = midiToFreq(midi);
+    const fWood = Math.min(sr * 0.38, f0 * 2.02);
+    const fTine = f0 * 6.24;
+    let thumbLp = 0;
+    for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const atk = t < 0.004 ? t / 0.004 : 1.0;
+        let s = Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / 0.42);
+        s += 0.20 * Math.sin(2 * Math.PI * fWood * t) * Math.exp(-t / 0.11);
+        if (fTine < sr * 0.40) s += 0.065 * Math.sin(2 * Math.PI * fTine * t) * Math.exp(-t / 0.026);
+        if (t < 0.015) {
+            thumbLp += ((Math.random() * 2 - 1) - thumbLp) * 0.18;
+            s += thumbLp * Math.exp(-t / 0.0038) * 0.24;
+        }
+        const tailFade = i > len - sr * 0.08 ? (len - i) / (sr * 0.08) : 1.0;
+        out[i] = s * atk * tailFade;
+    }
+    return _normalizeBuffer(buf, 0.72);
+}
+
 /** Acoustic procedural Foley hits so offline/pre-load never sounds synthetic. */
 function _bakeFoleyBank(ac) {
     const sr = ac.sampleRate || 44100;
@@ -431,6 +486,8 @@ export function createInstrumentEngine(ac, opts = {}) {
             buffer: _bakeKarplusZone(ac, m, { durSecs: 0.90, pickPos: 0.14, damp: 0.26, decay: 0.9942, excSmooth: 0.28, bodyHz: 88, bodyAmp: 0.18, peak: 0.76 }),
         })),
         marimba: [48, 60, 72].map((m) => ({ midi: m, detuneCents: 0, buffer: _bakeMarimbaZone(ac, m, 0.85) })),
+        warmVibes: [54, 62, 70, 78].map((m) => ({ midi: m, detuneCents: 0, buffer: _bakeVibraphoneZone(ac, m, 2.35) })),
+        kalimba: [55, 63, 71].map((m) => ({ midi: m, detuneCents: 0, buffer: _bakeKalimbaZone(ac, m, 1.15) })),
     };
     const _procFoley = _bakeFoleyBank(ac);
     const _celloWave = _getCelloWave(ac);
@@ -802,6 +859,89 @@ export function createInstrumentEngine(ac, opts = {}) {
         return true;
     }
 
+    /** Breathy Alto Wood-Flute / Ocarina Swell (zero-shrillness distant counter-voice for blooms & clearings). */
+    function playWoodFluteNote(p) {
+        if (_disposed) return false;
+        const t = Math.max(ac.currentTime + 0.004, p.time || ac.currentTime);
+        const dur = clamp(p.dur || 2.8, 0.45, 7.5);
+        const vel = clamp(p.vel != null ? p.vel : 0.65, 0.02, 1.2);
+        const midi = clamp(p.midi || 69, 52, 81);
+        const freq = midiToFreq(midi);
+        const fromFreq = (p.fromMidi != null && Math.abs(p.fromMidi - midi) >= 0.5 && Math.abs(p.fromMidi - midi) <= 12)
+            ? midiToFreq(p.fromMidi)
+            : null;
+        const drift = (Math.random() - 0.5) * 2.2;
+
+        // Warm hollow fundamental + gentle 2nd harmonic
+        const fOsc = ac.createOscillator();
+        const o2 = ac.createOscillator();
+        const o2G = ac.createGain();
+        fOsc.type = 'sine';
+        o2.type = 'triangle';
+        if (fromFreq) {
+            fOsc.frequency.setValueAtTime(fromFreq, t);
+            fOsc.frequency.exponentialRampToValueAtTime(freq, t + Math.min(0.11, dur * 0.14));
+            o2.frequency.setValueAtTime(fromFreq * 2, t);
+            o2.frequency.exponentialRampToValueAtTime(freq * 2, t + Math.min(0.11, dur * 0.14));
+        } else {
+            fOsc.frequency.setValueAtTime(freq, t);
+            o2.frequency.setValueAtTime(freq * 2, t);
+        }
+        fOsc.detune.value = drift;
+        o2.detune.value = drift + 1.2;
+        o2G.gain.value = 0.11;
+
+        const sum = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.Q.value = 0.55;
+        const cut = _nyquistSafe(ac, Math.min(1850, 920 + (p.filterLift != null ? p.filterLift : 0.6) * 760));
+        lp.frequency.setValueAtTime(cut * 0.72, t);
+        lp.frequency.exponentialRampToValueAtTime(cut, t + dur * 0.40);
+        lp.frequency.exponentialRampToValueAtTime(cut * 0.70, t + dur);
+
+        const pan = _createPanner(ac, p.pan || 0);
+        const g = ac.createGain();
+        const atk = clamp(p.atk != null ? p.atk : Math.min(0.68, dur * 0.28), 0.08, dur * 0.50);
+        const rel = clamp(p.rel != null ? p.rel : Math.min(1.15, dur * 0.36), 0.14, dur * 0.60);
+        const peak = clamp((p.amp != null ? p.amp : 0.058) * vel, 0.0004, 0.14);
+
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(peak, t + atk);
+        g.gain.setValueAtTime(peak * 0.90, t + Math.max(atk + 0.08, dur - rel));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+        const cleanList = [fOsc, o2, o2G, sum, lp, pan, g];
+
+        // Gentle delayed breath vibrato (enters softly mid-note)
+        if (dur > 0.9) {
+            const vib = ac.createOscillator();
+            const vibG = ac.createGain();
+            vib.type = 'sine';
+            vib.frequency.value = 4.6 + (Math.random() - 0.5) * 0.3;
+            vibG.gain.setValueAtTime(0.001, t);
+            vibG.gain.linearRampToValueAtTime(5.5, t + Math.min(1.2, dur * 0.58));
+            vib.connect(vibG);
+            vibG.connect(fOsc.detune);
+            vibG.connect(o2.detune);
+            vib.start(t);
+            vib.stop(t + dur + 0.06);
+            cleanList.push(vib, vibG);
+        }
+
+        fOsc.connect(sum);
+        o2.connect(o2G).connect(sum);
+        sum.connect(lp).connect(pan).connect(g);
+        _wireDestinations(g, cleanList, p.destinations);
+
+        _autoClean(fOsc, cleanList);
+        fOsc.start(t);
+        o2.start(t);
+        fOsc.stop(t + dur + 0.06);
+        o2.stop(t + dur + 0.06);
+        return true;
+    }
+
     /** Acoustic Foley Hit (CC0 real foley when loaded, else procedural physical fallback). */
     function playFoley(p) {
         if (_disposed) return false;
@@ -870,6 +1010,7 @@ export function createInstrumentEngine(ac, opts = {}) {
         playZoneNote,
         playRhodesNote,
         playBowedEnsembleNote,
+        playWoodFluteNote,
         playFoley,
         getStatus,
         dispose,
