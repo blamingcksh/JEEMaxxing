@@ -5629,9 +5629,17 @@ function _createVoidEngine(canvas) {
         };
     }
 
+    const _practiceModalEl = (typeof document !== 'undefined') ? document.getElementById('practice-modal') : null;
     function step(now) {
         rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(step) : null;
         if (_renderingPaused) { lastTime = now; return; }
+        // Yield 100% of GPU frame budget when an opaque Practice/Vault stage or active Apple Pencil stroke is live
+        if ((typeof window !== 'undefined' && window.__pkPencilActive)
+            || (_practiceModalEl && _practiceModalEl.classList.contains('active'))
+            || (typeof document !== 'undefined' && document.getElementById('sr-practice-overlay'))) {
+            lastTime = now;
+            return;
+        }
         // Once settled inside Chapters Void, gently pace the drifting interior backdrop (~20fps)
         // so the 2D constellation canvas owns full frame budget with zero contention.
         const settledChaptersBackdrop = _chaptersPortalOpen && !_chronicleOpen && apertureMix >= 0.94 && Math.abs(targetAperture - apertureMix) < 0.06;

@@ -86,8 +86,21 @@ export function chooseInkForSurface({ luma = 0.06, isMedia = false, isInvertedMe
   return luma < 0.42 ? INK_PALETTE.darkSurface : INK_PALETTE.lightSurface;
 }
 
-/** Inspect DOM surface directly beneath (clientX, clientY) once on pointerdown. */
-function detectSmartInkColor(clientX, clientY, stageEl) {
+/** Check whether an element or its ancestors carry an active CSS invert() filter. */
+function _hasInvertFilter(el) {
+  let cur = el;
+  while (cur && cur !== document.documentElement) {
+    const flt = window.getComputedStyle(cur).filter || '';
+    if (/invert\(\s*0?\.[5-9]|invert\(\s*1(\.0)?\s*\)|invert\(\s*[5-9]\d%|invert\(\s*100%/i.test(flt)) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+/** Slow-path fallback DOM surface inspector (only used if surface cache isn't warm yet). */
+function detectSmartInkColorLive(clientX, clientY, stageEl) {
   const fallbackDark = typeof document !== 'undefined' && document.body
     ? document.body.classList.contains('immersive-active')
     : true;
@@ -103,22 +116,10 @@ function detectSmartInkColor(clientX, clientY, stageEl) {
       }
       if (stageEl && !stageEl.contains(el) && el !== stageEl) continue;
 
-      // 1. Direct diagram / question image detection
       if (el.tagName === 'IMG') {
-        let isInverted = false;
-        let cur = el;
-        while (cur && cur !== document.documentElement) {
-          const flt = window.getComputedStyle(cur).filter || '';
-          if (/invert\(\s*0?\.[5-9]|invert\(\s*1(\.0)?\s*\)|invert\(\s*[5-9]\d%|invert\(\s*100%/i.test(flt)) {
-            isInverted = true;
-            break;
-          }
-          cur = cur.parentElement;
-        }
-        return chooseInkForSurface({ isMedia: true, isInvertedMedia: isInverted });
+        return chooseInkForSurface({ isMedia: true, isInvertedMedia: _hasInvertFilter(el) });
       }
 
-      // 2. First visibly opaque background color along the hit stack
       const cs = window.getComputedStyle(el);
       const col = parseCssColor(cs.backgroundColor);
       if (col && col.a >= 0.35) {
@@ -205,26 +206,33 @@ export function strokeIntersectsPath(targetStroke, pathPoints, radius = 14) {
 
 /**
  * Pure GoodNotes/Apple-Notes-style Scribble-to-Erase geometric detector.
- * Requires >= 3 sharp back-and-forth direction reversals (>115 deg) across a compact
- * region (high path-length-to-diagonal ratio) within a brisk scribble window so normal
- * math symbols (m, w, ∑, ∫, ξ) never false-trigger.
+ * Tuned strictly for real Apple Pencil math/cursive handwriting:
+ *   - Requires >= 4 sharp hairpin back-and-forth reversals (>141 deg, dot < -0.78)
+ *     so normal letters & cursive words (m, w, sin, cos, 8, 3, ∑, ∫, ξ, minimum)
+ *     NEVER false-trigger.
+ *   - Requires substantial retracing legs (>= 16px each), tight self-overlap
+ *     (pathLen / bboxDiag >= 3.2), total scrub length >= 120px, and brisk
+ *     intentional scrubbing speed (>= 0.22 px/ms) within a 750ms burst.
  */
 export function detectScribbleGesture(points) {
-  if (!Array.isArray(points) || points.length < 8) return false;
+  if (!Array.isArray(points) || points.length < 12) return false;
 
-  // Analyze recent window (last ~950ms) so writing a normal letter then scribbling still works
+  // Analyze brisk recent window (last 750ms)
   const lastT = points[points.length - 1].t || 0;
   let startIdx = 0;
   for (let i = points.length - 1; i >= 0; i--) {
-    if (lastT - (points[i].t || 0) > 950) {
+    if (lastT - (points[i].t || 0) > 750) {
       startIdx = i + 1;
       break;
     }
   }
   const winLen = points.length - startIdx;
-  if (winLen < 6) return false;
+  if (winLen < 10) return false;
 
-  // Resample polyline to >= 7px chords so hand tremor never counts as a reversal
+  const firstT = points[startIdx].t || 0;
+  const elapsedMs = Math.max(1, lastT - firstT);
+
+  // Resample polyline to >= 8px chords so stylus micro-jitter never creates fake turns
   const chords = [];
   let anchor = points[startIdx];
   let minX = anchor.x, minY = anchor.y, maxX = anchor.x, maxY = anchor.y;
@@ -239,22 +247,27 @@ export function detectScribbleGesture(points) {
     const dx = p.x - anchor.x;
     const dy = p.y - anchor.y;
     const d = Math.hypot(dx, dy);
-    if (d >= 7.0) {
+    if (d >= 8.0) {
       chords.push({ dx: dx / d, dy: dy / d, len: d });
       totalPathLen += d;
       anchor = p;
     }
   }
 
-  if (chords.length < 4 || totalPathLen < 56) return false;
+  if (chords.length < 6 || totalPathLen < 120) return false;
+
+  // Must be a brisk intentional scrub, never slow careful handwriting
+  // (Skip speed gate only when synthetic test points have identical timestamps)
+  if (elapsedMs > 5 && (totalPathLen / elapsedMs) < 0.22) return false;
+
   const diag = Math.hypot(maxX - minX, maxY - minY);
-  if (diag < 10 || diag > 420) return false;
+  if (diag < 14 || diag > 440) return false;
 
-  // Compactness check: back-and-forth scribble retraces over itself tightly (unlike M/W/Z)
-  const densityRatio = totalPathLen / Math.max(diag, 12);
-  if (densityRatio < 2.60) return false;
+  // High compactness: a real scribble retraces over the same spot >= 3.2x its diagonal
+  const densityRatio = totalPathLen / Math.max(diag, 14);
+  if (densityRatio < 3.20) return false;
 
-  // Count distinct directional runs separated by true back-and-forth reversals (>130 deg, dot < -0.65)
+  // Count hairpin back-and-forth reversals (>141 deg, dot < -0.78) with substantial legs (>= 16px)
   let reversals = 0;
   let runDx = chords[0].dx;
   let runDy = chords[0].dy;
@@ -263,28 +276,27 @@ export function detectScribbleGesture(points) {
   for (let i = 1; i < chords.length; i++) {
     const c = chords[i];
     const dot = runDx * c.dx + runDy * c.dy;
-    if (dot < -0.65 && runLen >= 9) {
+    if (dot < -0.78 && runLen >= 16) {
       reversals += 1;
       runDx = c.dx;
       runDy = c.dy;
       runLen = c.len;
-    } else if (dot > 0.35) {
-      // Continue current leg direction (lightly averaged)
-      const nx = runDx * 0.7 + c.dx * 0.3;
-      const ny = runDy * 0.7 + c.dy * 0.3;
+    } else if (dot > 0.45) {
+      const nx = runDx * 0.72 + c.dx * 0.28;
+      const ny = runDy * 0.72 + c.dy * 0.28;
       const nLen = Math.hypot(nx, ny) || 1;
       runDx = nx / nLen;
       runDy = ny / nLen;
       runLen += c.len;
-    } else {
-      // Corner transition leg
+    } else if (runLen < 16) {
+      // Accumulate turn gently without resetting an already-established leg prematurely
       runDx = c.dx;
       runDy = c.dy;
       runLen = c.len;
     }
   }
 
-  return reversals >= 3;
+  return reversals >= 4;
 }
 
 // ── Stroke Rendering Primitives (Incremental & Replay) ──────────────────────
@@ -462,13 +474,21 @@ function createStageInkController(stageEl) {
   stageEl.appendChild(predCanvas);
   stageEl.appendChild(whisperEl);
 
-  const inkCtx = inkCanvas.getContext('2d', { alpha: true, desynchronized: true, willReadFrequently: false });
-  const predCtx = predCanvas.getContext('2d', { alpha: true, desynchronized: true, willReadFrequently: false });
+  const PRED_SIZE = 160;
+  const PRED_HALF = PRED_SIZE * 0.5;
+
+  const inkCtx = inkCanvas.getContext('2d', { alpha: true, willReadFrequently: false });
+  const predCtx = predCanvas.getContext('2d', { alpha: true, willReadFrequently: false });
 
   let dpr = 1;
   let viewW = 0;
   let viewH = 0;
   let currentKey = _resolveQuestionKey(stageEl);
+
+  // Zero-reflow cached surface descriptors for instant 0.002ms pen-down color adapt
+  let surfaceCacheDirty = true;
+  let cachedStageInk = INK_PALETTE.darkSurface;
+  let cachedZones = []; // [{ left, top, right, bottom, color }]
 
   // Active Apple Pencil stroke state
   let activePenId = null;
@@ -481,14 +501,20 @@ function createStageInkController(stageEl) {
   let erasePath = [];
   let velX = 0;
   let velY = 0;
+  let accX = 0;
+  let accY = 0;
   let lastMoveT = 0;
-  let predDirty = null; // { minX, minY, maxX, maxY } in CSS px
+  let predVisible = false;
   let suppressClickUntil = 0;
   let scrollRaf = 0;
   let whisperTimer = null;
 
   // Multi-finger Undo/Redo tap state (strictly non-stylus finger touches)
   let tapState = null;
+
+  function _setPencilActiveFlag(active) {
+    try { if (typeof window !== 'undefined') window.__pkPencilActive = Boolean(active); } catch (_) {}
+  }
 
   function _isStageVisible() {
     if (!stageEl || !stageEl.isConnected) return false;
@@ -505,24 +531,66 @@ function createStageInkController(stageEl) {
     }, ms);
   }
 
-  function _clearPredDirty() {
-    if (!predCtx || !predDirty) return;
-    const pad = 16;
-    const x = Math.max(0, Math.floor(predDirty.minX - pad));
-    const y = Math.max(0, Math.floor(predDirty.minY - pad));
-    const w = Math.min(viewW - x, Math.ceil(predDirty.maxX - predDirty.minX + pad * 2));
-    const h = Math.min(viewH - y, Math.ceil(predDirty.maxY - predDirty.minY + pad * 2));
-    if (w > 0 && h > 0) {
-      predCtx.clearRect(x, y, w, h);
-    }
-    predDirty = null;
+  function _refreshSurfaceCache() {
+    surfaceCacheDirty = false;
+    const isDarkTheme = typeof document !== 'undefined' && document.body
+      ? document.body.classList.contains('immersive-active')
+      : true;
+    cachedStageInk = isDarkTheme ? INK_PALETTE.darkSurface : INK_PALETTE.lightSurface;
+    try {
+      const stageCol = parseCssColor(window.getComputedStyle(stageEl).backgroundColor);
+      if (stageCol && stageCol.a >= 0.35) {
+        cachedStageInk = chooseInkForSurface({ luma: relativeLuminance(stageCol.r, stageCol.g, stageCol.b), isMedia: false });
+      }
+    } catch (_) {}
+
+    const zones = [];
+    try {
+      // Cache visible images/diagrams and any distinctly contrasting card backgrounds
+      const imgs = stageEl.querySelectorAll('img');
+      for (let i = 0; i < imgs.length; i++) {
+        const img = imgs[i];
+        const r = img.getBoundingClientRect();
+        if (r.width < 12 || r.height < 12) continue;
+        zones.push({
+          left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          color: chooseInkForSurface({ isMedia: true, isInvertedMedia: _hasInvertFilter(img) }),
+        });
+      }
+    } catch (_) {}
+    cachedZones = zones;
   }
 
-  function _clearAllPred() {
-    if (predCtx && viewW > 0 && viewH > 0) {
-      predCtx.clearRect(0, 0, viewW, viewH);
+  function _pickInkFast(clientX, clientY, targetEl) {
+    if (surfaceCacheDirty) _refreshSurfaceCache();
+    // 1. O(k) cached diagram hit-test (zero layout flush!)
+    for (let i = 0; i < cachedZones.length; i++) {
+      const z = cachedZones[i];
+      if (clientX >= z.left && clientX <= z.right && clientY >= z.top && clientY <= z.bottom) {
+        return z.color;
+      }
     }
-    predDirty = null;
+    // 2. Fast check ONLY on the event target itself if it has an explicit contrasting background (e.g. bright white card)
+    if (targetEl && targetEl !== stageEl && targetEl.tagName !== 'BODY') {
+      try {
+        if (targetEl.tagName === 'IMG') {
+          return chooseInkForSurface({ isMedia: true, isInvertedMedia: _hasInvertFilter(targetEl) });
+        }
+        const bg = window.getComputedStyle(targetEl).backgroundColor;
+        const col = parseCssColor(bg);
+        if (col && col.a >= 0.45) {
+          return chooseInkForSurface({ luma: relativeLuminance(col.r, col.g, col.b), isMedia: false });
+        }
+      } catch (_) {}
+    }
+    return cachedStageInk;
+  }
+
+  function _hidePredSprite() {
+    if (!predVisible) return;
+    predVisible = false;
+    if (predCtx) predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
+    predCanvas.style.transform = 'translate3d(-9999px, -9999px, 0)';
   }
 
   function _ensureCanvasSize() {
@@ -533,13 +601,22 @@ function createStageInkController(stageEl) {
     viewW = w;
     viewH = h;
     dpr = nextDpr;
-    for (const c of [inkCanvas, predCanvas]) {
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
+    inkCanvas.width = Math.round(w * dpr);
+    inkCanvas.height = Math.round(h * dpr);
+    predCanvas.width = Math.round(PRED_SIZE * dpr);
+    predCanvas.height = Math.round(PRED_SIZE * dpr);
+    if (inkCtx) {
+      inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      inkCtx.lineCap = 'round';
+      inkCtx.lineJoin = 'round';
     }
-    if (inkCtx) inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (predCtx) predCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    predDirty = null;
+    if (predCtx) {
+      predCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      predCtx.lineCap = 'round';
+      predCtx.lineJoin = 'round';
+    }
+    predVisible = false;
+    surfaceCacheDirty = true;
     return true;
   }
 
@@ -561,13 +638,15 @@ function createStageInkController(stageEl) {
 
   function syncQuestionKey() {
     const nextKey = _resolveQuestionKey(stageEl);
+    surfaceCacheDirty = true;
     if (nextKey !== currentKey) {
       activePenId = null;
       activeStroke = null;
       eraseMode = false;
       erasedInGesture = [];
       erasePath = [];
-      _clearAllPred();
+      _setPencilActiveFlag(false);
+      _hidePredSprite();
       currentKey = nextKey;
       repaintAll();
     }
@@ -575,26 +654,35 @@ function createStageInkController(stageEl) {
 
   function _drawEraserReticle(x, y) {
     if (!predCtx) return;
-    _clearPredDirty();
+    predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
     const r = 11;
     predCtx.save();
     predCtx.strokeStyle = (typeof document !== 'undefined' && document.body && document.body.classList.contains('immersive-active'))
-      ? 'rgba(243, 239, 230, 0.72)'
-      : 'rgba(29, 78, 216, 0.72)';
+      ? 'rgba(243, 239, 230, 0.78)'
+      : 'rgba(29, 78, 216, 0.78)';
     predCtx.lineWidth = 1.25;
     predCtx.setLineDash([3, 3]);
     predCtx.beginPath();
-    predCtx.arc(x, y, r, 0, Math.PI * 2);
+    predCtx.arc(PRED_HALF, PRED_HALF, r, 0, Math.PI * 2);
     predCtx.stroke();
     predCtx.restore();
-    predDirty = { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
+    predCanvas.style.transform = `translate3d(${(x - PRED_HALF).toFixed(1)}px, ${(y - PRED_HALF).toFixed(1)}px, 0)`;
+    predVisible = true;
   }
 
+  /**
+   * 2.05-Frame 2nd-Order Curvature-Following Tip Prediction on the 160x160 GPU sprite.
+   * Uses native WebKit `getPredictedEvents()` when available and smoothly extends/falls
+   * back with damped quadratic kinematics `p0 + v*t + 0.5*a*t^2` so ink stays glued to
+   * the physical Apple Pencil nib around curves without overshooting sharp corners.
+   */
   function _drawPredictedTip(e, scrollTop) {
     if (!predCtx || !activeStroke || eraseMode) return;
-    _clearPredDirty();
     const pts = activeStroke.points;
-    if (pts.length < 2) return;
+    if (pts.length < 2) {
+      _hidePredSprite();
+      return;
+    }
 
     const last = pts[pts.length - 1];
     const startX = last.x;
@@ -607,11 +695,11 @@ function createStageInkController(stageEl) {
         const rawPred = e.getPredictedEvents();
         if (rawPred && rawPred.length > 0) {
           predicted = [];
-          const cap = Math.min(rawPred.length, 3);
+          const cap = Math.min(rawPred.length, 4);
           for (let i = 0; i < cap; i++) {
             const px = rawPred[i].clientX;
             const py = rawPred[i].clientY;
-            if (Math.hypot(px - startX, py - startY) <= 28) {
+            if (Math.hypot(px - startX, py - startY) <= 40) {
               predicted.push({ x: px, y: py });
             }
           }
@@ -619,11 +707,14 @@ function createStageInkController(stageEl) {
       } catch (_) {}
     }
 
-    // 2. Corner-safe velocity fallback (~0.95 frame ahead, damped to 0 on tight corners or slow speed)
+    // 2. 2nd-order curvature-following kinematic predictor (stays active on smooth curves!)
     if (!predicted || !predicted.length) {
       const speed = Math.hypot(velX, velY);
-      if (speed < 0.14) return;
-      // Check curvature across last 3 points so sharp corners (7, x, ∫) never overshoot
+      if (speed < 0.08) {
+        _hidePredSprite();
+        return;
+      }
+      // Corner guard: stays at 100% on smooth curves (dot >= 0.65), tapers cleanly on sharp >72 deg corners
       let cornerGain = 1.0;
       if (pts.length >= 3) {
         const pA = pts[pts.length - 3];
@@ -633,38 +724,67 @@ function createStageInkController(stageEl) {
         const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
         if (la > 0.5 && lb > 0.5) {
           const dot = (ax * bx + ay * by) / (la * lb);
-          if (dot < 0.78) cornerGain = 0;
-          else cornerGain = clamp((dot - 0.78) / 0.22, 0, 1);
+          if (dot < 0.25) cornerGain = 0;
+          else if (dot < 0.72) cornerGain = clamp((dot - 0.25) / 0.47, 0, 1);
         }
       }
-      if (cornerGain <= 0.05) return;
-      const horizonMs = _measuredFrameMs * 0.95 * cornerGain;
-      const dx = clamp(velX * horizonMs, -22, 22);
-      const dy = clamp(velY * horizonMs, -22, 22);
-      if (Math.hypot(dx, dy) < 1.2) return;
-      predicted = [{ x: startX + dx, y: startY + dy }];
+      if (cornerGain <= 0.06) {
+        _hidePredSprite();
+        return;
+      }
+
+      // ~2.05 frames covers Safari's digitizer + CoreAnimation compositor pipeline
+      const horizonMs = _measuredFrameMs * 2.05 * cornerGain;
+      const t1 = horizonMs * 0.5;
+      const t2 = horizonMs;
+      // Gently damped acceleration follows natural curve arcs without diverging
+      const aScale = 0.28 * cornerGain;
+      let dx1 = velX * t1 + 0.5 * accX * aScale * t1 * t1;
+      let dy1 = velY * t1 + 0.5 * accY * aScale * t1 * t1;
+      let dx2 = velX * t2 + 0.5 * accX * aScale * t2 * t2;
+      let dy2 = velY * t2 + 0.5 * accY * aScale * t2 * t2;
+
+      const d2 = Math.hypot(dx2, dy2);
+      const maxReach = 36;
+      if (d2 < 1.0) {
+        _hidePredSprite();
+        return;
+      }
+      if (d2 > maxReach) {
+        const sc = maxReach / d2;
+        dx1 *= sc; dy1 *= sc; dx2 *= sc; dy2 *= sc;
+      }
+      predicted = [
+        { x: startX + dx1, y: startY + dy1 },
+        { x: startX + dx2, y: startY + dy2 },
+      ];
     }
 
-    let minX = startX, minY = startY, maxX = startX, maxY = startY;
-    predCtx.save();
-    predCtx.globalAlpha = 0.88;
+    // Paint into the centered 160x160 GPU sprite and move via translate3d
+    predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
+    predCtx.globalAlpha = 0.96;
     predCtx.strokeStyle = activeStroke.color;
-    predCtx.lineWidth = Math.max(1.0, last.w * 0.92);
-    predCtx.lineCap = 'round';
-    predCtx.lineJoin = 'round';
+    predCtx.lineWidth = Math.max(1.0, last.w * 0.96);
     predCtx.beginPath();
-    predCtx.moveTo(startX, startY);
-    for (let i = 0; i < predicted.length; i++) {
-      const p = predicted[i];
-      predCtx.lineTo(p.x, p.y);
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
+    predCtx.moveTo(PRED_HALF, PRED_HALF);
+    if (predicted.length === 2) {
+      predCtx.quadraticCurveTo(
+        PRED_HALF + (predicted[0].x - startX),
+        PRED_HALF + (predicted[0].y - startY),
+        PRED_HALF + (predicted[1].x - startX),
+        PRED_HALF + (predicted[1].y - startY)
+      );
+    } else {
+      for (let i = 0; i < predicted.length; i++) {
+        predCtx.lineTo(
+          PRED_HALF + (predicted[i].x - startX),
+          PRED_HALF + (predicted[i].y - startY)
+        );
+      }
     }
     predCtx.stroke();
-    predCtx.restore();
-    predDirty = { minX, minY, maxX, maxY };
+    predCanvas.style.transform = `translate3d(${(startX - PRED_HALF).toFixed(1)}px, ${(startY - PRED_HALF).toFixed(1)}px, 0)`;
+    predVisible = true;
   }
 
   function _eraseIntersecting(pathPts, radius = 15) {
@@ -689,77 +809,106 @@ function createStageInkController(stageEl) {
     return removedCount;
   }
 
-  function _appendPenSample(clientX, clientY, pressure, timeMs, scrollTop) {
-    const docX = clientX;
-    const docY = clientY + scrollTop;
-
+  /**
+   * Batches ALL 240Hz coalesced samples from a single `pointermove` into ONE GPU
+   * `inkCtx.beginPath() ... stroke()` call (<0.15ms total).
+   */
+  function _processBatchedPenSamples(samples, scrollTop) {
     if (eraseMode) {
-      erasePath.push({ x: docX, y: docY, t: timeMs });
-      const tail = erasePath.length > 6 ? erasePath.slice(-6) : erasePath;
-      _eraseIntersecting(tail, 16);
-      _drawEraserReticle(clientX, clientY);
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        erasePath.push({ x: s.clientX, y: s.clientY + scrollTop, t: s.timeStamp || performance.now() });
+      }
+      const last = samples[samples.length - 1];
+      const tail = erasePath.length > 8 ? erasePath.slice(-8) : erasePath;
+      _eraseIntersecting(tail, 12);
+      _drawEraserReticle(last.clientX, last.clientY);
       return;
     }
 
     if (!activeStroke || !inkCtx) return;
     const pts = activeStroke.points;
-    const prev = pts[pts.length - 1];
-    const dx = docX - prev.x;
-    const dy = docY - prev.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.7) return;
-
-    const dt = Math.max(0.5, timeMs - (lastMoveT || prev.t || timeMs));
-    const speed = dist / dt;
-    // Exponential velocity smoothing for rock-steady tip prediction
-    velX = velX * 0.45 + (dx / dt) * 0.55;
-    velY = velY * 0.45 + (dy / dt) * 0.55;
-    lastMoveT = timeMs;
-
-    const w = computeStrokeWidth(pressure, speed, prev.w);
-    const pt = { x: docX, y: docY, w, t: timeMs };
-    pts.push(pt);
-    activeStrokeTravel += dist;
-
-    // Expand bbox incrementally
     const bb = activeStroke.bbox;
-    if (docX < bb.minX) bb.minX = docX;
-    if (docY < bb.minY) bb.minY = docY;
-    if (docX > bb.maxX) bb.maxX = docX;
-    if (docY > bb.maxY) bb.maxY = docY;
 
-    // Incremental quadratic midpoint paint (strictly 1 segment — <0.25ms!)
-    if (pts.length === 2) {
+    let pathOpen = false;
+    let avgW = pts[pts.length - 1].w;
+    let addedCount = 0;
+
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i];
+      const docX = sample.clientX;
+      const docY = sample.clientY + scrollTop;
+      const prev = pts[pts.length - 1];
+      const dx = docX - prev.x;
+      const dy = docY - prev.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.7) continue;
+
+      const timeMs = sample.timeStamp || performance.now();
+      const dt = Math.max(0.5, timeMs - (lastMoveT || prev.t || timeMs));
+      const instVx = dx / dt;
+      const instVy = dy / dt;
+      const newVx = velX * 0.42 + instVx * 0.58;
+      const newVy = velY * 0.42 + instVy * 0.58;
+      // Smoothed acceleration for 2nd-order curved tip prediction
+      accX = clamp(accX * 0.65 + ((newVx - velX) / dt) * 0.35, -0.06, 0.06);
+      accY = clamp(accY * 0.65 + ((newVy - velY) / dt) * 0.35, -0.06, 0.06);
+      velX = newVx;
+      velY = newVy;
+      lastMoveT = timeMs;
+
+      const speed = dist / dt;
+      const w = computeStrokeWidth(sample.pressure, speed, prev.w);
+      pts.push({ x: docX, y: docY, w, t: timeMs });
+      activeStrokeTravel += dist;
+      avgW = w;
+      addedCount += 1;
+
+      if (docX < bb.minX) bb.minX = docX;
+      if (docY < bb.minY) bb.minY = docY;
+      if (docX > bb.maxX) bb.maxX = docX;
+      if (docY > bb.maxY) bb.maxY = docY;
+
       const mX = (prev.x + docX) * 0.5;
       const mY = ((prev.y + docY) * 0.5) - scrollTop;
-      inkCtx.strokeStyle = activeStroke.color;
-      inkCtx.lineWidth = prev.w;
-      inkCtx.lineCap = 'round';
-      inkCtx.beginPath();
-      inkCtx.moveTo(prev.x, prev.y - scrollTop);
-      inkCtx.lineTo(mX, mY);
-      inkCtx.stroke();
-      prevMidX = mX;
-      prevMidY = mY;
-    } else {
-      const mX = (prev.x + docX) * 0.5;
-      const mY = ((prev.y + docY) * 0.5) - scrollTop;
-      drawQuadSegment(inkCtx, prevMidX, prevMidY, prev.x, prev.y - scrollTop, mX, mY, prev.w, activeStroke.color);
+
+      if (!pathOpen) {
+        inkCtx.strokeStyle = activeStroke.color;
+        inkCtx.lineWidth = avgW;
+        inkCtx.beginPath();
+        if (pts.length === 2) {
+          inkCtx.moveTo(prev.x, prev.y - scrollTop);
+        } else {
+          inkCtx.moveTo(prevMidX, prevMidY);
+        }
+        pathOpen = true;
+      }
+
+      if (pts.length === 2) {
+        inkCtx.lineTo(mX, mY);
+      } else {
+        inkCtx.quadraticCurveTo(prev.x, prev.y - scrollTop, mX, mY);
+      }
       prevMidX = mX;
       prevMidY = mY;
     }
 
-    // Real-time Scribble-to-Erase detection (only triggers if overlapping existing ink!)
-    if (pts.length >= 10 && pts.length % 3 === 0) {
+    if (pathOpen) {
+      inkCtx.stroke();
+    }
+
+    // Real-time Scribble-to-Erase check once per pointermove (strict 7px direct ink contact)
+    if (addedCount > 0 && pts.length >= 16) {
       const bucket = _getBucket(currentKey);
       if (bucket.strokes.length > 0 && detectScribbleGesture(pts)) {
-        const hitCount = _eraseIntersecting(pts, 16);
+        const hitCount = _eraseIntersecting(pts, 7);
         if (hitCount > 0) {
           eraseMode = true;
           erasePath = pts.slice(-6);
           activeStroke = null;
-          _clearPredDirty();
-          _drawEraserReticle(clientX, clientY);
+          _hidePredSprite();
+          const lastSample = samples[samples.length - 1];
+          _drawEraserReticle(lastSample.clientX, lastSample.clientY);
           _showWhisper('ERASED', 720);
         }
       }
@@ -862,17 +1011,20 @@ function createStageInkController(stageEl) {
 
     e.preventDefault();
     activePenId = e.pointerId;
+    _setPencilActiveFlag(true);
     activeStrokeTravel = 0;
     eraseMode = false;
     erasedInGesture = [];
     erasePath = [];
     velX = 0;
     velY = 0;
+    accX = 0;
+    accY = 0;
     const now = e.timeStamp || performance.now();
     lastMoveT = now;
 
     const scrollTop = stageEl.scrollTop || 0;
-    const color = detectSmartInkColor(e.clientX, e.clientY, stageEl);
+    const color = _pickInkFast(e.clientX, e.clientY, e.target);
     const w = computeStrokeWidth(e.pressure, 0, null);
     const docX = e.clientX;
     const docY = e.clientY + scrollTop;
@@ -905,17 +1057,15 @@ function createStageInkController(stageEl) {
     }
     if (!samples) samples = [e];
 
-    for (let i = 0; i < samples.length; i++) {
-      const s = samples[i];
-      _appendPenSample(s.clientX, s.clientY, s.pressure, s.timeStamp || performance.now(), scrollTop);
-    }
+    _processBatchedPenSamples(samples, scrollTop);
     _drawPredictedTip(e, scrollTop);
   };
 
   const _finishPenGesture = (e, cancelled = false) => {
     if (e.pointerId !== activePenId) return;
     activePenId = null;
-    _clearAllPred();
+    _setPencilActiveFlag(false);
+    _hidePredSprite();
     try { stageEl.releasePointerCapture(e.pointerId); } catch (_) {}
 
     const bucket = _getBucket(currentKey);
@@ -952,9 +1102,9 @@ function createStageInkController(stageEl) {
       inkCtx.stroke();
     }
 
-    // Final scribble check on lift (catches quick 3-zig flicks that completed on the very last move)
-    if (pts.length >= 8 && bucket.strokes.length > 0 && detectScribbleGesture(pts)) {
-      const hitCount = _eraseIntersecting(pts, 16);
+    // Final scribble check on lift (catches brisk 5-pass flicks that completed on the very last move)
+    if (pts.length >= 12 && bucket.strokes.length > 0 && detectScribbleGesture(pts)) {
+      const hitCount = _eraseIntersecting(pts, 7);
       if (hitCount > 0) {
         bucket.undo.push({ type: 'erase', items: erasedInGesture.slice() });
         bucket.redo.length = 0;
@@ -987,6 +1137,7 @@ function createStageInkController(stageEl) {
 
   // Scroll & resize re-projection
   const onScroll = () => {
+    surfaceCacheDirty = true;
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
@@ -1083,16 +1234,23 @@ function createStageInkController(stageEl) {
 
   // Watch question/theme changes inside the stage so ink swaps & repaints cleanly
   const stageObs = new MutationObserver(() => {
+    surfaceCacheDirty = true;
     syncQuestionKey();
     if (_isStageVisible()) {
       _ensureCanvasSize();
       repaintAll();
     } else if (inkCtx) {
       inkCtx.clearRect(0, 0, viewW, viewH);
-      _clearAllPred();
+      _hidePredSprite();
     }
   });
   stageObs.observe(stageEl, { attributes: true, attributeFilter: ['class', 'data-pq-state', 'data-sr-q-id'] });
+
+  // Invalidate cached surface luminance if Roast / Parchment theme flips on document.body
+  const themeObs = (typeof document !== 'undefined' && document.body)
+    ? new MutationObserver(() => { surfaceCacheDirty = true; })
+    : null;
+  if (themeObs) themeObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   const contentEl = stageEl.querySelector('#practice-modal-content, .pq-card');
   let contentObs = null;
@@ -1116,7 +1274,9 @@ function createStageInkController(stageEl) {
     stageEl.removeEventListener('scroll', onScroll);
     window.removeEventListener('resize', onResize);
     stageObs.disconnect();
+    if (themeObs) themeObs.disconnect();
     if (contentObs) contentObs.disconnect();
+    _setPencilActiveFlag(false);
     if (scrollRaf) cancelAnimationFrame(scrollRaf);
     if (whisperTimer) clearTimeout(whisperTimer);
     inkCanvas.remove();

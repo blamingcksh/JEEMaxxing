@@ -14865,6 +14865,13 @@ function renderLoop(timestamp) {
     // is explicitly FALSE so the browser keeps the canvas on the GPU texture
     // fast-path instead of forcing a readback-CPU bitmap (which would stall
     // the compositor every frame).
+    // Yield GPU/filter budget while Apple Pencil is actively touching the glass
+    if (typeof window !== 'undefined' && window.__pkPencilActive) {
+        _streakRafScheduled = true;
+        requestAnimationFrame(renderLoop);
+        return;
+    }
+
     const streakCtx = streakCanvas.getContext('2d', {
         alpha: true, desynchronized: true, willReadFrequently: false,
     });

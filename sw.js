@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v207 — Zero-clutter low-latency Apple Pencil ink (smart auto-adapt + scribble-to-erase)
-const VERSION = 'jeemax-v207';
+// v209 — Ultra-low-latency Apple Pencil ink (160px nib sprite, batched paths, 2-frame curved prediction, pause bg WebGL)
+const VERSION = 'jeemax-v209';
 
 const SHELL = [
   './',
