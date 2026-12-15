@@ -474,9 +474,6 @@ function createStageInkController(stageEl) {
   stageEl.appendChild(predCanvas);
   stageEl.appendChild(whisperEl);
 
-  const PRED_SIZE = 160;
-  const PRED_HALF = PRED_SIZE * 0.5;
-
   const inkCtx = inkCanvas.getContext('2d', { alpha: true, willReadFrequently: false });
   const predCtx = predCanvas.getContext('2d', { alpha: true, willReadFrequently: false });
 
@@ -501,10 +498,8 @@ function createStageInkController(stageEl) {
   let erasePath = [];
   let velX = 0;
   let velY = 0;
-  let accX = 0;
-  let accY = 0;
   let lastMoveT = 0;
-  let predVisible = false;
+  let predDirty = null; // { minX, minY, maxX, maxY } in CSS px
   let suppressClickUntil = 0;
   let scrollRaf = 0;
   let whisperTimer = null;
@@ -586,11 +581,26 @@ function createStageInkController(stageEl) {
     return cachedStageInk;
   }
 
+  function _clearPredDirty() {
+    if (!predCtx || !predDirty) return;
+    const pad = 16;
+    const x = Math.max(0, Math.floor(predDirty.minX - pad));
+    const y = Math.max(0, Math.floor(predDirty.minY - pad));
+    const w = Math.min(viewW - x, Math.ceil(predDirty.maxX - predDirty.minX + pad * 2));
+    const h = Math.min(viewH - y, Math.ceil(predDirty.maxY - predDirty.minY + pad * 2));
+    if (w > 0 && h > 0) {
+      predCtx.clearRect(x, y, w, h);
+    }
+    predDirty = null;
+  }
+
   function _hidePredSprite() {
-    if (!predVisible) return;
-    predVisible = false;
-    if (predCtx) predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
-    predCanvas.style.transform = 'translate3d(-9999px, -9999px, 0)';
+    if (!predCtx) return;
+    if (predDirty) {
+      _clearPredDirty();
+    } else if (viewW > 0 && viewH > 0) {
+      predCtx.clearRect(0, 0, viewW, viewH);
+    }
   }
 
   function _ensureCanvasSize() {
@@ -603,8 +613,8 @@ function createStageInkController(stageEl) {
     dpr = nextDpr;
     inkCanvas.width = Math.round(w * dpr);
     inkCanvas.height = Math.round(h * dpr);
-    predCanvas.width = Math.round(PRED_SIZE * dpr);
-    predCanvas.height = Math.round(PRED_SIZE * dpr);
+    predCanvas.width = Math.round(w * dpr);
+    predCanvas.height = Math.round(h * dpr);
     if (inkCtx) {
       inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       inkCtx.lineCap = 'round';
@@ -615,7 +625,7 @@ function createStageInkController(stageEl) {
       predCtx.lineCap = 'round';
       predCtx.lineJoin = 'round';
     }
-    predVisible = false;
+    predDirty = null;
     surfaceCacheDirty = true;
     return true;
   }
@@ -654,7 +664,7 @@ function createStageInkController(stageEl) {
 
   function _drawEraserReticle(x, y) {
     if (!predCtx) return;
-    predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
+    _clearPredDirty();
     const r = 11;
     predCtx.save();
     predCtx.strokeStyle = (typeof document !== 'undefined' && document.body && document.body.classList.contains('immersive-active'))
@@ -663,58 +673,68 @@ function createStageInkController(stageEl) {
     predCtx.lineWidth = 1.25;
     predCtx.setLineDash([3, 3]);
     predCtx.beginPath();
-    predCtx.arc(PRED_HALF, PRED_HALF, r, 0, Math.PI * 2);
+    predCtx.arc(x, y, r, 0, Math.PI * 2);
     predCtx.stroke();
     predCtx.restore();
-    predCanvas.style.transform = `translate3d(${(x - PRED_HALF).toFixed(1)}px, ${(y - PRED_HALF).toFixed(1)}px, 0)`;
-    predVisible = true;
+    predDirty = { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
   }
 
   /**
-   * 2.05-Frame 2nd-Order Curvature-Following Tip Prediction on the 160x160 GPU sprite.
-   * Uses native WebKit `getPredictedEvents()` when available and smoothly extends/falls
-   * back with damped quadratic kinematics `p0 + v*t + 0.5*a*t^2` so ink stays glued to
-   * the physical Apple Pencil nib around curves without overshooting sharp corners.
+   * Seamless, Spike-Free Tip Prediction on stationary `predCanvas` (tight dirty-rect clear):
+   * - Starts right at `(prevMidX, prevMidY)` (where `inkCanvas` ended) and bridges cleanly
+   *   through `(lastX, lastY)` into the predicted tip — ZERO gap, ZERO CSS-transform desync.
+   * - Sanity-checks `getPredictedEvents()` against travel direction & max 22px reach so
+   *   Safari can never emit a wild spike during long fast sweeps.
    */
   function _drawPredictedTip(e, scrollTop) {
     if (!predCtx || !activeStroke || eraseMode) return;
+    _clearPredDirty();
     const pts = activeStroke.points;
-    if (pts.length < 2) {
-      _hidePredSprite();
-      return;
-    }
+    if (pts.length < 2) return;
 
     const last = pts[pts.length - 1];
-    const startX = last.x;
-    const startY = last.y - scrollTop;
+    const lastX = last.x;
+    const lastY = last.y - scrollTop;
+    const speed = Math.hypot(velX, velY);
+    const dirX = speed > 0.04 ? (velX / speed) : 0;
+    const dirY = speed > 0.04 ? (velY / speed) : 0;
 
-    // 1. Prefer Apple/WebKit native hardware-predicted events when available
-    let predicted = null;
-    if (typeof e.getPredictedEvents === 'function') {
+    // 1. Prefer WebKit native predicted events ONLY when aligned with stroke travel & <= 22px
+    let tipX = lastX;
+    let tipY = lastY;
+    let hasTip = false;
+
+    if (speed > 0.08 && typeof e.getPredictedEvents === 'function') {
       try {
         const rawPred = e.getPredictedEvents();
         if (rawPred && rawPred.length > 0) {
-          predicted = [];
-          const cap = Math.min(rawPred.length, 4);
+          let curX = lastX;
+          let curY = lastY;
+          const cap = Math.min(rawPred.length, 2);
           for (let i = 0; i < cap; i++) {
             const px = rawPred[i].clientX;
             const py = rawPred[i].clientY;
-            if (Math.hypot(px - startX, py - startY) <= 40) {
-              predicted.push({ x: px, y: py });
-            }
+            const dFromLast = Math.hypot(px - lastX, py - lastY);
+            const stepDx = px - curX;
+            const stepDy = py - curY;
+            const stepLen = Math.hypot(stepDx, stepDy);
+            if (dFromLast > 22 || stepLen < 0.8) break;
+            // Reject any sudden wild angle spike (>40 deg off stroke velocity)
+            if (((stepDx / stepLen) * dirX + (stepDy / stepLen) * dirY) < 0.76) break;
+            curX = px;
+            curY = py;
+            hasTip = true;
+          }
+          if (hasTip) {
+            tipX = curX;
+            tipY = curY;
           }
         }
       } catch (_) {}
     }
 
-    // 2. 2nd-order curvature-following kinematic predictor (stays active on smooth curves!)
-    if (!predicted || !predicted.length) {
-      const speed = Math.hypot(velX, velY);
-      if (speed < 0.08) {
-        _hidePredSprite();
-        return;
-      }
-      // Corner guard: stays at 100% on smooth curves (dot >= 0.65), tapers cleanly on sharp >72 deg corners
+    // 2. Clean 1st-order damped velocity fallback (zero acceleration whip, max 20px)
+    if (!hasTip && speed >= 0.12) {
       let cornerGain = 1.0;
       if (pts.length >= 3) {
         const pA = pts[pts.length - 3];
@@ -724,67 +744,50 @@ function createStageInkController(stageEl) {
         const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
         if (la > 0.5 && lb > 0.5) {
           const dot = (ax * bx + ay * by) / (la * lb);
-          if (dot < 0.25) cornerGain = 0;
-          else if (dot < 0.72) cornerGain = clamp((dot - 0.25) / 0.47, 0, 1);
+          if (dot < 0.55) cornerGain = 0;
+          else if (dot < 0.85) cornerGain = clamp((dot - 0.55) / 0.30, 0, 1);
         }
       }
-      if (cornerGain <= 0.06) {
-        _hidePredSprite();
-        return;
+      if (cornerGain > 0.08) {
+        const horizonMs = _measuredFrameMs * 1.25 * cornerGain;
+        let dx = velX * horizonMs;
+        let dy = velY * horizonMs;
+        const reach = Math.hypot(dx, dy);
+        if (reach >= 1.2) {
+          if (reach > 20) {
+            const sc = 20 / reach;
+            dx *= sc;
+            dy *= sc;
+          }
+          tipX = lastX + dx;
+          tipY = lastY + dy;
+          hasTip = true;
+        }
       }
-
-      // ~2.05 frames covers Safari's digitizer + CoreAnimation compositor pipeline
-      const horizonMs = _measuredFrameMs * 2.05 * cornerGain;
-      const t1 = horizonMs * 0.5;
-      const t2 = horizonMs;
-      // Gently damped acceleration follows natural curve arcs without diverging
-      const aScale = 0.28 * cornerGain;
-      let dx1 = velX * t1 + 0.5 * accX * aScale * t1 * t1;
-      let dy1 = velY * t1 + 0.5 * accY * aScale * t1 * t1;
-      let dx2 = velX * t2 + 0.5 * accX * aScale * t2 * t2;
-      let dy2 = velY * t2 + 0.5 * accY * aScale * t2 * t2;
-
-      const d2 = Math.hypot(dx2, dy2);
-      const maxReach = 36;
-      if (d2 < 1.0) {
-        _hidePredSprite();
-        return;
-      }
-      if (d2 > maxReach) {
-        const sc = maxReach / d2;
-        dx1 *= sc; dy1 *= sc; dx2 *= sc; dy2 *= sc;
-      }
-      predicted = [
-        { x: startX + dx1, y: startY + dy1 },
-        { x: startX + dx2, y: startY + dy2 },
-      ];
     }
 
-    // Paint into the centered 160x160 GPU sprite and move via translate3d
-    predCtx.clearRect(0, 0, PRED_SIZE, PRED_SIZE);
+    // Always bridge seamlessly from (prevMidX, prevMidY) through (lastX, lastY) to (tipX, tipY)
+    const seamDist = Math.hypot(lastX - prevMidX, lastY - prevMidY);
+    if (!hasTip && seamDist < 0.8) return;
+
     predCtx.globalAlpha = 0.96;
     predCtx.strokeStyle = activeStroke.color;
-    predCtx.lineWidth = Math.max(1.0, last.w * 0.96);
+    predCtx.lineWidth = Math.max(1.0, last.w);
     predCtx.beginPath();
-    predCtx.moveTo(PRED_HALF, PRED_HALF);
-    if (predicted.length === 2) {
-      predCtx.quadraticCurveTo(
-        PRED_HALF + (predicted[0].x - startX),
-        PRED_HALF + (predicted[0].y - startY),
-        PRED_HALF + (predicted[1].x - startX),
-        PRED_HALF + (predicted[1].y - startY)
-      );
+    predCtx.moveTo(prevMidX, prevMidY);
+    if (hasTip) {
+      predCtx.quadraticCurveTo(lastX, lastY, tipX, tipY);
     } else {
-      for (let i = 0; i < predicted.length; i++) {
-        predCtx.lineTo(
-          PRED_HALF + (predicted[i].x - startX),
-          PRED_HALF + (predicted[i].y - startY)
-        );
-      }
+      predCtx.lineTo(lastX, lastY);
     }
     predCtx.stroke();
-    predCanvas.style.transform = `translate3d(${(startX - PRED_HALF).toFixed(1)}px, ${(startY - PRED_HALF).toFixed(1)}px, 0)`;
-    predVisible = true;
+
+    predDirty = {
+      minX: Math.min(prevMidX, lastX, tipX),
+      minY: Math.min(prevMidY, lastY, tipY),
+      maxX: Math.max(prevMidX, lastX, tipX),
+      maxY: Math.max(prevMidY, lastY, tipY),
+    };
   }
 
   function _eraseIntersecting(pathPts, radius = 15) {
@@ -845,16 +848,11 @@ function createStageInkController(stageEl) {
       if (dist < 0.7) continue;
 
       const timeMs = sample.timeStamp || performance.now();
-      const dt = Math.max(0.5, timeMs - (lastMoveT || prev.t || timeMs));
-      const instVx = dx / dt;
-      const instVy = dy / dt;
-      const newVx = velX * 0.42 + instVx * 0.58;
-      const newVy = velY * 0.42 + instVy * 0.58;
-      // Smoothed acceleration for 2nd-order curved tip prediction
-      accX = clamp(accX * 0.65 + ((newVx - velX) / dt) * 0.35, -0.06, 0.06);
-      accY = clamp(accY * 0.65 + ((newVy - velY) / dt) * 0.35, -0.06, 0.06);
-      velX = newVx;
-      velY = newVy;
+      const dt = Math.max(2.0, timeMs - (lastMoveT || prev.t || timeMs));
+      const instVx = clamp(dx / dt, -2.5, 2.5);
+      const instVy = clamp(dy / dt, -2.5, 2.5);
+      velX = velX * 0.50 + instVx * 0.50;
+      velY = velY * 0.50 + instVy * 0.50;
       lastMoveT = timeMs;
 
       const speed = dist / dt;
@@ -1018,8 +1016,6 @@ function createStageInkController(stageEl) {
     erasePath = [];
     velX = 0;
     velY = 0;
-    accX = 0;
-    accY = 0;
     const now = e.timeStamp || performance.now();
     lastMoveT = now;
 

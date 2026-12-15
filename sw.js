@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v209 — Ultra-low-latency Apple Pencil ink (160px nib sprite, batched paths, 2-frame curved prediction, pause bg WebGL)
-const VERSION = 'jeemax-v209';
+// v210 — Fix floating white tip-prediction spike (seamless prevMid bridge + stationary predCanvas)
+const VERSION = 'jeemax-v210';
 
 const SHELL = [
   './',
