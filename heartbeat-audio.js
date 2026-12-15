@@ -21,6 +21,7 @@
 import { createInstrumentEngine, createBodyConvolver } from './sound-instruments.js';
 
 const PREFS_KEY = 'jeemax_hb_audio_v1';
+const LAST_OPEN_KEY = 'jeemax_hb_audio_last_open_v1';
 const BED_DB_NAME = 'jeemax_audio_beds_v1';
 const BED_STORE = 'beds';
 
@@ -1243,6 +1244,27 @@ function _savePrefs(enabled = _enabled, vibe = _vibeId) {
     } catch (_) {}
 }
 
+function _loadLastOpening() {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            const raw = localStorage.getItem(LAST_OPEN_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
+function _saveLastOpening(fp) {
+    try {
+        if (typeof localStorage !== 'undefined' && fp) {
+            localStorage.setItem(LAST_OPEN_KEY, JSON.stringify(fp));
+        }
+    } catch (_) {}
+}
+
 // ── Module State ────────────────────────────────────────────────────────────
 const _initPrefs = _loadPrefs();
 let _enabled = _initPrefs.enabled;
@@ -1408,6 +1430,22 @@ let _cofIndex = (VIBES[_vibeId] && VIBES[_vibeId].bedRootCofIdx != null) ? VIBES
 let _tidePhases = [_rng() * Math.PI * 2, _rng() * Math.PI * 2, _rng() * Math.PI * 2];
 let _tempoOffsetBpm = (_rng() - 0.5) * 2.0; // subtle ±1 BPM unique session fingerprint
 
+// Unified Continuous Adaptive OST Director State (weaves all 4 territories into one living journey)
+const ADAPTIVE_HYSTERESIS_MS = 9000; // restrained 9s stability gate so quick clicks never twitch the score
+let _adaptiveEnabled = true;
+let _liveBpm = (VIBES[_vibeId] && VIBES[_vibeId].bpm) ? VIBES[_vibeId].bpm : 88;
+let _territoryHistory = [_vibeId];
+let _territoryEnteredBar = 0;
+let _territoryNextDriftBar = 32;
+let _territoriesVisitedCount = 1;
+let _territoryMorphsCount = 0;
+let _pendingTerritory = null;              // { vibeId, reason, skipClearing }
+let _pendingTerritoryAfterClearing = null; // { vibeId, reason }
+let _candidateTerritory = null;            // { vibeId, reason, sinceMs }
+let _userSteerUntilBar = 0;
+let _lastActivityTag = 'void';
+let _freshOpeningSeeded = false;
+
 // Pact preview, Mario recap blend & live neural-flow solve state
 let _pactPreviewActive = false;
 let _pactPreviewValue = 72;
@@ -1432,9 +1470,53 @@ function _rootHz() {
     return midiToFreq(_rootMidi());
 }
 
+function _targetBpmFor(vibeId = _vibeId) {
+    const v = VIBES[vibeId] || _vibe();
+    return clamp(v.bpm + _tempoOffsetBpm + _macroTempoShiftBpm, 48, 136);
+}
+
 function _stepSecs() {
-    const bpm = clamp(_vibe().bpm + _tempoOffsetBpm + _macroTempoShiftBpm, 48, 136);
+    const bpm = clamp(_liveBpm || _targetBpmFor(_vibeId), 48, 136);
     return 60 / bpm / 4;
+}
+
+function _glideLiveBpm(targetBpm, maxDeltaPerBar = 3.4) {
+    const tgt = clamp(targetBpm, 48, 136);
+    const diff = tgt - _liveBpm;
+    if (Math.abs(diff) <= 0.15) {
+        _liveBpm = tgt;
+    } else {
+        const step = clamp(diff * 0.36, -maxDeltaPerBar, maxDeltaPerBar);
+        _liveBpm = clamp(_liveBpm + step, 48, 136);
+    }
+    return _liveBpm;
+}
+
+function _cofDistance(a, b) {
+    const d = Math.abs((((a % 12) + 12) % 12) - (((b % 12) + 12) % 12));
+    return Math.min(d, 12 - d);
+}
+
+function _pickClosestTonalRegion(vibe, fromCofIdx) {
+    if (!vibe) return { idx: 0, cofIdx: 0, dist: 0 };
+    if (_isCustomBedActive(vibe.id) || !Array.isArray(vibe.tonalRegions) || !vibe.tonalRegions.length) {
+        const cof = vibe.bedRootCofIdx != null ? vibe.bedRootCofIdx : 0;
+        return { idx: 0, cofIdx: cof, dist: _cofDistance(fromCofIdx, cof) };
+    }
+    let bestIdx = 0;
+    let bestDist = 99;
+    let bestWeight = -1;
+    for (let i = 0; i < vibe.tonalRegions.length; i++) {
+        const reg = vibe.tonalRegions[i];
+        const dist = _cofDistance(fromCofIdx, reg.cofIdx);
+        const w = reg.weight || 0.2;
+        if (dist < bestDist || (dist === bestDist && w > bestWeight)) {
+            bestDist = dist;
+            bestWeight = w;
+            bestIdx = i;
+        }
+    }
+    return { idx: bestIdx, cofIdx: vibe.tonalRegions[bestIdx].cofIdx, dist: bestDist };
 }
 
 function _macroTide(elapsedSecs) {
@@ -1651,7 +1733,7 @@ function _selectNextPhraseThemes(vibeId = _vibeId) {
         _themeBIdx = 0;
         return;
     }
-    if (_phrasesCompleted === 0 || pool.length === 1) {
+    if (pool.length === 1) {
         _themeAIdx = 0;
         _themeBIdx = 0;
         _themeHistory = [0];
@@ -1683,6 +1765,172 @@ function _selectNextPhraseThemes(vibeId = _vibeId) {
     _themeHistory.push(pickA);
     if (pickB !== pickA) _themeHistory.push(pickB);
     if (_themeHistory.length > 5) _themeHistory = _themeHistory.slice(-5);
+}
+
+/**
+ * Seeds a fresh musical entry into `vibeId` with non-repeating movement, harmonic arc,
+ * combinatorial theme pair, bass/groove books, and voice-led key bridge so sessions
+ * never open on the same hardcoded bar-0 phrase.
+ */
+function _seedFreshTerritory(vibeId, opts = {}) {
+    const {
+        seamless = false,
+        avoidLastOpening = false,
+        bar = _barCount,
+        inFlowPlateau = false,
+    } = opts;
+    const vibe = VIBES[vibeId] || VIBES.aperture;
+    const prevCof = _cofIndex;
+    const lastOpen = avoidLastOpening ? _loadLastOpening() : null;
+
+    // 1. Fresh Suite Movement (never always movement 0; avoid repeating last opening movement)
+    const movList = SUITE_MOVEMENTS[vibe.id] || SUITE_MOVEMENTS.aperture;
+    const movCands = [];
+    for (let i = 0; i < movList.length; i++) {
+        if (lastOpen && lastOpen.vibe === vibe.id && lastOpen.mov === i && movList.length > 1) continue;
+        movCands.push(i);
+    }
+    _movementIdx = movCands.length ? movCands[Math.floor(_rng() * movCands.length)] : 0;
+    _movementHistory = [_movementIdx];
+    const mov = _activeMovement(vibe.id);
+    const movSpan = mov.minBars + Math.floor(_rng() * (mov.maxBars - mov.minBars + 1));
+    _movementEndBar = bar + movSpan;
+    _syncVisualSectionFromMovement();
+
+    // 2. Fresh Harmonic Arc (8 curated arcs per territory)
+    const arcs = Array.isArray(vibe.arcs) ? vibe.arcs : [];
+    const arcCands = [];
+    for (let i = 0; i < arcs.length; i++) {
+        if (lastOpen && lastOpen.vibe === vibe.id && lastOpen.arc === i && arcs.length > 1) continue;
+        arcCands.push(i);
+    }
+    _arcIdx = arcCands.length ? arcCands[Math.floor(_rng() * arcCands.length)] : 0;
+    _arcHistory = [_arcIdx];
+    _chordIdx = 0;
+    const activeArc = arcs[_arcIdx] || arcs[0];
+    _activeChord = activeArc ? activeArc[0] : null;
+    _arcStepIdx = 1;
+
+    // 3. Fresh Ostinato, Bass & Groove Books
+    if (Array.isArray(vibe.ostinatoPatterns) && vibe.ostinatoPatterns.length) {
+        _ostinatoIdx = Math.floor(_rng() * vibe.ostinatoPatterns.length);
+    } else {
+        _ostinatoIdx = 0;
+    }
+    const bassBooks = BASS_GRIDS[vibe.bassStyle];
+    _bassBookIdx = (Array.isArray(bassBooks) && bassBooks.length > 1)
+        ? Math.floor(_rng() * bassBooks.length)
+        : 0;
+    const grooveBooks = GROOVE_BOOKS[vibe.id];
+    _grooveBookIdx = (Array.isArray(grooveBooks) && grooveBooks.length > 1)
+        ? Math.floor(_rng() * grooveBooks.length)
+        : 0;
+
+    // 4. Fresh Combinatorial Theme Pair (from 12 hand-composed themes)
+    const pool = COMPOSED_THEMES[vibe.id] || [];
+    if (pool.length > 1) {
+        const tCands = [];
+        for (let i = 0; i < pool.length; i++) {
+            if (lastOpen && lastOpen.vibe === vibe.id && lastOpen.themeA === i) continue;
+            tCands.push(i);
+        }
+        const tA = tCands.length ? tCands[Math.floor(_rng() * tCands.length)] : Math.floor(_rng() * pool.length);
+        let tB = tA;
+        if (_rng() < 0.65) {
+            tB = (tA + 1 + Math.floor(_rng() * (pool.length - 1))) % pool.length;
+            _hybridPhrasesCount += 1;
+        }
+        _themeAIdx = tA;
+        _themeBIdx = tB;
+        _themeHistory = tB !== tA ? [tA, tB] : [tA];
+    } else {
+        _themeAIdx = 0;
+        _themeBIdx = 0;
+        _themeHistory = [0];
+    }
+
+    // 5. Key Selection: closest Circle-of-Fifths bridge on seamless morphs, or fresh weighted key on session open
+    let keyDist = 0;
+    if (seamless) {
+        const closest = _pickClosestTonalRegion(vibe, prevCof);
+        _tonalRegionIdx = closest.idx;
+        _cofIndex = closest.cofIdx;
+        keyDist = closest.dist;
+    } else if (!_isCustomBedActive(vibe.id) && Array.isArray(vibe.tonalRegions) && vibe.tonalRegions.length > 1 && _rng() < 0.45) {
+        let totalW = 0;
+        for (let i = 0; i < vibe.tonalRegions.length; i++) totalW += (vibe.tonalRegions[i].weight || 0.25);
+        let r = _rng() * totalW;
+        let pickR = 0;
+        for (let i = 0; i < vibe.tonalRegions.length; i++) {
+            r -= (vibe.tonalRegions[i].weight || 0.25);
+            if (r <= 0) { pickR = i; break; }
+        }
+        _tonalRegionIdx = pickR;
+        _cofIndex = vibe.tonalRegions[pickR].cofIdx;
+        keyDist = _cofDistance(prevCof, _cofIndex);
+    } else {
+        _tonalRegionIdx = 0;
+        _cofIndex = vibe.bedRootCofIdx;
+        keyDist = _cofDistance(prevCof, _cofIndex);
+    }
+
+    _macroTempoShiftBpm = inFlowPlateau
+        ? clamp((mov.tempoShift || 0) * 0.45, -0.8, 0.8)
+        : clamp(mov.tempoShift || 0, -2.0, 2.0);
+    _voicingMidi = _voiceLeadChord((_activeChord || vibe.arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
+    _overworldGuitarSwap = false;
+    _overworldGraceActive = (vibe.id === 'aperture') && _rng() < 0.45;
+
+    if (avoidLastOpening) {
+        _saveLastOpening({
+            vibe: vibe.id,
+            mov: _movementIdx,
+            arc: _arcIdx,
+            themeA: _themeAIdx,
+            at: Date.now(),
+        });
+    }
+    return { keyDist, mov };
+}
+
+function _ensureFreshOpening() {
+    if (_freshOpeningSeeded) return;
+    _freshOpeningSeeded = true;
+    const ctx = _readStudyContext();
+    const lastOpen = _loadLastOpening();
+
+    // In unified adaptive mode, choose a fresh context-aware opening territory (never trapped on one intro)
+    if (_adaptiveEnabled && !_isCustomBedActive(_vibeId)) {
+        const desired = _computeDesiredTerritory(ctx);
+        let openId = desired ? desired.vibeId : _vibeId;
+        // On calm Void entry, vary opening between natural atmospheric territories across sessions
+        if (!ctx.solving && !ctx.isPomoBreak && !ctx.isVault && !ctx.isChubby) {
+            const calmPool = ctx.isLateNight
+                ? ['solstice', 'aether', 'aperture']
+                : ['aperture', 'solstice', 'aether'];
+            const freshPool = (lastOpen && lastOpen.vibe)
+                ? calmPool.filter((id) => id !== lastOpen.vibe)
+                : calmPool;
+            if (freshPool.length && _rng() < 0.72) {
+                openId = freshPool[Math.floor(_rng() * freshPool.length)];
+            }
+        }
+        _vibeId = _normalizeVibeId(openId);
+    }
+
+    _territoryHistory = [_vibeId];
+    _territoryEnteredBar = _barCount;
+    _territoryNextDriftBar = _barCount + 28 + Math.floor(_rng() * 16);
+    _seedFreshTerritory(_vibeId, { seamless: false, avoidLastOpening: true, bar: _barCount, inFlowPlateau: ctx.solving });
+    _liveBpm = _targetBpmFor(_vibeId);
+    _syncButtonUI();
+    try {
+        if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('hb:vibe-change', {
+                detail: { vibe: _vibeId, auto: true, reason: 'fresh-opening' },
+            }));
+        }
+    } catch (_) {}
 }
 
 function _maybeDriftTonalRegion(vibe = _vibe(), inFlowPlateau = false) {
@@ -2001,8 +2249,9 @@ function _getSilentLoopUrl() {
 
 function _syncIosKeepalive(active) {
     if (!_iosUnlockAudio) return;
+    const shouldPlay = Boolean(active && _enabled && !(typeof document !== 'undefined' && document.hidden));
     try {
-        if (active) {
+        if (shouldPlay) {
             if (_iosUnlockAudio.paused) {
                 const p = _iosUnlockAudio.play();
                 if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -2013,7 +2262,47 @@ function _syncIosKeepalive(active) {
     } catch (_) {}
 }
 
+/**
+ * Fully release iOS/iPadOS Safari's exclusive 'playback' audio session and silent
+ * HTML5 <audio> keepalive so other apps (Spotify, Apple Music, YouTube) play
+ * uninterrupted whenever Heartbeat Audio is muted.
+ */
+function _releaseIosAudioSession({ suspendContext = false } = {}) {
+    _iosSessionActivated = false;
+    if (_iosUnlockAudio) {
+        try {
+            _iosUnlockAudio.pause();
+            _iosUnlockAudio.currentTime = 0;
+            _iosUnlockAudio.removeAttribute('src');
+            if (typeof _iosUnlockAudio.load === 'function') _iosUnlockAudio.load();
+        } catch (_) {}
+        _iosUnlockAudio = null;
+    }
+    _setIosSessionType('ambient');
+    if (suspendContext) {
+        try {
+            if (_ac && _ac.state === 'running') {
+                const p = _ac.suspend();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            }
+        } catch (_) {}
+        try {
+            if (typeof window !== 'undefined' && window.FX && typeof window.FX.suspend === 'function') {
+                window.FX.suspend();
+            }
+        } catch (_) {}
+        try {
+            if (typeof window !== 'undefined' && window.__jmaxSharedAudio && window.__jmaxSharedAudio.state === 'running') {
+                const p = window.__jmaxSharedAudio.suspend();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            }
+        } catch (_) {}
+    }
+}
+
 function _activateIosAudioSession() {
+    if (!_enabled) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     _setIosSessionType('playback');
     if (typeof document === 'undefined') return;
     try {
@@ -2381,29 +2670,67 @@ function _isVoidActive() {
 }
 
 /**
- * Inspect live problem-solving state without creating hard circular imports:
+ * Inspect live app & problem-solving state without creating hard circular imports:
  *   - solving: #practice-modal is open and current question is not yet submitted
+ *   - postSolve: #practice-modal is open and user is reviewing submitted answer
  *   - cocoon: 0..1 deep-think depth ramping smoothly from 60s -> 150s on a hard question
  *   - bloom: 0..1 decaying harmonic lift after cracking a question
+ *   - intensity / hardcore / isVault / isPomoBreak / isChubby / isDashboard / isLateNight
  */
 function _readStudyContext() {
     let solving = false;
+    let postSolve = false;
     let questionSecs = 0;
     let streak = 0;
+    let intensity = 72;
+    let hardcore = false;
+    let isVault = false;
+    let isPomoBreak = false;
+    let isChubby = false;
+    let isDashboard = false;
+    let inVoid = true;
+    let isChapters = false;
     try {
-        if (typeof document !== 'undefined') {
+        if (typeof document !== 'undefined' && document.body) {
+            const bc = document.body.classList;
+            inVoid = bc.contains('hb-void-active');
+            isChapters = bc.contains('hb-chapters-void') || bc.contains('hb-qbank-void');
+            isChubby = bc.contains('chubby-open');
+            const errView = document.getElementById('view-errors');
+            isVault = bc.contains('hb-vault-void') || Boolean(errView && errView.classList.contains('active'));
+            const dashView = document.getElementById('view-dashboard');
+            const setView = document.getElementById('view-settings');
+            isDashboard = Boolean((dashView && dashView.classList.contains('active')) || (setView && setView.classList.contains('active')));
+
             const pm = document.getElementById('practice-modal');
             if (pm && pm.classList && pm.classList.contains('active')) {
                 const st = (typeof window !== 'undefined' && window.AppState) ? window.AppState : null;
                 const idx = st ? (st.currentPracticeIndex || 0) : 0;
                 const submitted = Boolean(st && st.practiceSubmittedFlags && st.practiceSubmittedFlags[idx]);
                 solving = !submitted;
+                postSolve = submitted;
                 questionSecs = st ? Math.max(0, Number(st.practiceSeconds) || 0) : 0;
                 streak = st ? Math.max(0, Number(st.practiceCorrectStreak) || 0) : 0;
+                if (st && st.practiceMode === 'hardcore') hardcore = true;
+            }
+        }
+        if (typeof window !== 'undefined') {
+            if (typeof window.__getFlowSliderState === 'function') {
+                const fs = window.__getFlowSliderState();
+                if (fs && Number.isFinite(fs.value)) intensity = fs.value;
+                if (fs && fs.zone === 'hardcore') hardcore = true;
+            } else if (window.AppState && Number.isFinite(window.AppState.flowSlider)) {
+                intensity = window.AppState.flowSlider;
+            }
+            if (intensity >= 90) hardcore = true;
+            if (window.__pomodoro && typeof window.__pomodoro.getPhase === 'function') {
+                isPomoBreak = String(window.__pomodoro.getPhase() || '').toUpperCase() === 'BREAK';
             }
         }
     } catch (_) {}
 
+    const hour = new Date().getHours();
+    const isLateNight = hour >= 22 || hour < 5;
     const cocoon = solving ? clamp((questionSecs - 60) / 90, 0, 1) : 0;
     const nowMs = Date.now();
     const bloom = (_solveBloomUntil > nowMs)
@@ -2411,7 +2738,138 @@ function _readStudyContext() {
         : 0;
     _lastCocoonLevel = cocoon;
     _lastSolvingActive = solving;
-    return { solving, questionSecs, streak, cocoon, bloom };
+
+    let activityTag = 'void';
+    if (isPomoBreak) activityTag = 'break';
+    else if (isChubby) activityTag = 'chubby';
+    else if (solving && (questionSecs >= 70 || (isVault && questionSecs >= 45))) activityTag = 'deep-think';
+    else if (solving && (hardcore || streak >= 2 || (intensity >= 78 && questionSecs >= 16))) activityTag = 'momentum';
+    else if (solving) activityTag = 'solving';
+    else if (postSolve) activityTag = 'review';
+    else if (isVault) activityTag = 'vault';
+    else if (isDashboard) activityTag = 'analytics';
+    else if (isChapters) activityTag = 'chapters';
+    else if (isLateNight) activityTag = 'night-void';
+    _lastActivityTag = activityTag;
+
+    return {
+        solving, postSolve, questionSecs, streak, cocoon, bloom,
+        intensity, hardcore, isVault, isPomoBreak, isChubby, isDashboard,
+        inVoid, isChapters, isLateNight, activityTag,
+    };
+}
+
+function _computeDesiredTerritory(ctx) {
+    if (!ctx) return { vibeId: 'aperture', reason: 'void' };
+    if (ctx.isPomoBreak) return { vibeId: 'solstice', reason: 'break' };
+    if (ctx.isChubby) return { vibeId: 'solstice', reason: 'chubby' };
+    if (ctx.solving && (ctx.questionSecs >= 70 || (ctx.isVault && ctx.questionSecs >= 45))) {
+        return { vibeId: 'aether', reason: 'deep-think' };
+    }
+    if (ctx.solving && (ctx.hardcore || ctx.streak >= 2 || (ctx.intensity >= 78 && ctx.questionSecs >= 16))) {
+        return { vibeId: 'kinetic', reason: 'momentum' };
+    }
+    if (ctx.solving) return { vibeId: 'aperture', reason: 'solving' };
+    if (ctx.postSolve) return { vibeId: 'solstice', reason: 'review' };
+    if (ctx.isVault) return { vibeId: 'aether', reason: 'vault' };
+    if (ctx.isDashboard) return { vibeId: 'solstice', reason: 'analytics' };
+    return ctx.isLateNight
+        ? { vibeId: 'solstice', reason: 'night-void' }
+        : { vibeId: 'aperture', reason: 'void' };
+}
+
+function _pickOrganicNextTerritory(curId, ctx) {
+    // Calm/cocoon/night stays spacious (no sudden percussion shock); active/daytime weaves all 4 territories
+    const calmOnly = Boolean(ctx && (ctx.cocoon > 0.45 || ctx.isPomoBreak || ctx.isLateNight || ctx.isVault));
+    const pool = calmOnly
+        ? ['aperture', 'solstice', 'aether']
+        : ['aperture', 'solstice', 'aether', 'kinetic'];
+    const recent = _territoryHistory.slice(-2);
+    let cands = pool.filter((id) => id !== curId && !recent.includes(id));
+    if (!cands.length) cands = pool.filter((id) => id !== curId);
+    if (!cands.length) return curId;
+    return cands[Math.floor(_rng() * cands.length)];
+}
+
+function _evaluateAdaptiveDirector(bar, studyCtx) {
+    if (!_adaptiveEnabled || _isCustomBedActive(_vibeId)) return;
+    if (_pactPreviewActive || _recapDuckActive) return;
+    if (_pendingTerritory || _pendingTerritoryAfterClearing) return;
+    if (bar < _userSteerUntilBar) return;
+
+    const nowMs = Date.now();
+    const desired = _computeDesiredTerritory(studyCtx);
+
+    // 1. Activity-driven territory morph (restrained 9-second stability gate prevents twitching)
+    if (desired && desired.vibeId !== _vibeId && (bar - _territoryEnteredBar) >= 6) {
+        if (!_candidateTerritory || _candidateTerritory.vibeId !== desired.vibeId) {
+            _candidateTerritory = { vibeId: desired.vibeId, reason: desired.reason, sinceMs: nowMs };
+        } else if ((nowMs - _candidateTerritory.sinceMs) >= ADAPTIVE_HYSTERESIS_MS) {
+            _pendingTerritory = { vibeId: desired.vibeId, reason: desired.reason, skipClearing: false };
+            _candidateTerritory = null;
+            return;
+        }
+    } else {
+        _candidateTerritory = null;
+    }
+
+    // 2. Organic macro journey drift even when staying in the same activity for 28-44 bars
+    if (bar >= _territoryNextDriftBar && bar >= _movementEndBar) {
+        const nextOrg = _pickOrganicNextTerritory(_vibeId, studyCtx);
+        if (nextOrg && nextOrg !== _vibeId) {
+            _pendingTerritory = { vibeId: nextOrg, reason: 'journey-drift', skipClearing: false };
+        } else {
+            _territoryNextDriftBar = bar + 28 + Math.floor(_rng() * 16);
+        }
+    }
+}
+
+function _rampDspForTerritory(vibe, rampSecs = 2.2) {
+    if (!_ac || !_graphBuilt || !vibe) return;
+    const now = _ac.currentTime;
+    const step = _stepSecs();
+    try {
+        if (_atmosGain) _rampParam('atmos', _atmosGain.gain, vibe.atmosLevel, now, rampSecs, 0.001);
+        if (_atmosLpA) _rampParam('atmosLpA', _atmosLpA.frequency, _nyquistSafe(_ac, vibe.atmosCutoff), now, rampSecs, 1);
+        if (_atmosLpB) _rampParam('atmosLpB', _atmosLpB.frequency, _nyquistSafe(_ac, vibe.atmosCutoff * 1.18), now, rampSecs, 1);
+        if (_neuralAmOsc) _rampParam('amHz', _neuralAmOsc.frequency, vibe.neuralAmHz, now, rampSecs, 0.01);
+        if (_reverbWet && now >= _wetDipUntil) _rampParam('revWet', _reverbWet.gain, vibe.reverbWet, now, rampSecs, 0.001);
+        if (_delayWet && now >= _wetDipUntil) _rampParam('delWet', _delayWet.gain, vibe.delayWet, now, rampSecs, 0.001);
+        if (_delayL) _rampParam('delL', _delayL.delayTime, clamp(step * 3, 0.06, 1.45), now, Math.min(rampSecs, 0.9), 0.001);
+        if (_delayR) _rampParam('delR', _delayR.delayTime, clamp(step * 3, 0.06, 1.45), now, Math.min(rampSecs, 0.9), 0.001);
+        if (_tapeDrive) _tapeDrive.curve = _makeTapeCurve();
+    } catch (_) {}
+}
+
+function _commitSeamlessTerritoryMorph(nextId, bar, inFlowPlateau, reason = 'adaptive') {
+    const cleanId = _normalizeVibeId(nextId);
+    const vibe = VIBES[cleanId] || VIBES.aperture;
+    _vibeId = cleanId;
+    _territoryEnteredBar = bar;
+    _territoryNextDriftBar = bar + 28 + Math.floor(_rng() * 16);
+    _territoriesVisitedCount += 1;
+    _territoryMorphsCount += 1;
+    _territoryHistory.push(cleanId);
+    if (_territoryHistory.length > 5) _territoryHistory = _territoryHistory.slice(-5);
+
+    _seedFreshTerritory(cleanId, { seamless: true, avoidLastOpening: false, bar, inFlowPlateau });
+    _nextPadBar = bar;
+    _nextChordBar = bar;
+    _pendingTerritory = null;
+    _pendingTerritoryAfterClearing = null;
+    _candidateTerritory = null;
+
+    _rampDspForTerritory(vibe, 2.2);
+    _applyHealthModulation();
+    _syncButtonUI();
+    try {
+        if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('hb:vibe-change', {
+                detail: { vibe: _vibeId, auto: reason !== 'user-steer', reason },
+            }));
+        }
+    } catch (_) {}
+    return vibe;
 }
 
 // ── Studio DSP Graph Construction ───────────────────────────────────────────
@@ -3787,17 +4245,16 @@ function _scheduleStep(stepIndex, time) {
     const v = _lastVitals || _readVitalsSafe();
     if (v.flatlined) return;
 
-    const vibe = _vibe();
-    const ensemble = vibe.ensemble || 'feltChamber';
+    let vibe = _vibe();
+    let ensemble = vibe.ensemble || 'feltChamber';
     const step = stepIndex % 16;
     const bar = Math.floor(stepIndex / 16);
     const inVoid = _isVoidActive();
     const studyCtx = _readStudyContext();
     const inFlowPlateau = studyCtx.solving && !_pactPreviewActive;
     const tide = _macroTide();
-    const stepSecs = _stepSecs();
 
-    // Bar boundary housekeeping: arrangement chapters, suite movements, C418 clearings, harmonic arcs & phrase pairing
+    // Bar boundary housekeeping: smooth BPM glide, adaptive territory morphs, C418 clearings, harmonic arcs & phrase pairing
     const barInPhrase = bar % 4;
     _phraseRole = barInPhrase < 2 ? 'antecedent' : 'consequent';
     let isClearingBar = _clearingBarsRemaining > 0;
@@ -3806,6 +4263,20 @@ function _scheduleStep(stepIndex, time) {
         const skipBoundary = _skipBoundaryAdvance;
         _skipBoundaryAdvance = false;
         _barCount = bar;
+
+        // Smooth tempo glide (fast across silent C418 Clearing bridges, gentle ~3.4 BPM/bar during active grooves)
+        if (_pendingTerritoryAfterClearing) {
+            const nextTgtBpm = _targetBpmFor(_pendingTerritoryAfterClearing.vibeId);
+            _glideLiveBpm(nextTgtBpm, 34.0);
+        } else {
+            _glideLiveBpm(_targetBpmFor(_vibeId), 3.4);
+        }
+
+        // Evaluate Unified Continuous Adaptive OST Director on every bar boundary
+        if (!skipBoundary) {
+            _evaluateAdaptiveDirector(bar, studyCtx);
+        }
+
         if (inFlowPlateau) {
             if (bar >= _plateauNextModBar) {
                 _plateauNextModBar = bar + 96 + Math.floor(_rng() * 48);
@@ -3816,28 +4287,56 @@ function _scheduleStep(stepIndex, time) {
             }
             if ((_chapter === 'exhale' || _chapter === 'ignition') && bar === _chapterEndBar - 2 && _swellFiredForBar !== bar) {
                 _swellFiredForBar = bar;
-                _schedBreathSwell(_ac, time, 32 * stepSecs, inVoid ? 1.0 : 0.45);
+                _schedBreathSwell(_ac, time, 32 * _stepSecs(), inVoid ? 1.0 : 0.45);
             }
         }
 
-        // C418 Breathing Clearing countdown & Macro Suite Movement transitions
+        // C418 Breathing Clearing countdown, Seamless Territory Bridges & Macro Suite Movement transitions
         if (_clearingBarsRemaining > 0) {
             isClearingBar = true;
             const movBefore = _activeMovement();
             const barIntoClearing = Math.max(0, _clearingLength - _clearingBarsRemaining);
-            _schedClearingBreath(_ac, time, stepSecs, vibe, movBefore, barIntoClearing, _clearingLength, 0.56, studyCtx.cocoon);
+            _schedClearingBreath(_ac, time, _stepSecs(), vibe, movBefore, barIntoClearing, _clearingLength, 0.56, studyCtx.cocoon);
             _clearingBarsRemaining -= 1;
             if (_clearingBarsRemaining === 0) {
-                _advanceSuiteMovement(bar + 1, inFlowPlateau);
-                _nextPadBar = bar + 1;
-                _nextChordBar = bar + 1;
+                if (_pendingTerritoryAfterClearing) {
+                    const pending = _pendingTerritoryAfterClearing;
+                    vibe = _commitSeamlessTerritoryMorph(pending.vibeId, bar + 1, inFlowPlateau, pending.reason);
+                    ensemble = vibe.ensemble || 'feltChamber';
+                    _liveBpm = _targetBpmFor(vibe.id);
+                } else {
+                    _advanceSuiteMovement(bar + 1, inFlowPlateau);
+                    _nextPadBar = bar + 1;
+                    _nextChordBar = bar + 1;
+                }
+            }
+        } else if (!skipBoundary && _pendingTerritory && (bar % 2 === 0 || bar >= _nextPadBar)) {
+            const pending = _pendingTerritory;
+            const nextVibeSpec = VIBES[pending.vibeId] || vibe;
+            const bpmGap = Math.abs(nextVibeSpec.bpm - _liveBpm);
+            if (bpmGap > 16 && !pending.skipClearing) {
+                // Smooth 2-bar C418 Clearing bridge for wide tempo shifts (zero jarring groove jump)
+                _clearingBarsRemaining = 2;
+                _clearingLength = 2;
+                _clearingsCount += 1;
+                _clearingTotalBars += 2;
+                _pendingTerritoryAfterClearing = { vibeId: pending.vibeId, reason: pending.reason };
+                _pendingTerritory = null;
+                isClearingBar = true;
+                _glideLiveBpm(_targetBpmFor(pending.vibeId), 34.0);
+                _schedClearingBreath(_ac, time, _stepSecs(), vibe, _activeMovement(), 0, 2, 0.56, studyCtx.cocoon);
+                _clearingBarsRemaining -= 1;
+            } else {
+                vibe = _commitSeamlessTerritoryMorph(pending.vibeId, bar, inFlowPlateau, pending.reason);
+                ensemble = vibe.ensemble || 'feltChamber';
+                _glideLiveBpm(_targetBpmFor(vibe.id), 4.5);
             }
         } else if (!skipBoundary && bar >= _movementEndBar) {
             const movEnding = _activeMovement();
             const startedClearing = _maybeStartClearing(movEnding, inFlowPlateau);
             if (startedClearing > 0) {
                 isClearingBar = true;
-                _schedClearingBreath(_ac, time, stepSecs, vibe, movEnding, 0, _clearingLength, 0.56, studyCtx.cocoon);
+                _schedClearingBreath(_ac, time, _stepSecs(), vibe, movEnding, 0, _clearingLength, 0.56, studyCtx.cocoon);
                 _clearingBarsRemaining -= 1;
                 if (_clearingBarsRemaining === 0) {
                     _advanceSuiteMovement(bar + 1, inFlowPlateau);
@@ -3876,14 +4375,16 @@ function _scheduleStep(stepIndex, time) {
             const holdBars = (_chapter === 'exhale') ? Math.max(4, baseHold) : baseHold;
             _nextPadBar = bar + holdBars;
             _nextChordBar = _nextPadBar;
-            if (!isFirst && !skipBoundary) _advanceArcChord();
+            if (!isFirst && !skipBoundary && bar !== _territoryEnteredBar) _advanceArcChord();
             else _voicingMidi = _voiceLeadChord((_activeChord || vibe.arcs[0][0]).pcs, _rootMidi(), _voicingMidi);
             const chap = CHAPTER_SPEC[_chapter] || CHAPTER_SPEC.lock;
             const padLift = inFlowPlateau ? (0.64 - studyCtx.cocoon * 0.16 + studyCtx.bloom * 0.20) : chap.filter * (0.65 + 0.28 * tide);
             const padLv = vibe.padLevel * 4.4 * (holdBars === 2 ? 0.70 : 0.88) * (inFlowPlateau ? 0.90 : chap.pad) * (0.86 + 0.16 * tide) * (inVoid ? 1.0 : 0.90);
-            _schedEnsembleChord(_ac, time, _voicingMidi, holdBars * 16 * stepSecs * 0.88, padLv, padLift, isFirst, ensemble, studyCtx.cocoon);
+            _schedEnsembleChord(_ac, time, _voicingMidi, holdBars * 16 * _stepSecs() * 0.88, padLv, padLift, isFirst, ensemble, studyCtx.cocoon);
         }
     }
+
+    const stepSecs = _stepSecs();
 
     // During a C418 breathing clearing, let the room air & soft exhale ring cleanly without busy layers
     if (isClearingBar) return;
@@ -4472,6 +4973,7 @@ async function _hydrateSavedBeds() {
 
 function _startLoops() {
     if (_running || !_ac) return;
+    _ensureFreshOpening();
     _running = true;
     _nextStepTime = _ac.currentTime + 0.05;
     _lastWatchTime = _ac.currentTime;
@@ -4600,9 +5102,19 @@ export function setAudioEnabled(on) {
     } catch (_) {}
     if (_enabled) {
         unlockAudio();
-    } else if (_ac && _masterGain) {
-        _rampParam('master', _masterGain.gain, 0.0001, _ac.currentTime, 0.08, 0.0001);
+    } else {
         _stopLoops();
+        if (_ac && _masterGain) {
+            _rampParam('master', _masterGain.gain, 0.0001, _ac.currentTime, 0.05, 0.0001);
+        }
+        // Immediately drop Safari's silent <audio> keepalive & exclusive 'playback' session
+        _releaseIosAudioSession({ suspendContext: false });
+        // Suspend WebAudio contexts cleanly once the 60ms fade-out completes so iOS hands audio hardware back to other apps
+        setTimeout(() => {
+            if (!_enabled) {
+                _releaseIosAudioSession({ suspendContext: true });
+            }
+        }, 95);
     }
     return _enabled;
 }
@@ -4798,67 +5310,113 @@ export function _nextOverworldSection() {
     return sec;
 }
 
-export function setVibe(id) {
+export function getLiveBpm() {
+    return Math.round(clamp(_liveBpm || _targetBpmFor(_vibeId), 48, 136));
+}
+
+export function isAdaptiveEnabled() {
+    return _adaptiveEnabled;
+}
+
+export function setAdaptiveEnabled(on) {
+    _adaptiveEnabled = Boolean(on);
+    return _adaptiveEnabled;
+}
+
+/**
+ * Smoothly steers the unified continuous OST toward `id` (e.g. when spinning the Void dial).
+ * Honors the user's chosen territory for a full movement (~18-24 bars) before the Adaptive
+ * Director gently resumes organic evolution — zero bar-0 restarts or harsh silence gaps.
+ */
+export function steerVibe(id) {
+    return setVibe(id, { seamless: true, reason: 'user-steer' });
+}
+
+export function setVibe(id, opts = {}) {
     const nextId = _normalizeVibeId(id);
+    const seamless = Boolean(opts && opts.seamless);
+    const reason = (opts && opts.reason) || (seamless ? 'user-steer' : 'direct');
+    const wasRunning = Boolean(_running && _ac && _ac.state === 'running');
     _vibeId = nextId;
     _farBedStatusError = '';
     _savePrefs(_enabled, _vibeId);
 
-    // Seed fresh OST harmonic arc, suite movement, phrase pairing & voice-leading for the newly chosen vibe
     const vibe = _vibe();
-    _chordIdx = 0;
-    _arcIdx = 0;
-    _arcStepIdx = 0;
-    _arcHistory = [0];
-    _ostinatoIdx = 0;
-    _overworldSectionIdx = 0;
-    _endSectionIdx = 0;
-    _redstoneSectionIdx = 0;
-    _lanternSectionIdx = 0;
-    _movementIdx = 0;
-    _movementHistory = [0];
+    const ctx = _readStudyContext();
+    _freshOpeningSeeded = true;
+    _pendingTerritory = null;
+    _pendingTerritoryAfterClearing = null;
+    _candidateTerritory = null;
     _clearingBarsRemaining = 0;
     _clearingLength = 0;
-    _tonalRegionIdx = 0;
-    _themeAIdx = 0;
-    _themeBIdx = 0;
-    _themeHistory = [0];
-    _grooveBookIdx = 0;
-    _bassBookIdx = 0;
-    _macroTempoShiftBpm = 0;
-    _activeChord = vibe.arcs[0][0];
-    _arcStepIdx = 1;
-    // Always open on each vibe's signature home tonal center (F Major / D Major / E Minor / Bb Major)
-    _cofIndex = vibe.bedRootCofIdx;
-    _voicingMidi = _voiceLeadChord(_activeChord.pcs, _rootMidi(), _voicingMidi);
-    // Reset transport & phrase state cleanly to bar 0 so new vibe always opens on Chord 0 & Movement 0 in Lock
-    _stepCounter = 0;
-    _barCount = 0;
-    _nextPadBar = 0;
-    _nextChordBar = 0;
-    _phrasesCompleted = 0;
-    _overworldGuitarSwap = false;
-    _overworldGraceActive = false;
-    _skipBoundaryAdvance = false;
+
+    const targetBar = wasRunning ? Math.ceil(_stepCounter / 16) : 0;
+
+    // Seed a fresh non-repeating movement, arc, theme pair & voice-led key bridge
+    const { keyDist, mov } = _seedFreshTerritory(nextId, {
+        seamless: wasRunning || seamless,
+        avoidLastOpening: !wasRunning,
+        bar: targetBar,
+        inFlowPlateau: ctx.solving,
+    });
+
+    if (wasRunning) {
+        // Keep transport flowing continuously (no reset to bar 0!) and align to next clean phrase entry
+        _stepCounter = targetBar * 16;
+        _barCount = targetBar;
+        _territoryEnteredBar = targetBar;
+        _territoryNextDriftBar = targetBar + 28 + Math.floor(_rng() * 16);
+        _userSteerUntilBar = targetBar + Math.max(16, (mov && mov.minBars) || 18);
+        _territoriesVisitedCount += 1;
+        _territoryMorphsCount += 1;
+        _territoryHistory.push(nextId);
+        if (_territoryHistory.length > 5) _territoryHistory = _territoryHistory.slice(-5);
+
+        _nextPadBar = targetBar;
+        _nextChordBar = targetBar;
+        _skipBoundaryAdvance = true;
+        // Glide BPM cleanly if close, or step smoothly into the target groove
+        const targetBpm = _targetBpmFor(nextId);
+        if (Math.abs(targetBpm - _liveBpm) <= 14) {
+            _glideLiveBpm(targetBpm, 6.0);
+        } else {
+            _liveBpm = targetBpm;
+        }
+    } else {
+        _stepCounter = 0;
+        _barCount = 0;
+        _nextPadBar = 0;
+        _nextChordBar = 0;
+        _phrasesCompleted = 0;
+        _territoryEnteredBar = 0;
+        _territoryNextDriftBar = 28 + Math.floor(_rng() * 16);
+        _userSteerUntilBar = Math.max(16, (mov && mov.minBars) || 18);
+        _chapter = 'lock';
+        _chapterStartBar = 0;
+        _chapterEndBar = CHAPTER_SPEC.lock.minBars;
+        _liveBpm = _targetBpmFor(nextId);
+    }
     _swellFiredForBar = -1;
-    _chapter = 'lock';
-    _chapterStartBar = 0;
-    _chapterEndBar = CHAPTER_SPEC.lock.minBars;
-    _movementEndBar = _activeMovement(nextId).minBars;
+
     let dippedRev = false;
     let dippedDel = false;
     if (_ac && _ac.state === 'running') {
         const nowFade = _ac.currentTime;
-        // Fade out & retire all old music buses and dip wet tails so zero cross-key bleed survives
-        ({ dippedRev, dippedDel } = _retireMusicBuses(nowFade, 0.18, vibe.reverbWet, vibe.delayWet));
-        // Start Beat 1 cleanly after the 180ms old-bus fade and the 2-note stereo preview (+0.24s/+0.34s)
-        _nextStepTime = nowFade + 0.52;
+        // Only retire old reverb tail when jumping across distant keys (>1 fifth away); otherwise let harmony glide seamlessly!
+        if (keyDist > 1 || !seamless) {
+            ({ dippedRev, dippedDel } = _retireMusicBuses(nowFade, seamless ? 0.28 : 0.18, vibe.reverbWet, vibe.delayWet));
+            _nextStepTime = nowFade + (seamless ? 0.34 : 0.44);
+        } else {
+            _nextStepTime = nowFade + 0.14;
+        }
     }
     _stopFarBedLoops();
     _syncButtonUI();
     try {
         if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-            window.dispatchEvent(new CustomEvent('hb:vibe-change', { detail: { vibe: _vibeId } }));
+            window.dispatchEvent(new CustomEvent('hb:vibe-change', {
+                detail: { vibe: _vibeId, auto: false, reason },
+            }));
         }
     } catch (_) {}
 
@@ -4867,21 +5425,15 @@ export function setVibe(id) {
             unlockAudio();
         } else if (_graphBuilt) {
             const now = _ac.currentTime;
-            const step = _stepSecs();
+            const rampSecs = seamless ? 1.4 : 0.35;
+            _rampDspForTerritory(vibe, rampSecs);
             try {
-                if (_atmosGain) _rampParam('atmos', _atmosGain.gain, vibe.atmosLevel, now, 0.35, 0.001);
-                if (_atmosLpA) _rampParam('atmosLpA', _atmosLpA.frequency, _nyquistSafe(_ac, vibe.atmosCutoff), now, 0.35, 1);
-                if (_atmosLpB) _rampParam('atmosLpB', _atmosLpB.frequency, _nyquistSafe(_ac, vibe.atmosCutoff * 1.18), now, 0.35, 1);
-                if (_neuralAmOsc) _rampParam('amHz', _neuralAmOsc.frequency, vibe.neuralAmHz, now, 0.4, 0.01);
                 const curAm = _focusAmEnabled ? 0.055 : 0.0;
                 if (_neuralAmBus) _rampParam('amBus', _neuralAmBus.gain, 1.0 - curAm * 0.5, now, 0.35, 0.001);
                 if (_neuralAmDepthGain) _rampParam('amDepth', _neuralAmDepthGain.gain, curAm * 0.5, now, 0.35, 0.001);
-                if (!dippedRev && _reverbWet) _rampParam('revWet', _reverbWet.gain, vibe.reverbWet, now, 0.35, 0.001);
+                if (!dippedRev && _reverbWet) _rampParam('revWet', _reverbWet.gain, vibe.reverbWet, now, rampSecs, 0.001);
                 if (_shimmerWet) _rampParam('shimWet', _shimmerWet.gain, 0.26, now, 0.35, 0.001);
-                if (!dippedDel && _delayWet) _rampParam('delWet', _delayWet.gain, vibe.delayWet, now, 0.35, 0.001);
-                if (_delayL) _rampParam('delL', _delayL.delayTime, clamp(step * 3, 0.06, 1.45), now, 0.25, 0.001);
-                if (_delayR) _rampParam('delR', _delayR.delayTime, clamp(step * 3, 0.06, 1.45), now, 0.25, 0.001);
-                if (_tapeDrive) _tapeDrive.curve = _makeTapeCurve();
+                if (!dippedDel && _delayWet) _rampParam('delWet', _delayWet.gain, vibe.delayWet, now, rampSecs, 0.001);
             } catch (_) {}
             _applyHealthModulation();
             if (_farBedBuffers[_vibeId]) {
@@ -4889,14 +5441,16 @@ export function setVibe(id) {
             } else if (_farBedMeta[_vibeId] && !_farBedDecoding[_vibeId]) {
                 _decodeStoredBedForVibe(_vibeId);
             }
-            // Signature 2-note stereo fifth preview (enters cleanly after 180ms old-bus fade, before Beat 1 at +0.52s)
-            try {
-                let pBase = _rootMidi();
-                while (pBase < 60) pBase += 12;
-                while (pBase > 71) pBase -= 12;
-                _schedMotifVoice(_ac, now + 0.24, midiToFreq(pBase), 0.72, -0.32, vibe.leadTimbre, 0.85);
-                _schedMotifVoice(_ac, now + 0.34, midiToFreq(pBase + 7), 0.68, +0.32, vibe.leadTimbre, 0.92);
-            } catch (_) {}
+            // Delicate 2-note fifth cue on explicit manual switch (skipped during auto-adaptive morphs)
+            if (!seamless) {
+                try {
+                    let pBase = _rootMidi();
+                    while (pBase < 60) pBase += 12;
+                    while (pBase > 71) pBase -= 12;
+                    _schedMotifVoice(_ac, now + 0.22, midiToFreq(pBase), 0.72, -0.32, vibe.leadTimbre, 0.85);
+                    _schedMotifVoice(_ac, now + 0.32, midiToFreq(pBase + 7), 0.68, +0.32, vibe.leadTimbre, 0.92);
+                } catch (_) {}
+            }
         }
     }
     return _vibeId;
@@ -5034,7 +5588,7 @@ export function isFocusAm() {
 export function cycleVibe() {
     const idx = VIBE_ORDER.indexOf(_vibeId);
     const next = VIBE_ORDER[(idx + 1) % VIBE_ORDER.length];
-    return setVibe(next);
+    return steerVibe(next);
 }
 
 // ── Tactile Precision SFX, Unified Studio UI/Solve Engine & Pact Seal ───────
@@ -5127,6 +5681,9 @@ function _ensureFallbackSfxBus(fxAc) {
 }
 
 function _resolveSfxCtx(opts = {}) {
+    // Never wake/resume WebAudio on Safari while the user has muted Heartbeat Audio
+    // (otherwise iOS interrupts background music playing in Spotify / Apple Music).
+    if (!_enabled) return null;
     const ignoreFxGate = Boolean(opts && opts.ignoreFxGate);
     let fxVol = 0.7;
     try {
@@ -6367,6 +6924,12 @@ export function getDiagnostics() {
         : (grooveListDiag || null);
     return {
         vibe: _vibeId,
+        adaptive: _adaptiveEnabled,
+        liveBpm: Number(_liveBpm.toFixed(1)),
+        activityTag: _lastActivityTag,
+        territoriesVisited: _territoriesVisitedCount,
+        territoryMorphs: _territoryMorphsCount,
+        pendingTerritory: _pendingTerritory ? _pendingTerritory.vibeId : (_pendingTerritoryAfterClearing ? _pendingTerritoryAfterClearing.vibeId : null),
         chapter: _chapter,
         movement: movDiag ? movDiag.id : '',
         clearingActive: _clearingBarsRemaining > 0,
@@ -6479,6 +7042,7 @@ export function _simulateBars(count = 64) {
     const chaptersSeen = new Set([_chapter]);
     const rootsSeen = new Set([_rootMidi()]);
     const movementsSeen = new Set([_activeMovement().id]);
+    const territoriesSeen = new Set([_vibeId]);
     const grooveBooksSeen = new Set();
     const bassBooksSeen = new Set([_bassBookIdx]);
     let totalVoiceMoves = 0;
@@ -6489,11 +7053,11 @@ export function _simulateBars(count = 64) {
     const startClearings = _clearingsCount;
     const startHybrids = _hybridPhrasesCount;
     const startTonalShifts = _tonalShiftsCount;
+    const startMorphs = _territoryMorphsCount;
     let prevVoicing = _voicingMidi.slice();
     const startBar = _barCount;
-    const vId = _vibeId;
-    const gList = GROOVE_BOOKS[vId];
-    if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+    const initGList = GROOVE_BOOKS[_vibeId];
+    if (Array.isArray(initGList) && initGList.length) grooveBooksSeen.add(initGList[_grooveBookIdx % initGList.length].name);
 
     for (let b = startBar; b < startBar + count; b++) {
         _barCount = b;
@@ -6507,12 +7071,40 @@ export function _simulateBars(count = 64) {
             clearingBar = true;
             _clearingBarsRemaining -= 1;
             if (_clearingBarsRemaining === 0) {
-                _advanceSuiteMovement(b + 1, false);
+                if (_pendingTerritoryAfterClearing) {
+                    const p = _pendingTerritoryAfterClearing;
+                    _commitSeamlessTerritoryMorph(p.vibeId, b + 1, false, p.reason);
+                    territoriesSeen.add(_vibeId);
+                } else {
+                    _advanceSuiteMovement(b + 1, false);
+                    _nextPadBar = b + 1;
+                }
                 movementsSeen.add(_activeMovement().id);
                 rootsSeen.add(_rootMidi());
                 bassBooksSeen.add(_bassBookIdx);
-                if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
-                _nextPadBar = b + 1;
+                const gListNow = GROOVE_BOOKS[_vibeId];
+                if (Array.isArray(gListNow) && gListNow.length) grooveBooksSeen.add(gListNow[_grooveBookIdx % gListNow.length].name);
+            }
+        } else if (_adaptiveEnabled && b >= _territoryNextDriftBar && b >= _movementEndBar && b >= _userSteerUntilBar) {
+            const nextOrg = _pickOrganicNextTerritory(_vibeId, { cocoon: 0, isPomoBreak: false, isLateNight: false, isVault: false });
+            if (nextOrg && nextOrg !== _vibeId) {
+                const bpmGap = Math.abs(VIBES[nextOrg].bpm - _liveBpm);
+                if (bpmGap > 16) {
+                    _clearingBarsRemaining = 2;
+                    _clearingLength = 2;
+                    _clearingsCount += 1;
+                    _clearingTotalBars += 2;
+                    _pendingTerritoryAfterClearing = { vibeId: nextOrg, reason: 'journey-drift' };
+                    clearingBar = true;
+                    _clearingBarsRemaining -= 1;
+                } else {
+                    _commitSeamlessTerritoryMorph(nextOrg, b, false, 'journey-drift');
+                    territoriesSeen.add(_vibeId);
+                    movementsSeen.add(_activeMovement().id);
+                    rootsSeen.add(_rootMidi());
+                    bassBooksSeen.add(_bassBookIdx);
+                }
+                _liveBpm = _targetBpmFor(nextOrg);
             }
         } else if (b >= _movementEndBar) {
             const started = _maybeStartClearing(_activeMovement(), false);
@@ -6524,7 +7116,8 @@ export function _simulateBars(count = 64) {
                     movementsSeen.add(_activeMovement().id);
                     rootsSeen.add(_rootMidi());
                     bassBooksSeen.add(_bassBookIdx);
-                    if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+                    const gListNow = GROOVE_BOOKS[_vibeId];
+                    if (Array.isArray(gListNow) && gListNow.length) grooveBooksSeen.add(gListNow[_grooveBookIdx % gListNow.length].name);
                     _nextPadBar = b + 1;
                 }
             } else {
@@ -6532,7 +7125,8 @@ export function _simulateBars(count = 64) {
                 movementsSeen.add(_activeMovement().id);
                 rootsSeen.add(_rootMidi());
                 bassBooksSeen.add(_bassBookIdx);
-                if (Array.isArray(gList) && gList.length) grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+                const gListNow = GROOVE_BOOKS[_vibeId];
+                if (Array.isArray(gListNow) && gListNow.length) grooveBooksSeen.add(gListNow[_grooveBookIdx % gListNow.length].name);
             }
         }
 
@@ -6540,15 +7134,16 @@ export function _simulateBars(count = 64) {
             mutations++;
             phrasesCompleted++;
             _phrasesCompleted++;
-            _selectNextPhraseThemes(vId);
+            _selectNextPhraseThemes(_vibeId);
             const bassBooksNow = BASS_GRIDS[_vibe().bassStyle];
             if (_phrasesCompleted % 2 === 0 && Array.isArray(bassBooksNow) && bassBooksNow.length > 1) {
                 _bassBookIdx = (_bassBookIdx + 1) % bassBooksNow.length;
                 bassBooksSeen.add(_bassBookIdx);
             }
-            if (_phrasesCompleted % 3 === 0 && Array.isArray(gList) && gList.length > 1) {
-                _grooveBookIdx = (_grooveBookIdx + 1) % gList.length;
-                grooveBooksSeen.add(gList[_grooveBookIdx % gList.length].name);
+            const gListNow = GROOVE_BOOKS[_vibeId];
+            if (_phrasesCompleted % 3 === 0 && Array.isArray(gListNow) && gListNow.length > 1) {
+                _grooveBookIdx = (_grooveBookIdx + 1) % gListNow.length;
+                grooveBooksSeen.add(gListNow[_grooveBookIdx % gListNow.length].name);
             }
         }
         if (!clearingBar && b >= _nextPadBar) {
@@ -6566,6 +7161,8 @@ export function _simulateBars(count = 64) {
     }
     return {
         chapters: Array.from(chaptersSeen),
+        territoriesSeen: Array.from(territoriesSeen),
+        territoryMorphs: _territoryMorphsCount - startMorphs,
         uniqueRoots: rootsSeen.size,
         chordTransitions,
         avgSemitoneMovePerVoice: chordTransitions ? Number((totalVoiceMoves / chordTransitions).toFixed(2)) : 0,
@@ -6619,11 +7216,16 @@ function _bindUnlockGestures() {
                 }
             }
             _syncIosKeepalive(true);
+            _applyHealthModulation();
         } else {
             _stopFarBedLoops();
-            _syncIosKeepalive(false);
+            if (!_enabled) {
+                _releaseIosAudioSession({ suspendContext: true });
+            } else {
+                _syncIosKeepalive(false);
+                _applyHealthModulation();
+            }
         }
-        _applyHealthModulation();
     };
     document.addEventListener('visibilitychange', onForeground);
     if (typeof window !== 'undefined') {
@@ -6661,7 +7263,7 @@ export function initHeartbeatAudio() {
         picker.addEventListener('click', (e) => {
             const chip = e.target && e.target.closest ? e.target.closest('[data-hb-vibe]') : null;
             if (!chip) return;
-            setVibe(chip.dataset.hbVibe);
+            steerVibe(chip.dataset.hbVibe);
         });
     }
 
@@ -6746,6 +7348,9 @@ export function initHeartbeatAudio() {
 
 _bindUnlockGestures();
 _hydrateSavedBeds();
+if (!_enabled) {
+    _setIosSessionType('ambient');
+}
 
 export const HeartbeatAudio = {
     init: initHeartbeatAudio,
@@ -6757,6 +7362,10 @@ export const HeartbeatAudio = {
     VIBE_ORDER,
     getVibe,
     getVibes,
+    getLiveBpm,
+    isAdaptiveEnabled,
+    setAdaptiveEnabled,
+    steerVibe,
     setVibe,
     cycleVibe,
     loadFarBed,

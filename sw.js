@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v205 — Persist practice stage Roast/Parchment theme across Question Bank & Vault (defaults to Roast dark mode)
-const VERSION = 'jeemax-v205';
+// v206 — Pure Obsidian Void (remove 3D Minecraft themes) + Unified Continuous Adaptive OST Director
+const VERSION = 'jeemax-v206';
 
 const SHELL = [
   './',
@@ -19,7 +19,6 @@ const SHELL = [
   './heartbeat.css',
   './heartbeat.js',
   './heartbeat-audio.js',
-  './void-ambience.js',
   './sound-instruments.js',
   './assets/audio/kit-manifest.js',
   './progress-chronicle.css',

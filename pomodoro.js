@@ -65,6 +65,7 @@ let timerStartTime = null;        // Date.now() at start/resume
 window.__pomodoro = {
     getTimerStartTime: () => timerStartTime,
     isRunning: () => pomoState !== 'IDLE' || (lockinSession && lockinSession.active),
+    getPhase: () => (lockinSession && lockinSession.active ? (lockinSession.phase || 'STUDY') : pomoState),
     getConfig: () => readPomoConfig(),
     getLedger: () => getFocusLedger(),
 };
@@ -740,6 +741,11 @@ try { window.setPomoPreset = setPomoPreset; } catch (_) {}
 export function initAudioContext() {
     try {
         const w = typeof window !== 'undefined' ? window : null;
+        // Respect muted Heartbeat Audio so Safari never claims/resumes WebAudio
+        // and interrupts external music apps (Spotify / Apple Music) on iOS/iPadOS.
+        if (w && w.HeartbeatAudio && typeof w.HeartbeatAudio.isEnabled === 'function' && !w.HeartbeatAudio.isEnabled()) {
+            return;
+        }
         if (w && w.__jmaxSharedAudio && w.__jmaxSharedAudio.state !== 'closed') {
             bellAudioCtx = w.__jmaxSharedAudio;
         } else if (!bellAudioCtx || bellAudioCtx.state === 'closed') {
@@ -748,18 +754,6 @@ export function initAudioContext() {
                 bellAudioCtx = new AudioContext();
                 if (w) w.__jmaxSharedAudio = bellAudioCtx;
             }
-        }
-        // iPadOS flips the context to 'interrupted'/'suspended' after
-        // alarms, Siri or phone calls. Auto-resume whenever state leaves 'running'.
-        if (bellAudioCtx && !bellAudioCtx.__jmaxResumeHooked) {
-            bellAudioCtx.__jmaxResumeHooked = true;
-            try {
-                bellAudioCtx.addEventListener('statechange', () => {
-                    if (bellAudioCtx && bellAudioCtx.state !== 'running' && bellAudioCtx.state !== 'closed') {
-                        bellAudioCtx.resume().catch(() => {});
-                    }
-                });
-            } catch (_) {}
         }
     } catch (e) {
         console.warn("Audio not supported", e);

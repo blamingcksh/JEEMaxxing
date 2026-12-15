@@ -45,7 +45,21 @@
 
   // ── WebAudio synth (zero assets) ─────────────────────────────────────────
   var ac = null;
+  function isHeartbeatMuted() {
+    try {
+      if (window.HeartbeatAudio && typeof window.HeartbeatAudio.isEnabled === 'function') {
+        return !window.HeartbeatAudio.isEnabled();
+      }
+      var raw = localStorage.getItem('jeemax_hb_audio_v1');
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && p.enabled === false) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   function ctx() {
+    if (isHeartbeatMuted()) return null;
     if (!ac) {
       var C = window.AudioContext || window.webkitAudioContext;
       if (!C) return null;
@@ -54,15 +68,17 @@
     if (ac.state !== 'running') { try { ac.resume(); } catch (e) {} }
     return ac;
   }
-  // Unlock / resume on first user gesture (autoplay policy). Sound-off users
-  // never construct the context at all — a live AudioContext pins an audio
-  // hardware session (measurable battery cost on mobile) while producing
-  // nothing; enabling sound later lazily builds it on the first tone.
+  function suspend() {
+    if (ac && ac.state === 'running') {
+      try { ac.suspend().catch(function () {}); } catch (e) {}
+    }
+  }
+  // Unlock / resume on first user gesture (autoplay policy). Sound-off or
+  // Heartbeat-muted users never construct or resume the context — preventing
+  // Safari from hijacking iOS audio focus away from Spotify / Apple Music.
   function unlock() {
+    if (isHeartbeatMuted()) return;
     if (!prefs.sound && !wantMarioSound()) return;
-    try {
-      if (navigator.audioSession && 'type' in navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
-    } catch (e) {}
     var c = ctx();
     if (c && c.state !== 'running') { try { c.resume(); } catch (e) {} }
   }
@@ -215,7 +231,7 @@
       tone({ type: 'square', f: 1318.51, dur: 0.28, g: 0.085, at: 0.07 });
     }
   };
-  function sound(name) { if (!prefs.sound) return; var fn = SFX[name]; if (fn) { try { fn(); } catch (e) {} } }
+  function sound(name) { if (!prefs.sound || isHeartbeatMuted()) return; var fn = SFX[name]; if (fn) { try { fn(); } catch (e) {} } }
   function haptic(p) { if (!prefs.haptics) return; if (navigator && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } }
 
   // ── ripple (visual; skipped when effects off) ────────────────────────────
@@ -411,6 +427,7 @@
     wantEffects: wantEffects,
     wantHaptic: wantHaptic,
     ctx: ctx,
+    suspend: suspend,
     vol: vol,
     setPref: function (k, v) { prefs[k] = v; save(); applyBody(); var idMap = { sound: 'fx-sound', marioSound: 'fx-mario-sound', effects: 'fx-effects', haptics: 'fx-haptics', hover: 'fx-hover' }; if (idMap[k]) { var el = document.getElementById(idMap[k]); if (el) el.checked = !!prefs[k]; } }
   };
