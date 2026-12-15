@@ -917,6 +917,7 @@ function _srBindHold(overlay) {
     overlay.addEventListener('pointerdown', (e) => {
         if (!e.isTrusted) return;
         if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+        if (e.pointerType === 'pen') return;
         if (document.body && document.body.classList.contains('sp-deck-open')) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (_drawerState.resultLocked) return;
@@ -1192,6 +1193,7 @@ export function openPracticeDrawer(qId, opts) {
     const overlay = document.createElement('div');
     overlay.className = `sr-practice-overlay pq-stage${splitView ? ' pq-has-media' : ''}${isFreeResponse ? ' pq-is-free-response' : ''}`;
     overlay.id = 'sr-practice-overlay';
+    if (q && q.id != null) overlay.dataset.srQId = String(q.id);
     overlay.setAttribute('data-pq-state', 'solving');
     overlay.setAttribute('data-pq-phase', 'pre-reveal');
     overlay.setAttribute('data-pq-type', (q && q.type) ? String(q.type) : 'text');

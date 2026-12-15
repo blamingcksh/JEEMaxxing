@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v206 — Pure Obsidian Void (remove 3D Minecraft themes) + Unified Continuous Adaptive OST Director
-const VERSION = 'jeemax-v206';
+// v207 — Zero-clutter low-latency Apple Pencil ink (smart auto-adapt + scribble-to-erase)
+const VERSION = 'jeemax-v207';
 
 const SHELL = [
   './',
@@ -27,6 +27,8 @@ const SHELL = [
   './identity-media.js',
   './chroma-wash.css',
   './chroma-wash.js',
+  './pencil-ink.css',
+  './pencil-ink.js',
   './chapter-galaxy.js',
   './styles-chapter-galaxy.css',
   './styles-void-surfaces.css',

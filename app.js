@@ -9016,6 +9016,7 @@ function _pqBindHold() {
     modal.addEventListener('pointerdown', (e) => {
         if (!e.isTrusted) return;
         if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+        if (e.pointerType === 'pen') return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (!modal.classList.contains('active')) return;
         const submitted = !!(AppState.practiceSubmittedFlags && AppState.practiceSubmittedFlags[AppState.currentPracticeIndex]);
@@ -9107,6 +9108,7 @@ export function renderPracticeQuestionModal() {
     // without the guard, reading `.imageDataUrl` off undefined throws and the
     // rest of the teardown sequence dies with it.
     if (!AppState.currentQ) return;
+    try { window.PencilInk?.sync?.(); } catch (_) {}
     AppState.selectedMcq = null;
     const submitted = AppState.practiceSubmittedFlags[AppState.currentPracticeIndex];
     const _pqIdx = AppState.currentPracticeIndex;
