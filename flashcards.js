@@ -558,9 +558,13 @@ function bindChapterDeckEvents(container, filtered, subject, chapter) {
         ]);
     };
 
+    container.onselectstart = (e) => {
+        if (e.target && e.target.closest && e.target.closest('.fc-card-tile')) e.preventDefault();
+    };
+
     container.onpointerdown = (e) => {
         const tile = e.target.closest('.fc-card-tile');
-        if (!tile || e.button === 2) return;
+        if (!tile || e.button === 2 || e.pointerType === 'pen') return;
         holdFired = false;
         holdTile = tile;
         downPos = { x: e.clientX, y: e.clientY };
@@ -569,6 +573,7 @@ function bindChapterDeckEvents(container, filtered, subject, chapter) {
         holdTimer = setTimeout(() => {
             holdFired = true;
             clearHold();
+            try { window.getSelection && window.getSelection().removeAllRanges(); } catch (_) {}
             const card = getAllCards().find(c => String(c.id) === String(id));
             if (card) {
                 playTick('tap');
@@ -710,11 +715,23 @@ async function deleteFlashcard(cardId) {
 
 function ensureStageOverlay() {
     let el = document.getElementById('fc-stage-overlay');
-    if (el) return el;
+    if (el) {
+        if (!el.querySelector('#fc-stage-inner')) {
+            const inner = document.createElement('div');
+            inner.id = 'fc-stage-inner';
+            inner.className = 'fc-stage-inner';
+            el.prepend(inner);
+        }
+        return el;
+    }
     el = document.createElement('div');
     el.id = 'fc-stage-overlay';
     el.className = 'fc-stage-overlay';
     el.hidden = true;
+    const inner = document.createElement('div');
+    inner.id = 'fc-stage-inner';
+    inner.className = 'fc-stage-inner';
+    el.appendChild(inner);
     document.body.appendChild(el);
     return el;
 }
@@ -749,8 +766,6 @@ export function openReviewStage(queue, opts = {}) {
         blitzLimit: 15,
         cardStartMs: Date.now(),
         sessionSecs: 0,
-        inkActive: false,
-        inkTool: 'pen',
         results: { 1: 0, 2: 0, 3: 0, 4: 0, lapsedCards: [] },
         finished: false,
         timerHandle: null,
@@ -889,18 +904,20 @@ async function submitStageGrade(rating, swipeDir = null) {
 function renderStage() {
     const st = UI.stage;
     const overlay = document.getElementById('fc-stage-overlay');
-    if (!st || !overlay) return;
+    const inner = overlay && overlay.querySelector('#fc-stage-inner');
+    if (!st || !overlay || !inner) return;
     const card = st.queue[st.index];
     if (!card) return;
 
     const subj = normalizeSubject(card.subject);
     overlay.setAttribute('data-fc-subject', subj);
+    overlay.dataset.fcCardKey = `${card.id}:${st.index}`;
 
     const remaining = st.queue.length - st.index - 1;
     const pct = Math.round((st.index / Math.max(1, st.queue.length)) * 100);
     const usesTwoSidedFlip = card.type === 'basic';
 
-    overlay.innerHTML = `
+    inner.innerHTML = `
         <header class="fc-stage-top">
             <div class="fc-stage-top-l">
                 <button type="button" class="fc-round-btn" id="fc-stage-close" aria-label="Close deck">✕</button>
@@ -909,7 +926,6 @@ function renderStage() {
             <div class="fc-stage-top-r">
                 ${st.blitzMode ? `<span class="fc-stage-counter" id="fc-stage-blitz-pill" style="color:var(--fc-hard);">${st.blitzLimit}s</span>` : ''}
                 <span class="fc-stage-counter">${st.index + 1} / ${st.queue.length}</span>
-                <button type="button" class="fc-round-btn ${st.inkActive ? 'is-active' : ''}" id="fc-stage-ink-toggle" title="Scratchpad ink (I)" aria-label="Toggle scratchpad ink">✎</button>
             </div>
         </header>
 
@@ -938,27 +954,16 @@ function renderStage() {
                     </div>
                 </div>
             </div>
-
-            <div class="fc-ink-overlay ${st.inkActive ? 'is-active' : ''}" id="fc-ink-overlay">
-                <canvas class="fc-ink-canvas" id="fc-ink-canvas"></canvas>
-            </div>
-            ${st.inkActive ? `
-                <div class="fc-ink-bar" id="fc-ink-bar">
-                    <button type="button" class="fc-btn fc-btn-sm ${st.inkTool === 'pen' ? 'fc-btn-primary' : ''}" data-fc-ink="pen">Pen</button>
-                    <button type="button" class="fc-btn fc-btn-sm ${st.inkTool === 'eraser' ? 'fc-btn-primary' : ''}" data-fc-ink="eraser">Erase</button>
-                    <button type="button" class="fc-btn fc-btn-sm" data-fc-ink="clear">Clear</button>
-                </div>
-            ` : ''}
         </main>
 
         <footer class="fc-stage-dock" id="fc-stage-dock"></footer>
     `;
 
     renderStageDock(card);
-    bindStageInteractions(overlay, card);
+    bindStageInteractions(inner, card);
     renderMathIn(document.getElementById('fc-card-flipper'));
     if (card.type === 'occlusion') hydrateOcclusionImage(card);
-    if (st.inkActive) mountStageInkCanvas();
+    try { window.PencilInk && typeof window.PencilInk.sync === 'function' && window.PencilInk.sync(); } catch (_) {}
 }
 
 function renderStageDock(card) {
@@ -1291,8 +1296,8 @@ function openStageCardGestureMenu(card) {
             onSelect: () => { st.hintLevel++; renderStage(); },
         }] : []),
         {
-            label: st.inkActive ? 'Hide scratchpad ink' : 'Open scratchpad ink',
-            onSelect: () => { st.inkActive = !st.inkActive; renderStage(); },
+            label: 'Clear Pencil ink',
+            onSelect: () => { try { window.PencilInk && window.PencilInk.clear(); } catch (_) {} },
         },
         {
             label: st.blitzMode ? 'Turn off 15s Speed Blitz' : 'Turn on 15s Speed Blitz',
@@ -1314,12 +1319,6 @@ function bindStageInteractions(overlay, card) {
     const byId = (id) => overlay.querySelector('#' + id);
     const closeBtn = byId('fc-stage-close');
     if (closeBtn) closeBtn.onclick = closeReviewStage;
-
-    const inkToggle = byId('fc-stage-ink-toggle');
-    if (inkToggle) inkToggle.onclick = () => {
-        st.inkActive = !st.inkActive;
-        renderStage();
-    };
 
     // Cloze chip toggle
     overlay.querySelectorAll('[data-fc-cloze-idx]').forEach(b => {
@@ -1442,24 +1441,11 @@ function bindStageInteractions(overlay, card) {
         };
     });
 
-    // Ink toolbar actions
-    overlay.querySelectorAll('[data-fc-ink]').forEach(b => {
-        b.onclick = () => {
-            const cmd = b.getAttribute('data-fc-ink');
-            if (cmd === 'clear') {
-                const cv = document.getElementById('fc-ink-canvas');
-                if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
-            } else {
-                st.inkTool = cmd;
-                renderStage();
-            }
-        };
-    });
-
     // Direct Card Gestures: Tap = Flip, Hold (~500ms) / Right-click = Gesture Menu, Drag (when revealed) = Physical Swipe-to-Grade!
+    // Apple Pencil (`pointerType === 'pen'`) is ignored here so pencil-ink.js auto-draws cleanly!
     const dragEl = byId('fc-card-drag');
     const stampEl = byId('fc-swipe-stamp');
-    if (dragEl && !st.inkActive) {
+    if (dragEl) {
         let start = null;
         let moved = false;
         let holdTimer = null;
@@ -1470,6 +1456,11 @@ function bindStageInteractions(overlay, card) {
             dragEl.classList.remove('is-holding');
         };
 
+        dragEl.onselectstart = (e) => {
+            if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
+            e.preventDefault();
+        };
+
         dragEl.oncontextmenu = (e) => {
             e.preventDefault();
             clearHold();
@@ -1477,7 +1468,7 @@ function bindStageInteractions(overlay, card) {
         };
 
         dragEl.onpointerdown = (e) => {
-            if (e.button === 2) return;
+            if (e.button === 2 || e.pointerType === 'pen') return;
             if (e.target.closest('button, input, textarea, select')) return;
             start = { x: e.clientX, y: e.clientY, t: Date.now() };
             moved = false;
@@ -1486,6 +1477,7 @@ function bindStageInteractions(overlay, card) {
             holdTimer = setTimeout(() => {
                 holdFired = true;
                 clearHold();
+                try { window.getSelection && window.getSelection().removeAllRanges(); } catch (_) {}
                 playTick('tap');
                 openStageCardGestureMenu(card);
             }, 500);
@@ -1565,67 +1557,18 @@ function bindStageInteractions(overlay, card) {
     }
 }
 
-function mountStageInkCanvas() {
-    const cv = document.getElementById('fc-ink-canvas');
-    const center = document.getElementById('fc-stage-center');
-    if (!cv || !center) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = center.getBoundingClientRect();
-    cv.width = Math.max(1, Math.round(rect.width * dpr));
-    cv.height = Math.max(1, Math.round(rect.height * dpr));
-    const ctx = cv.getContext('2d');
-    ctx.scale(dpr, dpr);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    let drawing = false;
-    let lastPt = null;
-
-    const getPt = (e) => {
-        const r = cv.getBoundingClientRect();
-        return { x: e.clientX - r.left, y: e.clientY - r.top, p: e.pressure > 0 ? e.pressure : 0.5 };
-    };
-
-    cv.onpointerdown = (e) => {
-        e.preventDefault();
-        cv.setPointerCapture(e.pointerId);
-        drawing = true;
-        lastPt = getPt(e);
-    };
-    cv.onpointermove = (e) => {
-        if (!drawing || !lastPt) return;
-        const pt = getPt(e);
-        const tool = UI.stage ? UI.stage.inkTool : 'pen';
-        ctx.save();
-        if (tool === 'eraser') {
-            ctx.globalCompositeOperation = 'destination-out';
-            ctx.lineWidth = 22;
-        } else {
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.strokeStyle = '#f4f2ec';
-            ctx.lineWidth = Math.max(1.4, Math.min(5, pt.p * 4.2));
-        }
-        ctx.beginPath();
-        ctx.moveTo(lastPt.x, lastPt.y);
-        ctx.lineTo(pt.x, pt.y);
-        ctx.stroke();
-        ctx.restore();
-        lastPt = pt;
-    };
-    const end = () => { drawing = false; lastPt = null; };
-    cv.onpointerup = end;
-    cv.onpointercancel = end;
-}
-
 function renderStageRecap() {
     const st = UI.stage;
     const overlay = document.getElementById('fc-stage-overlay');
-    if (!st || !overlay) return;
+    const inner = overlay && overlay.querySelector('#fc-stage-inner');
+    if (!st || !overlay || !inner) return;
+    overlay.dataset.fcCardKey = 'recap';
+    try { window.PencilInk && typeof window.PencilInk.sync === 'function' && window.PencilInk.sync(); } catch (_) {}
     const total = st.results[1] + st.results[2] + st.results[3] + st.results[4];
     const passed = st.results[2] + st.results[3] + st.results[4];
     const pct = total > 0 ? Math.round((passed / total) * 100) : 100;
 
-    overlay.innerHTML = `
+    inner.innerHTML = `
         <main class="fc-stage-center">
             <div class="fc-modal-card" style="max-width:360px;text-align:center;">
                 <div class="fc-modal-body" style="padding:32px 24px;align-items:center;">
@@ -1696,14 +1639,9 @@ function onStageKeyDown(e) {
             st.hintLevel++;
             renderStage();
         }
-    } else if (e.key.toLowerCase() === 'i') {
+    } else if (e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        st.inkActive = !st.inkActive;
-        renderStage();
-    } else if (e.key.toLowerCase() === 'c' && st.inkActive) {
-        e.preventDefault();
-        const cv = document.getElementById('fc-ink-canvas');
-        if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+        try { window.PencilInk && window.PencilInk.clear(); } catch (_) {}
     } else if (e.key.toLowerCase() === 'e' && card) {
         e.preventDefault();
         openEditor({ card, subject: card.subject, chapter: card.chapter, onSaved: () => renderStage() });

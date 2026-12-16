@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v212 — Support entries/chapter-object OC YAML schemas & decks.json rich SVGs
-const VERSION = 'jeemax-v212';
+// v213 — Native Apple Pencil auto-ink on Flashcards & iOS hold text-select fix
+const VERSION = 'jeemax-v213';
 
 const SHELL = [
   './',

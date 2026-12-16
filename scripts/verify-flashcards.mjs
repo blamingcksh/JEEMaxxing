@@ -178,10 +178,14 @@ try {
     // Screenshot front of physical stacked card
     await page.screenshot({ path: path.join(SHOTS_DIR, 'flashcards-desktop-front.png') });
 
-    // Card 1 (Basic): toggle Ink scratchpad, then flip card in 3D, screenshot back, grade GOOD (3)
-    await page.click('#fc-stage-ink-toggle');
-    check(await page.isVisible('#fc-ink-bar'), 'Ink scratchpad toolbar activates over card');
-    await page.click('#fc-stage-ink-toggle');
+    // Card 1 (Basic): verify native Apple Pencil ink engine attached (no manual draw button!), flip in 3D, grade GOOD (3)
+    const inkCheck = await page.evaluate(() => ({
+        noManualDrawBtn: !document.getElementById('fc-stage-ink-toggle'),
+        hasPencilInkCanvas: Boolean(document.querySelector('#fc-stage-overlay .pk-ink-canvas')),
+        calloutNone: getComputedStyle(document.querySelector('.fc-card-face-front')).webkitTouchCallout === 'none' || getComputedStyle(document.querySelector('.fc-card-face-front')).userSelect === 'none',
+    }));
+    check(inkCheck.noManualDrawBtn && inkCheck.hasPencilInkCanvas, 'Native Apple Pencil auto-ink engine attached to card stage (zero draw button)');
+    check(inkCheck.calloutNone, 'Card face disables text selection & iOS callout during hold gesture');
     await page.click('#fc-stage-reveal');
     await page.waitForSelector('#fc-card-flipper.is-flipped', { timeout: 5000 });
     await page.waitForTimeout(600);

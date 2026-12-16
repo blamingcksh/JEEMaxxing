@@ -44,6 +44,9 @@ const INTERACTIVE_CHROME_SELECTOR = [
   '.pq-reason-btn',
   '.pq-submit',
   '.pq-continue-btn',
+  '.fc-stage-top',
+  '.fc-stage-dock',
+  '.fc-sheet-card',
 ].join(', ');
 
 const INK_PALETTE = Object.freeze({
@@ -454,6 +457,10 @@ function _resolveQuestionKey(stageEl) {
     const sig = txtEl ? (txtEl.textContent || '').trim().slice(0, 48) : '';
     return sig ? `sr:${sig}` : 'sr:active';
   }
+  if (stageEl.id === 'fc-stage-overlay') {
+    const fcKey = stageEl.dataset && stageEl.dataset.fcCardKey;
+    return fcKey ? `fc:${fcKey}` : 'fc:active';
+  }
   return `stage:${stageEl.id || 'unknown'}`;
 }
 
@@ -514,6 +521,7 @@ function createStageInkController(stageEl) {
   function _isStageVisible() {
     if (!stageEl || !stageEl.isConnected) return false;
     if (stageEl.id === 'practice-modal' && !stageEl.classList.contains('active')) return false;
+    if (stageEl.id === 'fc-stage-overlay' && stageEl.hidden) return false;
     return true;
   }
 
@@ -1240,7 +1248,7 @@ function createStageInkController(stageEl) {
       _hidePredSprite();
     }
   });
-  stageObs.observe(stageEl, { attributes: true, attributeFilter: ['class', 'data-pq-state', 'data-sr-q-id'] });
+  stageObs.observe(stageEl, { attributes: true, attributeFilter: ['class', 'hidden', 'data-pq-state', 'data-sr-q-id', 'data-fc-card-key'] });
 
   // Invalidate cached surface luminance if Roast / Parchment theme flips on document.body
   const themeObs = (typeof document !== 'undefined' && document.body)
@@ -1304,6 +1312,8 @@ function _unmountStage(stageEl) {
 }
 
 function _activeController() {
+  const fc = typeof document !== 'undefined' ? document.getElementById('fc-stage-overlay') : null;
+  if (fc && !fc.hidden && _controllers.has(fc)) return _controllers.get(fc);
   const sr = typeof document !== 'undefined' ? document.getElementById('sr-practice-overlay') : null;
   if (sr && _controllers.has(sr)) return _controllers.get(sr);
   const pm = typeof document !== 'undefined' ? document.getElementById('practice-modal') : null;
@@ -1319,19 +1329,21 @@ export function initPencilInk() {
   if (pm) _mountStage(pm);
   const sr = document.getElementById('sr-practice-overlay');
   if (sr) _mountStage(sr);
+  const fc = document.getElementById('fc-stage-overlay');
+  if (fc) _mountStage(fc);
 
-  // Dynamically mount/unmount when Vault Practice (#sr-practice-overlay) opens or closes
+  // Dynamically mount/unmount when Vault Practice or Flashcards stage opens or closes
   if (document.body && typeof MutationObserver === 'function') {
     const bodyObs = new MutationObserver((mutations) => {
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         for (let j = 0; j < m.addedNodes.length; j++) {
           const n = m.addedNodes[j];
-          if (n && n.nodeType === 1 && n.id === 'sr-practice-overlay') _mountStage(n);
+          if (n && n.nodeType === 1 && (n.id === 'sr-practice-overlay' || n.id === 'fc-stage-overlay')) _mountStage(n);
         }
         for (let j = 0; j < m.removedNodes.length; j++) {
           const n = m.removedNodes[j];
-          if (n && n.nodeType === 1 && n.id === 'sr-practice-overlay') _unmountStage(n);
+          if (n && n.nodeType === 1 && (n.id === 'sr-practice-overlay' || n.id === 'fc-stage-overlay')) _unmountStage(n);
         }
       }
     });

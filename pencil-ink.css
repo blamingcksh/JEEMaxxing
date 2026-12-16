@@ -6,7 +6,8 @@
    ============================================================================ */
 
 #practice-modal.pq-stage,
-#sr-practice-overlay.pq-stage {
+#sr-practice-overlay.pq-stage,
+#fc-stage-overlay {
   touch-action: pan-y pinch-zoom;
 }
 
