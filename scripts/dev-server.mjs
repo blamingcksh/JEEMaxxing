@@ -10,7 +10,7 @@ const MIME = {
   '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
   '.woff': 'font/woff', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
-  '.mp3': 'audio/mpeg', '.webp': 'image/webp', '.txt': 'text/plain',
+  '.mp3': 'audio/mpeg', '.webp': 'image/webp', '.txt': 'text/plain', '.wasm': 'application/wasm',
 };
 
 http.createServer(async (req, res) => {

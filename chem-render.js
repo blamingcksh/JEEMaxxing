@@ -15,17 +15,56 @@ function esc(str) {
         .replace(/'/g, '&#39;');
 }
 
-// ── 1. RDKit CoordGen SVG Atlas (Primary) + SmilesDrawer Fallback ────────────
+// ── 1. Real C++ RDKit + CoordGen Renderer (Instant Atlas + Live WASM) ────────
 
-const _smilesSvgCache = new Map();
+const _rdkitSvgCache = new Map();
 let _atlasData = null;
 let _atlasPromise = null;
-let _drawerInstance = null;
+let _rdkitModule = null;
+let _rdkitPromise = null;
+
+// Exact RDKit RGB hex → matte dark-mode CSS variable color map (mirrors svg_renderer.py)
+const RDKIT_COLOR_MAP = {
+    '#000000': 'var(--chem-fg, #f2efe9)',
+    '#191919': 'var(--chem-fg, #f2efe9)',
+    '#FF0000': 'var(--chem-o, #f07178)',
+    '#E50000': 'var(--chem-o, #f07178)',
+    '#CC0000': 'var(--chem-o, #f07178)',
+    '#0000FF': 'var(--chem-n, #82aaff)',
+    '#0000E5': 'var(--chem-n, #82aaff)',
+    '#0000CC': 'var(--chem-n, #82aaff)',
+    '#00CC00': 'var(--chem-cl, #7ec49b)',
+    '#00E500': 'var(--chem-cl, #7ec49b)',
+    '#00B200': 'var(--chem-cl, #7ec49b)',
+    '#19CC19': 'var(--chem-cl, #7ec49b)',
+    '#33CC33': 'var(--chem-f, #80cbc4)',
+    '#19E519': 'var(--chem-f, #80cbc4)',
+    '#7FE57F': 'var(--chem-f, #80cbc4)',
+    '#80E580': 'var(--chem-f, #80cbc4)',
+    '#33CCCC': 'var(--chem-f, #80cbc4)',
+    '#7F4C19': 'var(--chem-br, #e6b46c)',
+    '#A52A2A': 'var(--chem-br, #e6b46c)',
+    '#7F0000': 'var(--chem-br, #e6b46c)',
+    '#993300': 'var(--chem-br, #e6b46c)',
+    '#6600BB': 'var(--chem-i, #c792ea)',
+    '#9400D3': 'var(--chem-i, #c792ea)',
+    '#660099': 'var(--chem-i, #c792ea)',
+    '#7F00CC': 'var(--chem-i, #c792ea)',
+    '#A01EEF': 'var(--chem-i, #c792ea)',
+    '#CCCC00': 'var(--chem-s, #f2cc60)',
+    '#E5CC00': 'var(--chem-s, #f2cc60)',
+    '#B2B200': 'var(--chem-s, #f2cc60)',
+    '#CC9900': 'var(--chem-s, #f2cc60)',
+    '#FF7F00': 'var(--chem-p, #ff9e64)',
+    '#E57F00': 'var(--chem-p, #ff9e64)',
+    '#FF9966': 'var(--chem-b, #f78c6c)',
+    '#CC7F33': 'var(--chem-b, #f78c6c)',
+};
 
 function _loadChemAtlas() {
     if (_atlasData) return Promise.resolve(_atlasData);
     if (_atlasPromise) return _atlasPromise;
-    if (typeof fetch !== 'function') return Promise.resolve(null);
+    if (typeof fetch !== 'function') return Promise.resolve({});
     _atlasPromise = fetch('./vendor/chem-atlas.json')
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
@@ -39,52 +78,122 @@ function _loadChemAtlas() {
     return _atlasPromise;
 }
 
-function _getDrawer() {
-    if (_drawerInstance) return _drawerInstance;
-    if (typeof window === 'undefined' || !window.SmilesDrawer) return null;
-    try {
-        const SD = window.SmilesDrawer;
-        const SvgDrawer = SD.SvgDrawer || SD.Drawer;
-        if (!SvgDrawer) return null;
-        _drawerInstance = new SvgDrawer({
-            width: 260,
-            height: 155,
-            bondThickness: 1.65,
-            bondLength: 20,
-            shortBondLength: 0.85,
-            bondSpacing: 5,
-            atomVisualization: 'default',
-            isomeric: true,
-            debug: false,
-            terminalCarbons: false,
-            explicitHydrogens: false,
-            overlapSensitivity: 0.42,
-            overlapResolutionIterations: 4,
-            compactDrawing: false,
-            fontSizeLarge: 8.5,
-            fontSizeSmall: 5,
-            padding: 16,
-            themes: {
-                matteDark: {
-                    C: '#f2efe9',
-                    O: '#f07178',
-                    N: '#82aaff',
-                    F: '#80cbc4',
-                    CL: '#7ec49b',
-                    BR: '#e6b46c',
-                    I: '#c792ea',
-                    P: '#ff9e64',
-                    S: '#f2cc60',
-                    B: '#f78c6c',
-                    SI: '#c9b99b',
-                    H: '#d8d4cc',
-                    BACKGROUND: 'transparent',
-                },
-            },
+function _loadRdkitWasm() {
+    if (_rdkitModule) return Promise.resolve(_rdkitModule);
+    if (_rdkitPromise) return _rdkitPromise;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return Promise.resolve(null);
+
+    _rdkitPromise = new Promise((resolve) => {
+        const init = () => {
+            if (typeof window.initRDKitModule !== 'function') {
+                resolve(null);
+                return;
+            }
+            window.initRDKitModule({
+                locateFile: (file) => `./vendor/rdkit/${file}`,
+            }).then((mod) => {
+                try { if (typeof mod.prefer_coordgen === 'function') mod.prefer_coordgen(true); } catch (_) {}
+                _rdkitModule = mod;
+                resolve(mod);
+            }).catch((err) => {
+                console.warn('[chem-render] RDKit WASM init failed:', err);
+                resolve(null);
+            });
+        };
+
+        if (typeof window.initRDKitModule === 'function') {
+            init();
+            return;
+        }
+        const script = document.createElement('script');
+        script.src = './vendor/rdkit/RDKit_minimal.js';
+        script.async = true;
+        script.onload = init;
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+    });
+    return _rdkitPromise;
+}
+
+function _remapRdkitSvg(rawSvg) {
+    if (!rawSvg) return '';
+    let svg = String(rawSvg)
+        .replace(/<\?xml[\s\S]*?\?>/gi, '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        // Strip opaque white background rect emitted by RDKit
+        .replace(/<rect[^>]*fill[:=]['"]?\s*(?:#FFFFFF|#fff|white|rgb\(255,\s*255,\s*255\))[^>]*\/?>/gi, '');
+
+    // Remap RGB hex colors (case-insensitive) to dark-mode CSS variables
+    svg = svg.replace(/#[0-9a-fA-F]{6}\b/g, (hex) => {
+        const mapped = RDKIT_COLOR_MAP[hex.toUpperCase()];
+        return mapped || hex;
+    });
+
+    // Tighten SVG viewBox using live coordinate bounds from path commands
+    const coords = [];
+    const pathRe = /\bd=['"]([^'"]+)['"]/g;
+    let pm;
+    while ((pm = pathRe.exec(svg)) !== null) {
+        const nums = pm[1].match(/-?\d+(?:\.\d+)?/g);
+        if (!nums) continue;
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+            const x = Number(nums[i]);
+            const y = Number(nums[i + 1]);
+            if (Number.isFinite(x) && Number.isFinite(y)) coords.push([x, y]);
+        }
+    }
+    if (coords.length >= 2) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [x, y] of coords) {
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+        }
+        const pad = 12;
+        const vx = (minX - pad).toFixed(1);
+        const vy = (minY - pad).toFixed(1);
+        const vw = Math.max(24, (maxX - minX) + pad * 2).toFixed(1);
+        const vh = Math.max(24, (maxY - minY) + pad * 2).toFixed(1);
+        svg = svg.replace(/<svg\b([^>]*)>/i, (_, attrs) => {
+            const cleaned = attrs
+                .replace(/\s(?:width|height|viewBox)=['"][^'"]*['"]/gi, '');
+            return `<svg${cleaned} class="chem-svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}" role="img" aria-label="Chemical structure">`;
         });
-        return _drawerInstance;
-    } catch (e) {
-        console.warn('[chem-render] SmilesDrawer init failed:', e);
+    }
+    return svg.trim();
+}
+
+function _renderViaRdkitWasm(rdkit, smiles) {
+    if (!rdkit || !smiles) return null;
+    if (_rdkitSvgCache.has(smiles)) return _rdkitSvgCache.get(smiles);
+    let mol = null;
+    try {
+        mol = rdkit.get_mol(smiles);
+        if (!mol || !mol.is_valid()) {
+            if (mol) mol.delete();
+            return null;
+        }
+        const rawSvg = mol.get_svg_with_highlights(JSON.stringify({
+            width: 300,
+            height: 200,
+            clearBackground: false,
+            bondLineWidth: 1.85,
+            fixedBondLength: 32,
+            minFontSize: 13,
+            maxFontSize: 16,
+            padding: 0.08,
+        }));
+        mol.delete();
+        mol = null;
+        const cleanSvg = _remapRdkitSvg(rawSvg);
+        if (cleanSvg) {
+            if (_rdkitSvgCache.size > 500) _rdkitSvgCache.clear();
+            _rdkitSvgCache.set(smiles, cleanSvg);
+        }
+        return cleanSvg || null;
+    } catch (_) {
+        try { if (mol) mol.delete(); } catch (__) {}
         return null;
     }
 }
@@ -92,11 +201,11 @@ function _getDrawer() {
 export function smilesPlaceholderHtml(smiles, { compact = false, caption = '' } = {}) {
     const clean = String(smiles || '').trim();
     if (!clean) return '';
-    // Instant sync hit when RDKit atlas is already loaded in memory!
-    if (_atlasData && _atlasData[clean]) {
+    const instantSvg = (_atlasData && _atlasData[clean]) || _rdkitSvgCache.get(clean) || null;
+    if (instantSvg) {
         return `
             <div class="fc-mol-box ${compact ? 'is-compact' : ''}">
-                <div class="fc-rdkit-wrap">${_atlasData[clean]}</div>
+                <div class="fc-rdkit-wrap">${instantSvg}</div>
                 ${caption ? `<span class="fc-mol-cap">${esc(caption)}</span>` : ''}
             </div>
         `;
@@ -111,84 +220,54 @@ export function smilesPlaceholderHtml(smiles, { compact = false, caption = '' } 
     `;
 }
 
-export function hydrateSmilesDiagrams(rootEl, _attempt = 0) {
+export function hydrateSmilesDiagrams(rootEl) {
     if (!rootEl || typeof window === 'undefined') return;
     const nodes = rootEl.querySelectorAll('svg.fc-smiles-svg[data-smiles]:not([data-smiles-rendered])');
     if (!nodes.length) return;
 
-    // Wait for lazy RDKit CoordGen atlas first so every OC structure gets exact textbook geometry!
+    // Step 1: Resolve against the instant pre-rendered RDKit CoordGen atlas first
     if (!_atlasData) {
         _loadChemAtlas().then(() => {
-            if (rootEl && rootEl.isConnected) hydrateSmilesDiagrams(rootEl, _attempt);
+            if (rootEl && rootEl.isConnected) hydrateSmilesDiagrams(rootEl);
         });
         return;
     }
 
-    const fallbackNodes = [];
+    const needWasm = [];
     for (const svgEl of nodes) {
         const smiles = svgEl.getAttribute('data-smiles') || '';
         if (!smiles) continue;
-        const rdkitSvg = _atlasData[smiles];
-        if (rdkitSvg) {
+        const cachedSvg = _atlasData[smiles] || _rdkitSvgCache.get(smiles) || null;
+        if (cachedSvg) {
             svgEl.setAttribute('data-smiles-rendered', '1');
             const wrap = document.createElement('div');
             wrap.className = 'fc-rdkit-wrap';
-            wrap.innerHTML = rdkitSvg;
+            wrap.innerHTML = cachedSvg;
             svgEl.replaceWith(wrap);
         } else {
-            fallbackNodes.push(svgEl);
+            needWasm.push(svgEl);
         }
     }
 
-    if (!fallbackNodes.length) return;
+    if (!needWasm.length) return;
 
-    if (!window.SmilesDrawer) {
-        if (_attempt < 20) setTimeout(() => hydrateSmilesDiagrams(rootEl, _attempt + 1), 150);
-        return;
-    }
-
-    const SD = window.SmilesDrawer;
-    const drawer = _getDrawer();
-    if (!drawer || typeof SD.parse !== 'function') return;
-
-    for (const svgEl of fallbackNodes) {
-        const smiles = svgEl.getAttribute('data-smiles') || '';
-        if (!smiles) continue;
-        svgEl.setAttribute('data-smiles-rendered', '1');
-
-        const cached = _smilesSvgCache.get(smiles);
-        if (cached) {
-            svgEl.innerHTML = cached.innerHTML;
-            if (cached.viewBox) svgEl.setAttribute('viewBox', cached.viewBox);
-            continue;
+    // Step 2: Any SMILES not in the 383-molecule atlas renders via REAL C++ RDKit + CoordGen WASM!
+    _loadRdkitWasm().then((rdkit) => {
+        for (const svgEl of needWasm) {
+            if (!svgEl.isConnected || svgEl.hasAttribute('data-smiles-rendered')) continue;
+            const smiles = svgEl.getAttribute('data-smiles') || '';
+            svgEl.setAttribute('data-smiles-rendered', '1');
+            const rendered = rdkit ? _renderViaRdkitWasm(rdkit, smiles) : null;
+            if (rendered) {
+                const wrap = document.createElement('div');
+                wrap.className = 'fc-rdkit-wrap';
+                wrap.innerHTML = rendered;
+                svgEl.replaceWith(wrap);
+            } else {
+                svgEl.outerHTML = `<code class="fc-chem-smiles">${esc(smiles)}</code>`;
+            }
         }
-
-        try {
-            SD.parse(
-                smiles,
-                (tree) => {
-                    try {
-                        drawer.draw(tree, svgEl, 'matteDark', null, false);
-                        const bgRect = svgEl.querySelector('rect[fill="#000000"], rect[fill="transparent"], rect[fill="#fff"], rect[fill="#ffffff"]');
-                        if (bgRect) bgRect.setAttribute('fill', 'none');
-                        svgEl.style.background = 'transparent';
-                        if (_smilesSvgCache.size > 400) _smilesSvgCache.clear();
-                        _smilesSvgCache.set(smiles, {
-                            innerHTML: svgEl.innerHTML,
-                            viewBox: svgEl.getAttribute('viewBox') || '',
-                        });
-                    } catch (_) {
-                        svgEl.outerHTML = `<code class="fc-chem-smiles">${esc(smiles)}</code>`;
-                    }
-                },
-                () => {
-                    svgEl.outerHTML = `<code class="fc-chem-smiles">${esc(smiles)}</code>`;
-                }
-            );
-        } catch (_) {
-            svgEl.outerHTML = `<code class="fc-chem-smiles">${esc(smiles)}</code>`;
-        }
-    }
+    });
 }
 
 // ── 2. Programmatic Organic Chemistry Custom SVGs (All 7 Types) ──────────────

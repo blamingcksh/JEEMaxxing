@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v217 — Publication-grade RDKit CoordGen SVG atlas for all 383 OC molecules
-const VERSION = 'jeemax-v217';
+// v218 — Full real C++ RDKit + CoordGen WASM renderer for ANY arbitrary SMILES (retires SmilesDrawer)
+const VERSION = 'jeemax-v218';
 
 const SHELL = [
   './',
@@ -78,7 +78,6 @@ const SHELL = [
   './chem-render.js',
   './flashcards.js',
   './flashcards.css',
-  './vendor/smiles-drawer/smiles-drawer.min.js',
   './vendor/chem-atlas.json',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
