@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v214 — Calm minimalist matte Questions section matching Flashcards aesthetic
-const VERSION = 'jeemax-v214';
+// v215 — Offline SmilesDrawer 2D skeletal structures & custom OC SVG diagrams
+const VERSION = 'jeemax-v215';
 
 const SHELL = [
   './',
@@ -75,8 +75,10 @@ const SHELL = [
   './schedule-calendar.js',
   './schedule-calendar.css',
   './flashcards-core.js',
+  './chem-render.js',
   './flashcards.js',
   './flashcards.css',
+  './vendor/smiles-drawer/smiles-drawer.min.js',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',

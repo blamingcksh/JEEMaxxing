@@ -39,6 +39,11 @@ import {
     checkQuickAnswer,
     checkClozeInput,
 } from './flashcards-core.js';
+import {
+    smilesPlaceholderHtml,
+    hydrateSmilesDiagrams,
+    renderCustomChemSvg,
+} from './chem-render.js';
 
 // ── Constants & Gem Prompt ───────────────────────────────────────────────────
 
@@ -517,6 +522,7 @@ export function renderChapterDeck() {
 
     bindChapterDeckEvents(container, filtered, subject, chapter);
     renderMathIn(container);
+    hydrateSmilesDiagrams(container);
 }
 
 function renderCardTile(card, nowMs) {
@@ -526,9 +532,22 @@ function renderCardTile(card, nowMs) {
         ? String(card.cloze || card.front || '').replace(/\{\{c\d+::([\s\S]+?)(?:::[\s\S]*?)?\}\}/g, '···')
         : (card.front || 'Untitled card');
 
+    let tileDiagram = '';
+    if (card.chem) {
+        const firstMol = (Array.isArray(card.chem.frontMols) && card.chem.frontMols[0] && card.chem.frontMols[0].smiles)
+            || (Array.isArray(card.chem.items) && card.chem.items[0] && card.chem.items[0].smiles)
+            || '';
+        if (firstMol) {
+            tileDiagram = smilesPlaceholderHtml(firstMol, { compact: true });
+        } else if (card.chem.frontCustom) {
+            tileDiagram = `<div class="fc-tile-svg-wrap">${renderCustomChemSvg(card.chem.frontCustom)}</div>`;
+        }
+    }
+
     return `
         <article class="fc-card-tile ${statusCls}" data-fc-card-id="${esc(card.id)}" title="Tap to study · Hold to edit">
             <span class="fc-tile-pip" aria-hidden="true"></span>
+            ${tileDiagram}
             <div class="fc-tile-front">${esc(previewFront)}</div>
             <span class="fc-tile-hint-whisper">Hold to edit</span>
         </article>
@@ -962,7 +981,9 @@ function renderStage() {
 
     renderStageDock(card);
     bindStageInteractions(inner, card);
-    renderMathIn(document.getElementById('fc-card-flipper'));
+    const flipperEl = document.getElementById('fc-card-flipper');
+    renderMathIn(flipperEl);
+    hydrateSmilesDiagrams(flipperEl);
     if (card.type === 'occlusion') hydrateOcclusionImage(card);
     try { window.PencilInk && typeof window.PencilInk.sync === 'function' && window.PencilInk.sync(); } catch (_) {}
 }
@@ -1039,52 +1060,41 @@ function renderChemVisual(chem, side) {
             parts.push(`<div class="fc-chem-grid">${chem.items.map(it => `
                 <div class="fc-chem-item">
                     <span class="fc-chem-lbl">${esc(it.label || '')}</span>
+                    ${it.smiles ? smilesPlaceholderHtml(it.smiles, { compact: true }) : ''}
                     ${it.caption ? `<span class="fc-chem-cap">${esc(it.caption)}</span>` : ''}
-                    ${it.smiles ? `<code class="fc-chem-smiles">${esc(it.smiles)}</code>` : ''}
                 </div>
             `).join('')}</div>`);
-        } else if (chem.kind === 'concept' && Array.isArray(chem.frontMols) && chem.frontMols.length) {
-            parts.push(`<div class="fc-chem-smiles-row">${chem.frontMols.map(m =>
-                m && m.smiles ? `<code class="fc-chem-smiles">${esc(m.smiles)}</code>` : ''
+        } else if (chem.kind === 'reaction') {
+            const molsHtml = (Array.isArray(chem.frontMols) ? chem.frontMols : [])
+                .map(m => (m && m.smiles ? smilesPlaceholderHtml(m.smiles, { compact: chem.frontMols.length > 1 }) : ''))
+                .filter(Boolean).join('<span class="fc-rxn-plus">+</span>');
+            if (molsHtml) parts.push(`<div class="fc-rxn-mols">${molsHtml}</div>`);
+            const reagent = [chem.reagentAbove, chem.reagentBelow].filter(Boolean).join(' / ');
+            if (reagent) {
+                parts.push(`<div class="fc-rxn-arrow">${esc(reagent)} ${chem.equilibrium ? '⇌' : '→'} ?</div>`);
+            }
+        } else if (Array.isArray(chem.frontMols) && chem.frontMols.length) {
+            parts.push(`<div class="fc-rxn-mols">${chem.frontMols.map(m =>
+                m && m.smiles ? smilesPlaceholderHtml(m.smiles, { compact: chem.frontMols.length > 1, caption: m.label || m.caption || '' }) : ''
             ).join('')}</div>`);
         }
-        const fc = chem.frontCustom;
-        if (fc && fc.type === 'fischer' && Array.isArray(fc.molecules)) {
-            parts.push(`<div class="fc-chem-grid">${fc.molecules.map(m => `
-                <div class="fc-chem-item">
-                    <span class="fc-chem-lbl">${esc(m.title || 'Fischer')}</span>
-                    <span class="fc-chem-cap">${esc(m.top || '')} ··· ${esc(m.bottom || '')}</span>
-                </div>
-            `).join('')}</div>`);
-        } else if (fc && fc.type === 'energy') {
-            parts.push(`<div class="fc-chem-item"><span class="fc-chem-cap">${esc([fc.r_label, fc.ts1_label || fc.ts_label, fc.int_label, fc.ts2_label, fc.p_label].filter(Boolean).join(' → '))}</span></div>`);
+        if (chem.frontCustom) {
+            const svg = renderCustomChemSvg(chem.frontCustom);
+            if (svg) parts.push(`<div class="fc-chem-custom-wrap">${svg}</div>`);
         }
     } else {
-        if (chem.visual && chem.visual.type === 'test_tubes' && Array.isArray(chem.visual.tubes)) {
-            parts.push(`<div class="fc-chem-tubes">${chem.visual.tubes.map(t => `
-                <div class="fc-chem-tube">
-                    <span class="fc-chem-swatch" style="background:${esc(t.color || '#888')}"></span>
-                    <span class="fc-chem-tube-lbl">${esc(t.label || '')}</span>
-                    <span class="fc-chem-tube-res">${esc(t.result || '')}</span>
-                </div>
-            `).join('')}</div>`);
+        if (Array.isArray(chem.backMols) && chem.backMols.length) {
+            parts.push(`<div class="fc-rxn-mols">${chem.backMols.map(m =>
+                m && m.smiles ? smilesPlaceholderHtml(m.smiles, { compact: chem.backMols.length > 1, caption: m.label || m.caption || '' }) : ''
+            ).join('')}</div>`);
         }
-        const bc = chem.backCustom;
-        if (bc && bc.type === 'badge_grid' && Array.isArray(bc.items)) {
-            parts.push(`<div class="fc-chem-badges">${bc.items.map(it => `
-                <div class="fc-chem-badge-row">
-                    <span class="fc-chem-swatch" style="background:${esc(it.color || '#aaa')}"></span>
-                    <strong class="fc-chem-badge-k">${esc(it.label || '')}</strong>
-                    <span class="fc-chem-badge-v">${esc(it.value || '')}</span>
-                </div>
-            `).join('')}</div>`);
-        } else if (bc && bc.type === 'hbond') {
-            parts.push(`<div class="fc-chem-grid">
-                <div class="fc-chem-item"><span class="fc-chem-lbl">${esc(bc.left_title || '')}</span><span class="fc-chem-cap">${esc(bc.left_sub || '')}</span></div>
-                <div class="fc-chem-item"><span class="fc-chem-lbl">${esc(bc.right_title || '')}</span><span class="fc-chem-cap">${esc(bc.right_sub || '')}</span></div>
-            </div>`);
-        } else if (bc && bc.type === 'energy') {
-            parts.push(`<div class="fc-chem-item"><span class="fc-chem-cap">${esc([bc.r_label, bc.ts1_label || bc.ts_label, bc.int_label, bc.ts2_label, bc.p_label].filter(Boolean).join(' → '))}</span></div>`);
+        if (chem.visual) {
+            const svg = renderCustomChemSvg(chem.visual);
+            if (svg) parts.push(`<div class="fc-chem-custom-wrap">${svg}</div>`);
+        }
+        if (chem.backCustom) {
+            const svg = renderCustomChemSvg(chem.backCustom);
+            if (svg) parts.push(`<div class="fc-chem-custom-wrap">${svg}</div>`);
         }
     }
     return parts.join('');
