@@ -6045,11 +6045,18 @@ function _ensureDomContainers() {
         menu.hidden = true;
         menu.innerHTML = `
             <button type="button" class="hb-nav-item" data-hb-nav="errors"><span>THE VAULT</span><span class="hb-nav-item-sub">ERRORS</span></button>
+            <button type="button" class="hb-nav-item" data-hb-flashcards="1"><span>FLASHCARDS</span><span class="hb-nav-item-sub" id="hb-nav-fc-sub">DECKS</span></button>
             <button type="button" class="hb-nav-item" data-hb-nav="mocks"><span>MOCKS</span><span class="hb-nav-item-sub">EXAMS</span></button>
             <button type="button" class="hb-nav-item" data-hb-nav="settings"><span>CONFIG</span><span class="hb-nav-item-sub">SYSTEM</span></button>
             <button type="button" class="hb-nav-item" data-hb-chubby="1"><span>CHUBBY</span><span class="hb-nav-item-sub">AI · \` / 2F HOLD</span></button>
         `;
         menu.addEventListener('click', (e) => {
+            const fcBtn = e.target.closest('[data-hb-flashcards]');
+            if (fcBtn) {
+                closeNavMenu();
+                try { if (window.Flashcards && typeof window.Flashcards.openHub === 'function') window.Flashcards.openHub(); } catch (_) {}
+                return;
+            }
             const chubbyBtn = e.target.closest('[data-hb-chubby]');
             if (chubbyBtn) {
                 closeNavMenu();

@@ -27,6 +27,7 @@ import {
     truncateMathSafe,
     formatLockedCardTitle,
 } from './chubby-engine.js';
+import { buildFlashcardScheduleMap } from './flashcards-core.js';
 
 const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
 
@@ -104,7 +105,8 @@ export function refreshBadge() {
     const badge = document.getElementById('hb-schedule-count');
     if (!badge) return;
     const idx = getLiveScheduleIndex();
-    const pending = idx.dueTodayCount + idx.overdueCount;
+    const fcSched = buildFlashcardScheduleMap(AppState.flashcards || [], idx.todayKey);
+    const pending = idx.dueTodayCount + idx.overdueCount + (fcSched.dueTodayCount || 0);
     if (pending > 0) {
         badge.textContent = String(pending);
         badge.hidden = false;
@@ -145,27 +147,32 @@ function renderCalendar() {
         const mondayOffset = (firstOfMonth.getDay() + 6) % 7; // Mon=0 .. Sun=6
         const gridStart = new Date(_viewYear, _viewMonth, 1 - mondayOffset, 12, 0, 0, 0);
 
+        const fcSched = buildFlashcardScheduleMap(AppState.flashcards || [], todayKey);
         const cells = [];
         for (let i = 0; i < 42; i++) {
             const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i, 12, 0, 0, 0);
             const key = formatDayKey(d);
             const inMonth = d.getMonth() === _viewMonth;
             const bucket = idx.byDate.get(key) || null;
+            const fcDay = fcSched.byDate.get(key) || [];
             const isToday = key === todayKey;
             const isSel = !_viewingOverdue && key === _selectedDateKey;
-            const isDone = Boolean(bucket && bucket.total > 0 && bucket.doneCount >= bucket.total);
+            const isDone = Boolean(bucket && bucket.total > 0 && bucket.doneCount >= bucket.total && fcDay.length === 0);
 
             let footHtml = '';
-            if (bucket && bucket.total > 0) {
+            if ((bucket && bucket.total > 0) || fcDay.length > 0) {
                 const pips = [
-                    bucket.subjects.physics ? '<i class="vsched-pip is-p"></i>' : '',
-                    bucket.subjects.chemistry ? '<i class="vsched-pip is-c"></i>' : '',
-                    bucket.subjects.maths ? '<i class="vsched-pip is-m"></i>' : '',
+                    bucket && bucket.subjects.physics ? '<i class="vsched-pip is-p"></i>' : '',
+                    bucket && bucket.subjects.chemistry ? '<i class="vsched-pip is-c"></i>' : '',
+                    bucket && bucket.subjects.maths ? '<i class="vsched-pip is-m"></i>' : '',
                 ].join('');
+                const ratioTxt = bucket && bucket.total > 0
+                    ? `${bucket.doneCount}/${bucket.total}${fcDay.length ? ` · ${fcDay.length}◈` : ''}`
+                    : `${fcDay.length}◈`;
                 footHtml = `
                     <div class="vsched-cell-foot">
                         <span class="vsched-pips">${pips}</span>
-                        <span class="vsched-ratio">${bucket.doneCount}/${bucket.total}</span>
+                        <span class="vsched-ratio">${ratioTxt}</span>
                     </div>`;
             }
 
@@ -251,14 +258,23 @@ function renderInspector(idx) {
             </span>`).join('')}</div>`
         : '';
 
+    const fcSched = buildFlashcardScheduleMap(AppState.flashcards || [], idx.todayKey);
+    const fcDayCards = fcSched.byDate.get(_selectedDateKey) || [];
+    const fcDayBanner = fcDayCards.length > 0 ? `
+        <div class="fc-route-banner" style="margin-bottom:10px;">
+            <span>◈ ${fcDayCards.length} FLASHCARD${fcDayCards.length === 1 ? '' : 'S'} DUE ON ${escapeHtml(formatShortDateLabel(_selectedDateKey))}</span>
+            <button type="button" class="vsched-btn is-primary" data-sched-study-fc="${escapeHtml(_selectedDateKey)}">▶ STUDY CARDS (${fcDayCards.length})</button>
+        </div>` : '';
+
     insp.innerHTML = `
         <div class="vsched-insp-head">
             <div>
                 <div class="vsched-insp-date">${escapeHtml(formatScheduleDayHeading(_selectedDateKey))}</div>
-                <div class="vsched-insp-sub">${bucket ? `${bucket.doneCount}/${bucket.total} completed post-tag` : '0 scheduled'}</div>
+                <div class="vsched-insp-sub">${bucket ? `${bucket.doneCount}/${bucket.total} completed post-tag` : '0 scheduled'}${fcDayCards.length ? ` · ${fcDayCards.length} flashcards due` : ''}</div>
             </div>
             <button type="button" class="vsched-btn is-primary" data-sched-blitz="${escapeHtml(blitzIds.join(','))}" ${blitzIds.length ? '' : 'disabled'}>▶ SESSION DAY (${blitzIds.length})</button>
         </div>
+        ${fcDayBanner}
         ${tagsHtml}
         ${renderQuestionCardsHtml(entries, tagMap)}
     `;
@@ -343,6 +359,18 @@ function bindOverlayEvents(ov) {
             saveAllAsync().catch(() => {});
             await flushSaves().catch(() => {});
             renderCalendar();
+            return;
+        }
+
+        const studyFcBtn = e.target.closest('[data-sched-study-fc]');
+        if (studyFcBtn) {
+            const dKey = studyFcBtn.getAttribute('data-sched-study-fc');
+            const fcSched = buildFlashcardScheduleMap(AppState.flashcards || [], todayLocalKey());
+            const cards = fcSched.byDate.get(dKey) || [];
+            if (cards.length && window.Flashcards && typeof window.Flashcards.openReviewStage === 'function') {
+                close();
+                window.Flashcards.openReviewStage(cards, { title: `DUE ${formatShortDateLabel(dKey)}`, mode: 'SCHEDULED FSRS' });
+            }
             return;
         }
 

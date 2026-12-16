@@ -2545,6 +2545,10 @@ class AstrolabeGalaxyController {
             const act = actBtn.dataset.cgAct;
             if (act === 'open') {
                 this._openStar(nd);
+            } else if (act === 'deck') {
+                if (typeof this._payload.callbacks?.onOpenFlashcards === 'function') {
+                    this._payload.callbacks.onOpenFlashcards(nd.name);
+                }
             } else if (act === 'flow') {
                 if (!this._flowMode) this.toggleFlowMode(true);
                 this._toggleFlowChapter(nd.key);
@@ -2884,6 +2888,9 @@ class AstrolabeGalaxyController {
                 doneFrac: _clamp(raw.doneFrac || 0, 0, 1),
                 health: Number.isFinite(raw.health) ? raw.health : 50,
                 dueErrors: raw.dueErrors || 0,
+                dueFlashcards: raw.dueFlashcards || 0,
+                flashcardCount: raw.flashcardCount || 0,
+                flashcardRecall: raw.flashcardRecall ?? null,
                 flowCount: raw.flowCount || 0,
                 isMock: !!raw.isMock,
                 weight,
@@ -3075,7 +3082,9 @@ class AstrolabeGalaxyController {
             const metaEl = el._metaEl;
             if (nameEl && nameEl.textContent !== nd.name) nameEl.textContent = nd.name;
             if (metaEl) {
-                const nextMeta = nd.dueErrors > 0 ? `${nd.dueErrors} DUE` : (nd.qCount > 0 ? `${nd.hitPct}%` : '');
+                const fcMeta = nd.dueFlashcards > 0 ? `${nd.dueFlashcards} FC` : '';
+                const baseMeta = nd.dueErrors > 0 ? `${nd.dueErrors} DUE` : (nd.qCount > 0 ? `${nd.hitPct}%` : '');
+                const nextMeta = [baseMeta, fcMeta].filter(Boolean).join(' · ');
                 if (metaEl.textContent !== nextMeta) metaEl.textContent = nextMeta;
             }
             el.setAttribute('aria-label', `${nd.name}, ${nd.qCount} questions, ${nd.hitPct}% hit rate, health ${Math.round(nd.health)}%`);
@@ -3169,12 +3178,16 @@ class AstrolabeGalaxyController {
         const dueCol = nd.dueErrors > 0
             ? `<div class="cg-ins-metric is-crit"><span class="cg-ins-m-lbl">DUE</span><span class="cg-ins-m-val">${nd.dueErrors}</span></div>`
             : '';
+        const fcCol = nd.flashcardCount > 0
+            ? `<div class="cg-ins-metric ${nd.dueFlashcards > 0 ? 'is-crit' : 'is-active'}"><span class="cg-ins-m-lbl">CARDS</span><span class="cg-ins-m-val">${nd.dueFlashcards > 0 ? `${nd.dueFlashcards} DUE` : nd.flashcardCount}</span></div>`
+            : '';
         const renameActionHtml = nd.isMock
             ? ''
             : `<button type="button" class="cg-ins-btn" data-cg-act="rename" aria-label="Rename ${_escHtml(nd.name)}">Rename</button>`;
         const actionsHtml = isLocked ? `
             <div class="cg-ins-actions">
                 <button type="button" class="cg-ins-btn is-primary" data-cg-act="open">Enter Chapter →</button>
+                <button type="button" class="cg-ins-btn" data-cg-act="deck">Deck${nd.dueFlashcards > 0 ? ` (${nd.dueFlashcards})` : ''}</button>
                 <button type="button" class="cg-ins-btn" data-cg-act="flow">+ Flow</button>
                 ${renameActionHtml}
                 <button type="button" class="cg-ins-btn is-danger" data-cg-act="purge" aria-label="Purge ${_escHtml(nd.name)}">Purge</button>
@@ -3194,6 +3207,7 @@ class AstrolabeGalaxyController {
                 <div class="cg-ins-metric"><span class="cg-ins-m-lbl">RESOLVED</span><span class="cg-ins-m-val">${nd.solved}/${nd.qCount}</span></div>
                 <div class="cg-ins-metric ${statusCls}"><span class="cg-ins-m-lbl">HEALTH</span><span class="cg-ins-m-val">${healthRounded}%</span></div>
                 ${dueCol}
+                ${fcCol}
             </div>
             <div class="cg-ins-bar"><div class="cg-ins-bar-fill ${statusCls}" style="width:${compPct}%"></div></div>
             ${actionsHtml}

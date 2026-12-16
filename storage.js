@@ -133,6 +133,11 @@ function _listenTabSync() {
                         AppState.studyTags = mergeStudyTags(AppState.studyTags, remoteStudyTags, 300);
                         try { document.dispatchEvent(new CustomEvent('jmax:study-tags-changed')); } catch (_) {}
                     }
+                    const remoteFlashcards = await idbGet('jeemax_flashcards').catch(() => null);
+                    if (Array.isArray(remoteFlashcards)) {
+                        AppState.flashcards = mergeFlashcards(AppState.flashcards, remoteFlashcards);
+                        try { document.dispatchEvent(new CustomEvent('jmax:flashcards-changed')); } catch (_) {}
+                    }
                 } catch (_) {}
                 if (changed) {
                     _ui('updateUI');
@@ -697,6 +702,8 @@ export async function wipeAllAppData() {
     AppState.chubbyPractices = [];
     AppState.chubbyBlitz = null;
     AppState.studyTags = [];
+    AppState.flashcards = [];
+    AppState.flashcardImages = {};
     AppState.imageFetchCache = {};
     AppState.chapterWeights = {};
     AppState.userChapterWeights = {};
@@ -992,6 +999,9 @@ export const AppState = {
     chubbyPractices: [],
     chubbyBlitz: null,
     studyTags: [],
+    // ── Flashcards (local IndexedDB `jeemax_flashcards` + lazy image vault) ──
+    flashcards: [],
+    flashcardImages: {},
 };
 
 
@@ -2341,6 +2351,11 @@ async function _doSaveAll() {
     entries.push(['jeemax_mock_focus', _isObj(AppState.mockFocus) ? AppState.mockFocus : {}]);
     entries.push(['chubby_practices', mergeChubbyPractices(AppState.chubbyPractices, [], 200)]);
     entries.push(['study_tags', mergeStudyTags(AppState.studyTags, [], 300)]);
+    // Flashcards metadata (inline base64 images are kept out of the metadata row)
+    const lightweightFlashcards = (Array.isArray(AppState.flashcards) ? AppState.flashcards : [])
+        .filter(c => c && typeof c === 'object' && c.id)
+        .map(c => (c._inlineImageDataUrl == null ? c : { ...c, _inlineImageDataUrl: undefined }));
+    entries.push(['jeemax_flashcards', lightweightFlashcards]);
     // Target exam date (YYYY-MM-DD) — validated so a corrupt value can never persist.
     entries.push(['jeemax_exam_date', (typeof AppState.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(AppState.examDate) && !isNaN(new Date(AppState.examDate).getTime())) ? AppState.examDate : null]);
     // Guarded DOM read: a missing element used to throw mid-commit and
@@ -2462,7 +2477,7 @@ export async function loadDataAsync() {
             'jeemax_elo', 'jeemax_elo_updated_at', 'jeemax_practice_mode', 'jeemax_flow_slider', 'jeemax_flow_slider_visible',
             'jeemax_calibration_log', 'jeemax_chapter_theta',
             'jeemax_chapter_weights_ai', 'jeemax_chapter_weights_user',
-            'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices', 'study_tags',
+            'jeemax_mocks', 'jeemax_mock_focus', 'chubby_practices', 'study_tags', 'jeemax_flashcards',
             'jeemax_exam_date',
             'jeemax_username', 'jeemax_profile_pic', 'jeemax_profile_meta',
             'jeemax_personal_plates_v1', 'jeemax_plates_updated_at', 'gemini_api_key', 'gemini_api_keys',
@@ -2632,6 +2647,9 @@ export async function loadDataAsync() {
         try { idbSet('chubby_practices', cleanedPractices).catch(() => {}); } catch (_) {}
     }
     AppState.studyTags = mergeStudyTags([], g['study_tags'], 300);
+    AppState.flashcards = Array.isArray(g['jeemax_flashcards'])
+        ? g['jeemax_flashcards'].filter(c => c && typeof c === 'object' && c.id)
+        : [];
 
     // The slider is the source of truth: a saved flow/hardcore mode is rebuilt
     // from the saved dial so the two can never disagree after a reload.
@@ -2925,3 +2943,61 @@ export async function getDailyHistory() {
 }
 
 export async function updateDailyHistory() { await getDailyHistory(); }
+
+// ── Flashcards Multi-Tab Merge & Lazy Occlusion Image Vault ──────────────────
+
+export function mergeFlashcards(localList, remoteList) {
+    const byId = new Map();
+    const consider = (card) => {
+        if (!card || typeof card !== 'object' || !card.id) return;
+        const id = String(card.id);
+        const existing = byId.get(id);
+        if (!existing) {
+            byId.set(id, card);
+            return;
+        }
+        const exUpd = Date.parse(existing.updatedAt || existing.lastReviewedAt || '') || 0;
+        const inUpd = Date.parse(card.updatedAt || card.lastReviewedAt || '') || 0;
+        const exReps = Number(existing.reps) || 0;
+        const inReps = Number(card.reps) || 0;
+        if (inReps > exReps || (inReps === exReps && inUpd > exUpd)) {
+            byId.set(id, card);
+        }
+    };
+    for (const c of (Array.isArray(localList) ? localList : [])) consider(c);
+    for (const c of (Array.isArray(remoteList) ? remoteList : [])) consider(c);
+    return Array.from(byId.values());
+}
+
+const FC_IMG_PREFIX = 'jeemax_fc_img_';
+
+export async function saveFlashcardImage(imageId, dataUrl) {
+    if (!imageId || typeof dataUrl !== 'string' || !dataUrl) return false;
+    AppState.flashcardImages[imageId] = dataUrl;
+    try {
+        await idbSet(FC_IMG_PREFIX + imageId, dataUrl);
+        return true;
+    } catch (e) {
+        console.error('[storage] saveFlashcardImage failed:', e);
+        return false;
+    }
+}
+
+export async function loadFlashcardImage(imageId) {
+    if (!imageId) return null;
+    if (AppState.flashcardImages[imageId]) return AppState.flashcardImages[imageId];
+    try {
+        const val = await idbGet(FC_IMG_PREFIX + imageId);
+        if (typeof val === 'string' && val) {
+            AppState.flashcardImages[imageId] = val;
+            return val;
+        }
+    } catch (_) {}
+    return null;
+}
+
+export async function deleteFlashcardImage(imageId) {
+    if (!imageId) return;
+    delete AppState.flashcardImages[imageId];
+    try { await idbSet(FC_IMG_PREFIX + imageId, null); } catch (_) {}
+}

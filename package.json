@@ -10,11 +10,13 @@
     "smoke:memory": "node scripts/smoke-memory-model.mjs",
     "smoke:weights": "node scripts/smoke-chapter-weight.mjs",
     "smoke:chubby": "node scripts/smoke-chubby.mjs",
+    "smoke:flashcards": "node scripts/smoke-flashcards.mjs",
     "verify:heartbeat": "node scripts/verify-heartbeat.mjs",
     "verify:mesocycle": "node scripts/verify-mesocycle-sleep.mjs",
     "verify:galaxy": "node scripts/verify-chapter-galaxy.mjs",
     "verify:chronicle": "node scripts/verify-progress-chronicle.mjs",
     "verify:sound": "node scripts/verify-sound-engine.mjs",
-    "verify:chubby": "node scripts/verify-chubby.mjs"
+    "verify:chubby": "node scripts/verify-chubby.mjs",
+    "verify:flashcards": "node scripts/verify-flashcards.mjs"
   }
 }

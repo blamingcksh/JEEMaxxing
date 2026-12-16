@@ -1,0 +1,1444 @@
+/* ============================================================================
+ * flashcards.css — Tactile Physical Card Deck (Warm Matte Minimalist)
+ * Standing portrait rectangles, smooth rounded edges, zero sci-fi chrome,
+ * zero clutter, real stacked-card depth & fluid 3D flip / swipe physics.
+ * ============================================================================ */
+
+:root {
+  --fc-bg: #0b0c0f;
+  --fc-surface: #14161b;
+  --fc-card-front: linear-gradient(168deg, #1b1d24 0%, #14161c 100%);
+  --fc-card-back: linear-gradient(168deg, #1f222b 0%, #161820 100%);
+  --fc-card-under: #111318;
+  --fc-card-border: rgba(255, 255, 255, 0.085);
+  --fc-card-sheen: rgba(255, 255, 255, 0.06);
+  --fc-ink: #f4f2ec;
+  --fc-ink-soft: rgba(244, 242, 236, 0.66);
+  --fc-ink-muted: rgba(244, 242, 236, 0.38);
+  --fc-accent: #e8e2d5;
+  --fc-accent-dot: #c9b99b;
+  --fc-again: #e06c75;
+  --fc-hard: #d9a066;
+  --fc-good: #8db8e2;
+  --fc-easy: #7ec49b;
+  --fc-sans: 'Inter', 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --fc-serif: 'Cormorant Garamond', Georgia, serif;
+  --fc-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+[data-fc-subject="physics"]   { --fc-accent-dot: #89c4e1; }
+[data-fc-subject="chemistry"] { --fc-accent-dot: #c1a3e8; }
+[data-fc-subject="maths"]     { --fc-accent-dot: #e6c281; }
+
+/* ── Chapter Detail Segmented Switch (Questions | Flashcards) ─────────────── */
+
+.fc-ch-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  gap: 2px;
+  font-family: var(--fc-sans);
+}
+
+.fc-ch-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fc-ink-soft);
+  font-family: var(--fc-sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+
+.fc-ch-seg-btn.is-active {
+  background: #f4f2ec;
+  color: #101115;
+  font-weight: 600;
+}
+
+.fc-ch-seg-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fc-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-ch-seg-badge.is-due {
+  background: rgba(217, 160, 102, 0.22);
+  color: #f0c28e;
+}
+
+.fc-ch-seg-btn.is-active .fc-ch-seg-badge {
+  background: rgba(16, 17, 21, 0.14);
+  color: #101115;
+}
+
+/* Hide Question Archive chrome when in Flashcards subtab */
+#practice-question-list-view[data-fc-subtab="flashcards"] #qb-view-seg,
+#practice-question-list-view[data-fc-subtab="flashcards"] #mode-buttons-row,
+#practice-question-list-view[data-fc-subtab="flashcards"] .qb-command-bar,
+#practice-question-list-view[data-fc-subtab="flashcards"] #questions-grid-container,
+#practice-question-list-view[data-fc-subtab="flashcards"] #stats-row,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] #qb-view-seg,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] #mode-buttons-row,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] .qb-command-bar,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] #questions-grid-container,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] .questions-grid,
+html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flashcards"] #stats-row {
+  display: none !important;
+}
+
+/* ── Chapter Flashcard Deck Stage (Minimalist Shelf of Standing Cards) ────── */
+
+.fc-deck-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  padding: 6px 0 80px;
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+}
+
+.fc-deck-stage[hidden] {
+  display: none !important;
+}
+
+/* Quiet single-line deck bar — zero telemetry clutter */
+.fc-deck-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fc-deck-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--fc-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-deck-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fc-accent-dot);
+}
+
+.fc-deck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Soft tactile buttons (smooth pills, zero neon) */
+.fc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+}
+
+.fc-btn-primary {
+  background: #f4f2ec;
+  color: #101115;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.fc-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fc-ink-soft);
+}
+
+.fc-btn-danger {
+  color: var(--fc-again);
+  border-color: rgba(224, 108, 117, 0.28);
+  background: rgba(224, 108, 117, 0.08);
+}
+
+.fc-btn-sm {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.fc-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.fc-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-btn:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.095);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+  .fc-btn-primary:not(:disabled):hover {
+    background: #ffffff;
+    color: #0b0c0f;
+  }
+  .fc-btn-ghost:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--fc-ink);
+  }
+}
+
+/* Standing Portrait Card Shelf (Sleek Physical Deck Cards — Zero Clutter) */
+.fc-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 20px;
+}
+
+.fc-card-tile {
+  position: relative;
+  aspect-ratio: 3 / 4.2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px 20px;
+  background: var(--fc-card-front);
+  border: 1px solid var(--fc-card-border);
+  border-radius: 20px;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 var(--fc-card-sheen);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.2s ease;
+}
+
+/* Subtle physical card edge peek underneath */
+.fc-card-tile::before {
+  content: '';
+  position: absolute;
+  inset: 4px 6px -5px;
+  border-radius: 19px;
+  background: var(--fc-card-under);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  z-index: -1;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tiny status dot — quiet, zero text clutter */
+.fc-tile-pip {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.fc-card-tile.is-due .fc-tile-pip {
+  background: var(--fc-hard);
+}
+
+.fc-card-tile.is-new .fc-tile-pip {
+  background: var(--fc-accent-dot);
+}
+
+.fc-card-tile.is-mastered .fc-tile-pip {
+  background: var(--fc-easy);
+}
+
+/* Long-press feedback ring */
+.fc-card-tile.is-pressing {
+  transform: scale(0.955);
+  border-color: rgba(244, 242, 236, 0.32);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-card-tile:hover {
+    transform: translateY(-5px);
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 22px 44px rgba(0, 0, 0, 0.58),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .fc-card-tile:hover::before {
+    transform: translateY(3px);
+  }
+}
+
+.fc-tile-front {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--fc-ink);
+  font-weight: 450;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.fc-tile-hint-whisper {
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--fc-ink-muted);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-card-tile:hover .fc-tile-hint-whisper {
+    opacity: 1;
+  }
+}
+
+/* Subtle search/filter popover bar (collapsible so default view is ultra clean) */
+.fc-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fc-search-input,
+.fc-input,
+.fc-select,
+.fc-textarea {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  font-size: 13px;
+  padding: 9px 13px;
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.fc-textarea {
+  line-height: 1.55;
+  resize: vertical;
+  width: 100%;
+}
+
+.fc-search-input:focus,
+.fc-input:focus,
+.fc-select:focus,
+.fc-textarea:focus {
+  border-color: rgba(244, 242, 236, 0.36);
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.fc-seg {
+  display: inline-flex;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-radius: 999px;
+  gap: 2px;
+}
+
+.fc-seg-btn {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fc-ink-soft);
+  font-family: var(--fc-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.fc-seg-btn.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+/* Empty Deck State — calm standing card silhouette */
+.fc-empty-chamber {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 14px;
+  padding: 56px 24px;
+}
+
+.fc-empty-card-ghost {
+  width: 110px;
+  height: 152px;
+  border-radius: 18px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fc-ink-muted);
+  font-size: 26px;
+  transform: rotate(-3deg);
+  margin-bottom: 4px;
+}
+
+.fc-empty-title {
+  font-family: var(--fc-serif);
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--fc-ink);
+  margin: 0;
+}
+
+.fc-empty-sub {
+  max-width: 380px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--fc-ink-soft);
+  margin: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * PHYSICAL DECK REVIEW STAGE (Real Stacked Standing Cards · 3D Flip · Swipe)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.fc-stage-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 50% 32%, #14161d 0%, #090a0d 72%);
+  color: var(--fc-ink);
+  overflow: hidden;
+  font-family: var(--fc-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fc-stage-overlay[hidden] {
+  display: none !important;
+}
+
+.fc-stage-top {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 22px 10px;
+}
+
+.fc-stage-top-l,
+.fc-stage-top-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fc-stage-chapter {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--fc-ink-soft);
+}
+
+.fc-stage-counter {
+  font-size: 12.5px;
+  color: var(--fc-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-round-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--fc-ink-soft);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.fc-round-btn.is-active {
+  background: #f4f2ec;
+  color: #101115;
+  border-color: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-round-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+  }
+  .fc-round-btn.is-active:hover {
+    background: #ffffff;
+    color: #0b0c0f;
+  }
+}
+
+/* Hairline minimal progress bar */
+.fc-stage-progress-track {
+  width: min(330px, calc(100vw - 48px));
+  height: 2.5px;
+  margin: 2px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.fc-stage-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--fc-accent-dot);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Central Physical Deck Chamber */
+.fc-stage-center {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 20px;
+  overflow: hidden;
+}
+
+/* Real Physical Card Stack Container — Standing Portrait Rectangle! */
+.fc-deck-stack {
+  position: relative;
+  width: min(348px, calc(100vw - 40px));
+  height: min(492px, calc(100vh - 210px));
+  min-height: 360px;
+  perspective: 1600px;
+}
+
+/* Cards physically stacked underneath the top card */
+.fc-stack-ghost {
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+  background: #15171f;
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.56);
+  pointer-events: none;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+}
+
+.fc-stack-ghost-1 {
+  transform: translate3d(-10px, 12px, 0) scale(0.965) rotate(-2.6deg);
+  opacity: 0.88;
+  z-index: 1;
+}
+
+.fc-stack-ghost-2 {
+  transform: translate3d(12px, 22px, 0) scale(0.93) rotate(3.2deg);
+  opacity: 0.62;
+  z-index: 0;
+}
+
+/* Interactive Swipe Wrapper for Top Card */
+.fc-card-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  touch-action: pan-y;
+  will-change: transform;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+}
+
+.fc-card-drag.is-dragging {
+  transition: none !important;
+}
+
+.fc-card-drag.is-holding {
+  transform: scale(0.965);
+}
+
+/* Real 3D Flipper (Front Face + Back Face) */
+.fc-card-flipper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.fc-card-flipper.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.fc-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 24px;
+  border: 1px solid var(--fc-card-border);
+  box-shadow:
+    0 28px 64px rgba(0, 0, 0, 0.65),
+    0 4px 14px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fc-card-face-front {
+  background: var(--fc-card-front);
+}
+
+.fc-card-face-back {
+  background: var(--fc-card-back);
+  transform: rotateY(180deg);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+/* Soft inner paper scroll area — generously padded, centered & serene */
+.fc-card-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 32px 26px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  scrollbar-width: none;
+}
+
+.fc-card-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.fc-card-scroll.is-dense {
+  justify-content: flex-start;
+  padding-top: 24px;
+}
+
+.fc-prose {
+  font-size: 17.5px;
+  line-height: 1.62;
+  color: var(--fc-ink);
+  text-align: center;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fc-prose.is-left {
+  text-align: left;
+  font-size: 15.5px;
+}
+
+.fc-back-sub-prompt {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fc-ink-muted);
+  text-align: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Subtle swipe stamp floating on card during drag */
+.fc-swipe-stamp {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.12s ease;
+}
+
+.fc-swipe-stamp.is-visible { opacity: 1; }
+.fc-swipe-stamp.is-again { background: rgba(224, 108, 117, 0.2); color: #f39ea5; border: 1px solid rgba(224, 108, 117, 0.45); }
+.fc-swipe-stamp.is-hard  { background: rgba(217, 160, 102, 0.2); color: #f0c28e; border: 1px solid rgba(217, 160, 102, 0.45); }
+.fc-swipe-stamp.is-good  { background: rgba(141, 184, 226, 0.2); color: #b7d7f6; border: 1px solid rgba(141, 184, 226, 0.45); }
+.fc-swipe-stamp.is-easy  { background: rgba(126, 196, 155, 0.2); color: #a8e1bf; border: 1px solid rgba(126, 196, 155, 0.45); }
+
+/* Long-press tactile progress ring over card */
+.fc-hold-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.15s ease, transform 0.2s ease;
+}
+
+.fc-hold-ring.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Soft Hint & Trap notes (warm stationery callouts) */
+.fc-hint-item {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--fc-ink-soft);
+  text-align: left;
+}
+
+.fc-trap-box {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(217, 160, 102, 0.1);
+  border: 1px solid rgba(217, 160, 102, 0.24);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #f1d3b1;
+  text-align: left;
+}
+
+/* Interactive Cloze Chips */
+.fc-cloze-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  margin: 0 2px;
+  border-radius: 999px;
+  border: 1px dashed rgba(244, 242, 236, 0.34);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--fc-ink-soft);
+  font-size: 0.92em;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.fc-cloze-chip.is-open {
+  border-style: solid;
+  border-color: rgba(126, 196, 155, 0.45);
+  background: rgba(126, 196, 155, 0.15);
+  color: #e4f7ec;
+}
+
+.fc-cloze-type-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.fc-cloze-type-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Step-by-Step Derivation Rail */
+.fc-steps-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.fc-step-node {
+  display: flex;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fc-ink);
+  text-align: left;
+}
+
+.fc-step-node.is-locked {
+  background: rgba(255, 255, 255, 0.02);
+  border-style: dashed;
+  color: var(--fc-ink-muted);
+  cursor: pointer;
+}
+
+.fc-step-num {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fc-accent-dot);
+  min-width: 18px;
+  padding-top: 2px;
+}
+
+.fc-step-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fc-ink-muted);
+  margin-bottom: 2px;
+  display: block;
+}
+
+/* Quick-Check Interactive Panel */
+.fc-check-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fc-check-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--fc-ink);
+  text-align: left;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fc-check-opt.is-selected {
+  border-color: rgba(244, 242, 236, 0.45);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.fc-check-opt.is-correct {
+  border-color: rgba(126, 196, 155, 0.55);
+  background: rgba(126, 196, 155, 0.16);
+}
+
+.fc-check-opt.is-wrong {
+  border-color: rgba(224, 108, 117, 0.55);
+  background: rgba(224, 108, 117, 0.16);
+}
+
+.fc-check-letter {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.fc-check-verdict {
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fc-check-verdict.is-ok {
+  background: rgba(126, 196, 155, 0.16);
+  color: #a8e1bf;
+}
+
+.fc-check-verdict.is-bad {
+  background: rgba(224, 108, 117, 0.16);
+  color: #f39ea5;
+}
+
+/* Interactive Image Occlusion Viewer */
+.fc-occ-frame {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  max-height: 310px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0d0e12;
+  line-height: 0;
+}
+
+.fc-occ-img {
+  display: block;
+  width: 100%;
+  max-height: 310px;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+
+.fc-occ-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.fc-occ-mask {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(244, 242, 236, 0.5);
+  background: rgba(22, 24, 31, 0.94);
+  color: var(--fc-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.fc-occ-mask.is-target {
+  border-color: var(--fc-hard);
+  background: rgba(45, 31, 18, 0.94);
+  color: #f0c28e;
+}
+
+.fc-occ-mask.is-revealed {
+  background: rgba(126, 196, 155, 0.08);
+  border-color: rgba(126, 196, 155, 0.5);
+  border-style: dashed;
+  color: transparent;
+}
+
+/* Embedded Apple Pencil / Touch Scratchpad Overlay */
+.fc-ink-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.fc-ink-overlay.is-active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.fc-ink-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.fc-ink-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 22, 28, 0.92);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+/* Quiet Bottom Grading Dock */
+.fc-stage-dock {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+}
+
+.fc-dock-inner {
+  width: min(356px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.fc-whisper {
+  font-size: 12px;
+  color: var(--fc-ink-muted);
+  text-align: center;
+}
+
+.fc-grade-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.fc-grade-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 11px 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.fc-grade-btn:active { transform: scale(0.95); }
+
+.fc-grade-lbl {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fc-grade-int {
+  font-size: 10.5px;
+  color: var(--fc-ink-muted);
+}
+
+.fc-grade-btn[data-rating="1"] .fc-grade-lbl { color: var(--fc-again); }
+.fc-grade-btn[data-rating="2"] .fc-grade-lbl { color: var(--fc-hard); }
+.fc-grade-btn[data-rating="3"] .fc-grade-lbl { color: var(--fc-good); }
+.fc-grade-btn[data-rating="4"] .fc-grade-lbl { color: var(--fc-easy); }
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-grade-btn[data-rating="1"]:hover { background: rgba(224, 108, 117, 0.14); border-color: rgba(224, 108, 117, 0.36); }
+  .fc-grade-btn[data-rating="2"]:hover { background: rgba(217, 160, 102, 0.14); border-color: rgba(217, 160, 102, 0.36); }
+  .fc-grade-btn[data-rating="3"]:hover { background: rgba(141, 184, 226, 0.14); border-color: rgba(141, 184, 226, 0.36); }
+  .fc-grade-btn[data-rating="4"]:hover { background: rgba(126, 196, 155, 0.14); border-color: rgba(126, 196, 155, 0.36); }
+}
+
+/* Quick Gesture Action Sheet (Opens on Hold / Long-Press on any Card!) */
+.fc-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9750;
+  background: rgba(5, 6, 9, 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+}
+
+.fc-sheet-backdrop[hidden] {
+  display: none !important;
+}
+
+.fc-sheet-card {
+  width: min(360px, 100%);
+  background: #171920;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 22px;
+  padding: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fc-sheet-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: none;
+  background: transparent;
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fc-sheet-item.is-danger { color: var(--fc-again); }
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-sheet-item:hover { background: rgba(255, 255, 255, 0.07); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * CLEAN ROUNDED MODALS (Editor, Importer/AI Forge, Cross-Chapter Hub)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.fc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 7, 10, 0.78);
+  backdrop-filter: blur(12px);
+}
+
+.fc-modal-backdrop[hidden] {
+  display: none !important;
+}
+
+.fc-modal-card {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: #14161c;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 22px;
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.75);
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  overflow: hidden;
+}
+
+.fc-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.fc-modal-kicker {
+  font-size: 11.5px;
+  color: var(--fc-ink-muted);
+}
+
+.fc-modal-title {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fc-ink);
+}
+
+.fc-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fc-modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.fc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fc-field-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fc-ink-soft);
+}
+
+.fc-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.fc-preview-pane {
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  min-height: 90px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--fc-ink);
+}
+
+/* Interactive Image Occlusion Editor Canvas */
+.fc-occ-editor-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 220px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: #0e1015;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.fc-occ-canvas-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.fc-occ-canvas-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  pointer-events: none;
+}
+
+.fc-occ-box-edit {
+  position: absolute;
+  border: 1.5px solid #f4f2ec;
+  background: rgba(244, 242, 236, 0.22);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: move;
+  box-sizing: border-box;
+}
+
+.fc-occ-box-del {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: #e06c75;
+  color: #ffffff;
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fc-occ-box-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f4f2ec;
+  border: 1.5px solid #14161c;
+  cursor: nwse-resize;
+}
+
+/* Importer Dropzone & Diff Summary */
+.fc-dropzone {
+  padding: 20px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  text-align: center;
+  font-size: 13px;
+  color: var(--fc-ink-soft);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.fc-dropzone.is-dragover {
+  border-color: #f4f2ec;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.fc-route-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  color: var(--fc-ink-soft);
+}
+
+.fc-diff-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-diff-new { color: var(--fc-easy); font-weight: 600; }
+.fc-diff-upd { color: var(--fc-hard); font-weight: 600; }
+.fc-diff-dup { color: var(--fc-ink-muted); }
+
+/* Cross-Chapter Hub Rows */
+.fc-hub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-hub-row:hover {
+    background: rgba(255, 255, 255, 0.065);
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+}
+
+/* Inline Forge Trigger inside Practice Modal & Vault */
+.fc-forge-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--fc-ink);
+  font-family: var(--fc-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fc-forge-inline-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+}
+
+.fc-tile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ── Coarse Pointer & Reduced Motion Hardening ────────────────────────────── */
+
+@media (pointer: coarse) {
+  .fc-modal-backdrop {
+    backdrop-filter: none !important;
+    background: rgba(8, 9, 12, 0.92);
+  }
+  .fc-grade-btn {
+    min-height: 54px;
+  }
+}
+
+@media (max-width: 720px) {
+  .fc-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .fc-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .fc-card-tile {
+    padding: 18px 14px;
+    border-radius: 18px;
+  }
+  .fc-tile-front {
+    font-size: 13.5px;
+  }
+  .fc-deck-stack {
+    width: min(328px, calc(100vw - 36px));
+    height: min(468px, calc(100vh - 200px));
+  }
+  .fc-card-scroll {
+    padding: 26px 20px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-card-flipper,
+  .fc-card-drag,
+  .fc-stack-ghost,
+  .fc-card-tile {
+    transition: opacity 0.18s ease !important;
+  }
+}
+
+html.fx-effects-off .fc-card-flipper,
+html.fx-effects-off .fc-card-drag,
+html.fx-effects-off .fc-stack-ghost {
+  transition: opacity 0.18s ease !important;
+}

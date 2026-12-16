@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v210 — Fix floating white tip-prediction spike (seamless prevMid bridge + stationary predCanvas)
-const VERSION = 'jeemax-v210';
+// v211 — Flashcards system (YAML/JSON/MD/CSV/TSV, FSRS v2, 5 interactive card types)
+const VERSION = 'jeemax-v211';
 
 const SHELL = [
   './',
@@ -74,6 +74,9 @@ const SHELL = [
   './selection-bar.js',
   './schedule-calendar.js',
   './schedule-calendar.css',
+  './flashcards-core.js',
+  './flashcards.js',
+  './flashcards.css',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',

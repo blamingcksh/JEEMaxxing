@@ -1325,6 +1325,7 @@ export function openPracticeDrawer(qId, opts) {
                     <span class="ck-hud-pill" id="sr-ck-hud" aria-label="Combo and Crit status"></span>
                 </div>
                 <div class="sr-footer-actions">
+                    <button class="fc-forge-inline-btn" type="button" onclick="window.Flashcards && window.Flashcards.forgeFromQuestion('${_jsId(q.id)}')" title="Turn this mistake into a Flashcard">◈ Card</button>
                     <button class="sr-submit-btn" id="sr-submit-btn" onclick="submitPracticeLog()" disabled>Log &amp; Close</button>
                     <button class="sr-submit-next-btn" id="sr-submit-next-btn" onclick="submitPracticeLogAndNext()" disabled>Log &amp; Next →</button>
                 </div>
@@ -4069,6 +4070,7 @@ function _buildErrorCardHTML(q, dueInfo, opts) {
                 </div>
                 <div class="sr-card-actions">
                     <div class="sr-card-actions-sub">
+                        <button class="sr-history-toggle" type="button" onclick="event.stopPropagation();window.Flashcards && window.Flashcards.forgeFromQuestion('${_jsId(q.id)}')" title="Make Flashcard from this error" aria-label="Make Flashcard">◈</button>
                         <button class="sr-history-toggle" type="button" onclick="event.stopPropagation();toggleCardHistory('${_jsId(q.id)}')" title="SRS metrics & attempt history" aria-label="Toggle attempt history">
                             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.4"/></svg>
                             <span class="sr-chevron" id="sr-chevron-${_jsId(q.id)}">▾</span>

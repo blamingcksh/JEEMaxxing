@@ -1841,6 +1841,7 @@ export function openChapterDetail(ch, opts) {
     // Mode buttons + feed button are injected inline into the question-list header.
     _renderModeButtonsIntoChapterDetail();
     showQuestionList();
+    try { if (window.Flashcards && typeof window.Flashcards.onChapterOpen === 'function') window.Flashcards.onChapterOpen(ch, opts || {}); } catch (_) {}
 }
 
 export function renderChaptersList() {
@@ -1979,6 +1980,9 @@ export function renderChaptersList() {
                 }
             }
         }
+        const _fcStats = (typeof window !== 'undefined' && window.Flashcards && typeof window.Flashcards.computeChapterStats === 'function')
+            ? window.Flashcards.computeChapterStats(AppState.currentSubject, ch, _nowMs)
+            : { total: 0, due: 0, avgRecall: null };
         _galaxyChapters.push({
             name: ch,
             qCount,
@@ -1989,6 +1993,9 @@ export function renderChaptersList() {
             doneFrac,
             health,
             dueErrors: _stat.dueErrors,
+            dueFlashcards: _fcStats.due || 0,
+            flashcardCount: _fcStats.total || 0,
+            flashcardRecall: _fcStats.avgRecall,
             flowCount: _stat.flowCount,
             isMock: _isMock,
             weightMaps: _weightMaps,
@@ -2009,6 +2016,7 @@ export function renderChaptersList() {
             renamedChapter,
             callbacks: {
                 onOpenChapter: (ch) => openChapterDetail(ch, { fromWarp: true }),
+                onOpenFlashcards: (ch) => openChapterDetail(ch, { fromWarp: true, openFlashcards: true }),
                 onRenameChapter: (ch) => openRenameChapterModal(ch),
                 onDeleteChapter: (ch) => deleteChapter(ch),
                 onLaunchFlow: (chs) => _launchMultiChapterFlowDirect(chs, 'flow'),
@@ -2062,7 +2070,8 @@ export function renameChapter(oldName, newName, subject = AppState.currentSubjec
     }
     AppState.chapters[subj] = nextList;
 
-    // 2. Re-tag every question belonging to this subject + chapter.
+    // 2. Re-tag every question (and flashcard) belonging to this subject + chapter.
+    try { if (window.Flashcards && typeof window.Flashcards.renameChapterFlashcards === 'function') window.Flashcards.renameChapterFlashcards(subj, exactOld, next); } catch (_) {}
     let movedQuestions = 0;
     for (const q of (AppState.questionBank || [])) {
         if (q && _normalizeSubjectKey(q.subject) === subj && _chaptersMatch(q.chapter, exactOld)) {
@@ -2279,6 +2288,7 @@ export function deleteChapter(ch) {
                 }
             }
         } catch (_) {}
+        try { if (window.Flashcards && typeof window.Flashcards.deleteChapterFlashcards === 'function') window.Flashcards.deleteChapterFlashcards(AppState.currentSubject, ch); } catch (_) {}
         saveAllAsync().catch(console.error);
         renderChaptersList();
     }
