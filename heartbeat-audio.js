@@ -1341,6 +1341,7 @@ let _roomStereoGain = null;
 let _room3dGain = null;
 let _roomPanL = null;
 let _roomPanR = null;
+let _revWowDelay = null;
 let _spatialAzimuth = 0;
 
 // Far-Hall Bed Buffers, Metadata & Dual-Layer Scheduler State
@@ -2403,6 +2404,7 @@ function _teardownGraph() {
     _room3dGain = null;
     _roomPanL = null;
     _roomPanR = null;
+    _revWowDelay = null;
     _velvetBrownBuffer = null;
     _crispNoiseBuffer = null;
     _paramLast = Object.create(null);
@@ -2596,14 +2598,14 @@ function _ensureNoiseBuffers(ac) {
 
 function _createVelvetHallReverb(ac) {
     const conv = ac.createConvolver();
-    const secs = 3.0;
+    const secs = 2.75;
     const sr = ac.sampleRate;
     const len = Math.floor(sr * secs);
     const ir = ac.createBuffer(2, len, sr);
 
-    // Lush asymmetric wooden concert observatory early reflections (14–68 ms)
-    const erL = [0.014, 0.023, 0.036, 0.049, 0.063];
-    const erR = [0.017, 0.029, 0.041, 0.055, 0.068];
+    // Rich wooden studio room & concert observatory early reflections (11–78 ms)
+    const erL = [0.011, 0.019, 0.031, 0.044, 0.059, 0.074];
+    const erR = [0.014, 0.024, 0.036, 0.050, 0.065, 0.079];
 
     for (let c = 0; c < 2; c++) {
         const data = ir.getChannelData(c);
@@ -2613,31 +2615,31 @@ function _createVelvetHallReverb(ac) {
             const pos = Math.floor(tapSec * sr);
             if (pos < len) {
                 const sign = ((idx + c) % 2 === 0) ? 1 : -1;
-                rawBuf[pos] += sign * 0.22 * Math.pow(0.76, idx);
+                rawBuf[pos] += sign * 0.28 * Math.pow(0.78, idx);
             }
         });
 
         let lpWarm = 0, lpAir = 0, hp = 0;
-        const hpAlpha = 1 - Math.exp(-2 * Math.PI * 140 / sr);
+        const hpAlpha = 1 - Math.exp(-2 * Math.PI * 115 / sr);
         for (let i = 0; i < len; i++) {
             const t = i / len;
             const sec = i / sr;
-            const bloom = Math.min(1.0, sec / 0.042);
-            // Dual-band frequency-dependent decay: silky top air fades gracefully (1.1s) while warm wooden hall blooms (2.8s)
-            const warmEnv = Math.exp(-3.4 * t) * bloom;
-            const airEnv = Math.exp(-6.2 * t) * bloom;
+            const bloom = Math.min(1.0, sec / 0.032);
+            // Warm wooden room bloom: soft early wood presence melting rapidly into dark golden hall warmth
+            const warmEnv = Math.exp(-3.6 * t) * bloom;
+            const airEnv = Math.exp(-7.8 * t) * bloom;
             const g1 = (Math.random() + Math.random() + Math.random() - 1.5) * 0.58;
-            const g2 = (Math.random() + Math.random() + Math.random() - 1.5) * 0.45;
-            const warmIn = rawBuf[i] * 0.8 + g1 * warmEnv;
-            const airIn = rawBuf[i] * 0.4 + g2 * airEnv;
+            const g2 = (Math.random() + Math.random() + Math.random() - 1.5) * 0.40;
+            const warmIn = rawBuf[i] * 0.85 + g1 * warmEnv;
+            const airIn = rawBuf[i] * 0.30 + g2 * airEnv;
 
-            const warmDamp = (c === 0 ? 0.28 : 0.26) * Math.pow(1 - t, 1.35) + 0.045;
-            const airDamp = (c === 0 ? 0.58 : 0.54) * Math.pow(1 - t, 1.8) + 0.08;
+            const warmDamp = (c === 0 ? 0.22 : 0.20) * Math.pow(1 - t, 1.45) + 0.036;
+            const airDamp = (c === 0 ? 0.42 : 0.39) * Math.pow(1 - t, 2.0) + 0.055;
             lpWarm += (warmIn - lpWarm) * warmDamp;
             lpAir += (airIn - lpAir) * airDamp;
-            const combined = lpWarm * 0.78 + lpAir * 0.34;
+            const combined = lpWarm * 0.86 + lpAir * 0.22;
             hp += (combined - hp) * hpAlpha;
-            const fadeOut = i > len - sr * 0.28 ? (len - i) / (sr * 0.28) : 1.0;
+            const fadeOut = i > len - sr * 0.26 ? (len - i) / (sr * 0.26) : 1.0;
             data[i] = (combined - hp) * 1.18 * fadeOut;
         }
     }
@@ -2646,20 +2648,19 @@ function _createVelvetHallReverb(ac) {
 }
 
 function _makeTapeCurve() {
-    // Linear transparent headroom below +/-0.72, soft safety ceiling above (zero intermodulation mud)
+    // Authentic always-on analog tape/console harmonic warmth (subtle even-order 2nd + soft odd 3rd saturation, strictly DC-zeroed)
     const n = 2048;
     const curve = new Float32Array(n);
-    const knee = 0.72;
-    const span = 1 - knee;
+    const drive = 1.45;
+    const denom = Math.tanh(drive);
     for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        const ax = Math.abs(x);
-        if (ax <= knee) {
-            curve[i] = x;
-        } else {
-            const excess = (ax - knee) / span;
-            curve[i] = Math.sign(x) * (knee + span * Math.tanh(excess));
-        }
+        const asym = x + 0.095 * x * x;
+        curve[i] = Math.tanh(asym * drive) / denom;
+    }
+    const zeroBias = curve[n >> 1];
+    for (let i = 0; i < n; i++) {
+        curve[i] = clamp(curve[i] - zeroBias, -1, 1);
     }
     return curve;
 }
@@ -2894,49 +2895,53 @@ function _buildGraph() {
     const v = _vibe();
     const step = _stepSecs();
 
-    // Studio Mastering EQ chain: open acoustic clarity + zero multi-hour ear-canal fatigue
+    // Warm Ribbon-Mic Studio Mastering EQ chain: rich wooden chest + silky analog rolloff
     _toneFilter = ac.createBiquadFilter();
     _toneFilter.type = 'lowpass';
-    _toneFilter.frequency.value = _nyquistSafe(ac, 8200);
-    _toneFilter.Q.value = 0.50;
+    _toneFilter.frequency.value = _nyquistSafe(ac, 5400);
+    _toneFilter.Q.value = 0.52;
 
     const subGuard = ac.createBiquadFilter();
     subGuard.type = 'highpass';
-    subGuard.frequency.value = 34;
+    subGuard.frequency.value = 32;
     subGuard.Q.value = 0.55;
 
     _warmthEq = ac.createBiquadFilter();
     _warmthEq.type = 'peaking';
-    _warmthEq.frequency.value = 108;
-    _warmthEq.Q.value = 0.72;
-    _warmthEq.gain.value = 1.5;
+    _warmthEq.frequency.value = 165;
+    _warmthEq.Q.value = 0.65;
+    _warmthEq.gain.value = 2.8; // rich wooden instrument chest warmth (piano soundboard, cello maple, guitar body, Rhodes)
 
     const clarityDip = ac.createBiquadFilter();
     clarityDip.type = 'peaking';
-    clarityDip.frequency.value = 270;
-    clarityDip.Q.value = 0.9;
-    clarityDip.gain.value = -2.0; // clears boxiness without hollowing piano/cello warmth
+    clarityDip.frequency.value = 380;
+    clarityDip.Q.value = 1.1;
+    clarityDip.gain.value = -0.8; // gentle upper-boxiness cleanup while preserving 150-320 Hz wood warmth
 
     const fatigueNotch = ac.createBiquadFilter();
     fatigueNotch.type = 'peaking';
-    fatigueNotch.frequency.value = 3300;
-    fatigueNotch.Q.value = 0.85;
-    fatigueNotch.gain.value = -1.4; // gentle multi-hour comfort dip preserving natural acoustic wood/felt presence
+    fatigueNotch.frequency.value = 3200;
+    fatigueNotch.Q.value = 0.78;
+    fatigueNotch.gain.value = -2.2; // velvet comfort dip removing all digital/MP3 upper-mid glare
 
     const airShelf = ac.createBiquadFilter();
     airShelf.type = 'highshelf';
-    airShelf.frequency.value = 7200;
-    airShelf.gain.value = -1.0; // silky studio air rolloff above 7.2 kHz
+    airShelf.frequency.value = 4800;
+    airShelf.gain.value = -3.2; // warm ribbon-mic silky top rolloff
 
+    const tapePre = ac.createGain();
+    tapePre.gain.value = 1.45;
     _tapeDrive = ac.createWaveShaper();
     _tapeDrive.curve = _makeTapeCurve();
     try { _tapeDrive.oversample = '2x'; } catch (_) {}
+    const tapePost = ac.createGain();
+    tapePost.gain.value = 0.74;
 
     const comp = ac.createDynamicsCompressor();
-    comp.threshold.value = -16;
+    comp.threshold.value = -14;
     comp.knee.value = 18;
-    comp.ratio.value = 2.4;
-    comp.attack.value = 0.018;
+    comp.ratio.value = 2.8;
+    comp.attack.value = 0.012;
     comp.release.value = 0.24;
 
     _masterGain = ac.createGain();
@@ -3067,10 +3072,23 @@ function _buildGraph() {
     _roomPanR = _createHrtfPanner(ac, 2.1, 0.25, -1.7);
     const roomSplit = ac.createChannelSplitter(2);
     _roomSplit = roomSplit;
+    // Subtle analog tape wow/drift on the hall reverb bus ONLY (0.34 Hz ±0.55 ms -> warm organic room depth, zero dry phasing)
+    const revWowDelay = ac.createDelay(0.05);
+    revWowDelay.delayTime.value = 0.008;
+    _revWowDelay = revWowDelay;
+    const revWowOsc = ac.createOscillator();
+    const revWowG = ac.createGain();
+    revWowOsc.type = 'sine';
+    revWowOsc.frequency.value = 0.34;
+    revWowG.gain.value = 0.00055;
+    revWowOsc.connect(revWowG).connect(revWowDelay.delayTime);
+    revWowOsc.start();
+
     _farBus.connect(_roomStereoGain).connect(_neuralAmBus);
     _farBus.connect(roomSplit);
-    _reverbWet.connect(_roomStereoGain);
-    _reverbWet.connect(roomSplit);
+    _reverbWet.connect(revWowDelay);
+    revWowDelay.connect(_roomStereoGain);
+    revWowDelay.connect(roomSplit);
     _delayWet.connect(_roomStereoGain);
     _delayWet.connect(roomSplit);
     roomSplit.connect(_roomPanL, 0);
@@ -3126,14 +3144,18 @@ function _buildGraph() {
         _decodeStoredBedForVibe(_vibeId);
     }
 
-    // Subtle 40 ms wooden body warmth (low wet level so real CC0 recordings never sound boxy)
+    // Warm 115 ms wooden soundboard, cello body & pine cabinet Convolver buses (genuinely audible wood resonance!)
     const _wireBodySend = (kind) => {
         const send = ac.createGain();
-        send.gain.value = 0.24;
+        send.gain.value = 0.65;
         const conv = createBodyConvolver(ac, kind);
+        const bodyLp = ac.createBiquadFilter();
+        bodyLp.type = 'lowpass';
+        bodyLp.frequency.value = _nyquistSafe(ac, 2100);
+        bodyLp.Q.value = 0.55;
         const wet = ac.createGain();
-        wet.gain.value = 0.14;
-        send.connect(conv).connect(wet);
+        wet.gain.value = 0.34;
+        send.connect(conv).connect(bodyLp).connect(wet);
         wet.connect(_duckBus);
         return { send, conv };
     };
@@ -3161,8 +3183,10 @@ function _buildGraph() {
     _warmthEq.connect(clarityDip);
     clarityDip.connect(fatigueNotch);
     fatigueNotch.connect(airShelf);
-    airShelf.connect(_tapeDrive);
-    _tapeDrive.connect(comp);
+    airShelf.connect(tapePre);
+    tapePre.connect(_tapeDrive);
+    _tapeDrive.connect(tapePost);
+    tapePost.connect(comp);
     comp.connect(_masterGain);
     _masterGain.connect(ac.destination);
 
@@ -3320,9 +3344,9 @@ function _schedRollingBass(ac, time, midi, dur, vel, filterOpen = 0.5, ensemble 
     lp.frequency.setValueAtTime(_nyquistSafe(ac, 155), t);
     lp.Q.value = 0.55;
 
-    const peak = clamp(0.105 * vel, 0.001, 0.16);
+    const peak = clamp(0.068 * vel, 0.001, 0.11);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + 0.014);
+    g.gain.linearRampToValueAtTime(peak, t + 0.016);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     sub.connect(lp).connect(g).connect(_closeBus || _duckBus);
@@ -3337,18 +3361,20 @@ function _schedRollingBass(ac, time, midi, dur, vel, filterOpen = 0.5, ensemble 
                 midi: midi + 12,
                 time: t,
                 dur: Math.max(1.8, dur * 1.35),
-                vel: clamp(vel * 0.78, 0.15, 0.98),
-                amp: 0.088,
+                vel: clamp(vel * 0.80, 0.15, 0.98),
+                amp: 0.095,
                 atk: 0.36,
                 rel: 0.75,
                 pan: -0.08,
-                filterLift: filterOpen * 0.72,
+                filterLift: filterOpen * 0.65,
                 vibrato: false,
                 destinations: {
                     dry: _closeBus || _duckBus,
-                    dryGain: 0.84,
+                    dryGain: 0.82,
+                    body: _bodyStringSend,
+                    bodyGain: 0.45,
                     rev: _reverbSend,
-                    revGain: 0.20,
+                    revGain: 0.22,
                 },
             });
         } else {
@@ -3356,18 +3382,18 @@ function _schedRollingBass(ac, time, midi, dur, vel, filterOpen = 0.5, ensemble 
                 bank: 'pizzBass',
                 midi,
                 time: t + 0.004,
-                dur: Math.max(0.36, dur * 1.1),
-                vel: clamp(vel, 0.15, 1.12),
-                amp: 0.19,
+                dur: Math.max(0.38, dur * 1.12),
+                vel: clamp(vel, 0.15, 1.15),
+                amp: 0.215,
                 atk: 0.009,
-                rel: Math.min(0.32, dur * 0.48),
+                rel: Math.min(0.34, dur * 0.48),
                 pan: ensemble === 'goldenStudio' ? -0.12 : 0.08,
-                lpFreq: 1150 + filterOpen * 850,
+                lpFreq: 920 + filterOpen * 620,
                 destinations: {
                     dry: _closeBus || _duckBus,
-                    dryGain: 0.94,
+                    dryGain: 0.92,
                     body: _bodyStringSend,
-                    bodyGain: 0.24,
+                    bodyGain: 0.48,
                     rev: _reverbSend,
                     revGain: 0.10,
                 },
@@ -3416,8 +3442,8 @@ function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLi
         if (_instruments && ensemble === 'feltChamber') {
             const owSec = OVERWORLD_SECTIONS[_overworldSectionIdx] || 'soloPiano';
             const pianoAmp = owSec === 'quietExhale' ? 0.145 : (owSec === 'soloPiano' ? 0.195 : 0.175);
-            const pianoCut = (owSec === 'quietExhale' ? 2400 : 2950) + filterLift * 1550;
-            // Intimate rolled Felt Piano with warm wood clarity & sympathetic damper tail
+            const pianoCut = (owSec === 'quietExhale' ? 1850 : 2150) + filterLift * 1050;
+            // Intimate rolled Felt Piano with warm wooden soundboard resonance & felt hammer touch
             _instruments.playZoneNote({
                 bank: 'feltPiano',
                 midi,
@@ -3431,11 +3457,11 @@ function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLi
                 lpFreq: pianoCut,
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.86,
                     body: _bodyPianoSend,
-                    bodyGain: 0.26,
+                    bodyGain: 0.52,
                     rev: _reverbSend,
-                    revGain: 0.38,
+                    revGain: 0.36,
                 },
             });
             // Warm continuous cello sustain underneath Overworld chords (gentle single pedal always, lush 2-voice choir in celloBloom)
@@ -3484,14 +3510,14 @@ function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLi
                     atk: 0.014,
                     rel: 2.3,
                     pan: clamp(panVal * 0.94, -0.68, 0.68),
-                    lpFreq: 2750 + filterLift * 1550,
+                    lpFreq: 2050 + filterLift * 1050,
                     destinations: {
                         dry: _midBus || _duckBus,
-                        dryGain: 0.86,
+                        dryGain: 0.84,
                         body: _bodyPianoSend,
-                        bodyGain: 0.28,
+                        bodyGain: 0.54,
                         rev: _reverbSend,
-                        revGain: 0.44,
+                        revGain: 0.42,
                         del: _delaySend,
                         delGain: 0.12,
                     },
@@ -3539,12 +3565,12 @@ function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLi
                 atk: 0.007,
                 rel: 1.05,
                 pan: clamp(pans[idx % pans.length] * 0.95, -0.68, 0.68),
-                lpFreq: 2800 + filterLift * 1650,
+                lpFreq: 2250 + filterLift * 1250,
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.86,
                     body: _bodyWarmSend,
-                    bodyGain: 0.28,
+                    bodyGain: 0.50,
                     rev: _reverbSend,
                     revGain: 0.26,
                     del: _delaySend,
@@ -3593,9 +3619,9 @@ function _schedEnsembleChord(ac, time, midiNotes, durSecs, level = 1.0, filterLi
                 tremolo: idx >= 1,
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.84,
                     body: _bodyWarmSend,
-                    bodyGain: 0.24,
+                    bodyGain: 0.52,
                     rev: _reverbSend,
                     revGain: 0.32,
                     del: _delaySend,
@@ -3688,12 +3714,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.011 * softness, 0.008, 0.048),
                 rel: 1.05,
                 pan: clamp(panPos * 0.55 + benchPan * 0.45, -0.68, 0.68),
-                lpFreq: (3100 + filterOpen * 1900) / Math.pow(softness, 0.32),
+                lpFreq: (2250 + filterOpen * 1250) / Math.pow(softness, 0.32),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.90,
+                    dryGain: 0.88,
                     body: _bodyPianoSend,
-                    bodyGain: 0.28,
+                    bodyGain: 0.50,
                     rev: _reverbSend,
                     revGain: 0.34,
                     del: _delaySend,
@@ -3714,12 +3740,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.008 * softness, 0.006, 0.042),
                 rel: 1.05,
                 pan: clamp(panPos * 1.9, -0.72, 0.72),
-                lpFreq: (3200 + filterOpen * 2100) / Math.pow(softness, 0.32),
+                lpFreq: (2400 + filterOpen * 1450) / Math.pow(softness, 0.32),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.86,
                     body: _bodyWarmSend,
-                    bodyGain: 0.28,
+                    bodyGain: 0.50,
                     rev: _reverbSend,
                     revGain: 0.32,
                     del: _delaySend,
@@ -3740,12 +3766,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.010 * softness, 0.008, 0.045),
                 rel: 1.25,
                 pan: clamp(panPos * 2.1, -0.72, 0.72),
-                lpFreq: (2900 + filterOpen * 2000) / Math.pow(softness, 0.30),
+                lpFreq: (2300 + filterOpen * 1350) / Math.pow(softness, 0.30),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.86,
+                    dryGain: 0.84,
                     body: _bodyPianoSend,
-                    bodyGain: 0.24,
+                    bodyGain: 0.44,
                     rev: _reverbSend,
                     revGain: 0.38,
                     del: _delaySend,
@@ -3766,12 +3792,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.006 * softness, 0.005, 0.036),
                 rel: 0.44,
                 pan: clamp(panPos * 1.45, -0.68, 0.68),
-                lpFreq: (3200 + filterOpen * 2100) / Math.pow(softness, 0.30),
+                lpFreq: (2450 + filterOpen * 1450) / Math.pow(softness, 0.30),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.86,
                     body: _bodyWarmSend,
-                    bodyGain: 0.28,
+                    bodyGain: 0.48,
                     rev: _reverbSend,
                     revGain: 0.24,
                     del: _delaySend,
@@ -3792,12 +3818,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.009 * softness, 0.007, 0.044),
                 rel: 1.35,
                 pan: clamp(panPos * 1.65, -0.68, 0.68),
-                lpFreq: (2900 + filterOpen * 1850) / Math.pow(softness, 0.30),
+                lpFreq: (2150 + filterOpen * 1200) / Math.pow(softness, 0.30),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.86,
+                    dryGain: 0.84,
                     body: _bodyWarmSend,
-                    bodyGain: 0.24,
+                    bodyGain: 0.46,
                     rev: _reverbSend,
                     revGain: 0.38,
                     del: _delaySend,
@@ -3818,12 +3844,12 @@ function _schedMotifVoice(ac, time, freq, vel, panPos, timbre, filterOpen = 0.7,
                 atk: clamp(0.007 * softness, 0.006, 0.038),
                 rel: 0.72,
                 pan: clamp(panPos * 1.75, -0.70, 0.70),
-                lpFreq: (3100 + filterOpen * 1950) / Math.pow(softness, 0.30),
+                lpFreq: (2300 + filterOpen * 1300) / Math.pow(softness, 0.30),
                 destinations: {
                     dry: _midBus || _duckBus,
-                    dryGain: 0.88,
+                    dryGain: 0.86,
                     body: _bodyWarmSend,
-                    bodyGain: 0.26,
+                    bodyGain: 0.48,
                     rev: _reverbSend,
                     revGain: 0.30,
                     del: _delaySend,
@@ -4792,11 +4818,11 @@ function _applyHealthModulation() {
     const cp = _computeCocoonProfile(studyCtx.cocoon);
     const hasCustomBed = _isCustomBedActive();
 
-    let targetVol = inVoid ? 1.38 : (v.frozen ? 0.96 : 1.08);
-    const vibeBrightOffset = vibe.id === 'kinetic' ? 900 : (vibe.id === 'aether' ? -400 : (vibe.id === 'solstice' ? -300 : 200));
+    let targetVol = inVoid ? 1.12 : (v.frozen ? 0.84 : 0.92);
+    const vibeBrightOffset = vibe.id === 'kinetic' ? 700 : (vibe.id === 'aether' ? -450 : (vibe.id === 'solstice' ? -350 : 0));
     let targetCutoff = inVoid
-        ? (6800 + chap.filter * 2400 + vibeBrightOffset)
-        : Math.max(2600, 6200 - studyCtx.cocoon * 3400 + studyCtx.bloom * 900 + vibeBrightOffset);
+        ? (4400 + chap.filter * 1500 + vibeBrightOffset)
+        : Math.max(2200, 4200 - studyCtx.cocoon * 1900 + studyCtx.bloom * 650 + vibeBrightOffset);
     // Quieter in Void; lift masking floor to 0.055-0.080 (360-385 Hz) while actively solving to mask room noise
     let atmosTarget = studyCtx.solving
         ? clamp(0.058 + studyCtx.cocoon * 0.018, 0.055, 0.080)
@@ -5253,7 +5279,9 @@ function _retireMusicBuses(nowFade, fadeSecs, nextRevWet, nextDelWet) {
                 const targetRev = Math.max(0.0001, nextRevWet);
                 freshRevWet.gain.value = targetRev;
                 freshConv.connect(freshRevWet);
-                if (_roomStereoGain && _roomSplit) {
+                if (_revWowDelay) {
+                    freshRevWet.connect(_revWowDelay);
+                } else if (_roomStereoGain && _roomSplit) {
                     freshRevWet.connect(_roomStereoGain);
                     freshRevWet.connect(_roomSplit);
                 } else {
@@ -5288,17 +5316,17 @@ function _retireMusicBuses(nowFade, fadeSecs, nextRevWet, nextDelWet) {
         }
         if (_bodyPianoConv) {
             _bodyPianoSend = _ac.createGain();
-            _bodyPianoSend.gain.value = 0.24;
+            _bodyPianoSend.gain.value = 0.65;
             _bodyPianoSend.connect(_bodyPianoConv);
         }
         if (_bodyStringConv) {
             _bodyStringSend = _ac.createGain();
-            _bodyStringSend.gain.value = 0.24;
+            _bodyStringSend.gain.value = 0.65;
             _bodyStringSend.connect(_bodyStringConv);
         }
         if (_bodyWarmConv) {
             _bodyWarmSend = _ac.createGain();
-            _bodyWarmSend.gain.value = 0.24;
+            _bodyWarmSend.gain.value = 0.65;
             _bodyWarmSend.connect(_bodyWarmConv);
         }
         for (let i = 0; i < oldBuses.length; i++) {

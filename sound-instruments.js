@@ -38,42 +38,45 @@ function _createPanner(ac, panVal) {
 }
 
 /**
- * Create a tiny (~40 ms) procedural wooden instrument body ConvolverNode.
- * Placed before hall reverb so plucked/struck voices resonate inside real wood.
+ * Create a warm (~115 ms) wooden instrument body & close-studio resonance ConvolverNode.
+ * Placed before hall reverb so piano, guitar, cello, Rhodes, and marimba resonate inside real wood.
  */
 export function createBodyConvolver(ac, kind = 'soundboard') {
     const sr = ac.sampleRate || 44100;
-    const durSecs = kind === 'celloBody' ? 0.048 : (kind === 'warmCab' ? 0.032 : 0.042);
-    const len = Math.max(256, Math.floor(sr * durSecs));
+    const durSecs = kind === 'celloBody' ? 0.125 : (kind === 'warmCab' ? 0.095 : 0.115);
+    const len = Math.max(512, Math.floor(sr * durSecs));
     const ir = ac.createBuffer(2, len, sr);
 
     const modes = kind === 'celloBody'
-        ? [[104, 0.42, 34], [214, 0.34, 48], [435, 0.24, 70], [685, 0.16, 95], [1420, 0.08, 150]]
+        ? [[98, 0.50, 20], [186, 0.44, 28], [285, 0.36, 36], [465, 0.24, 52], [720, 0.14, 78]]
         : kind === 'warmCab'
-            ? [[138, 0.36, 52], [355, 0.28, 78], [910, 0.14, 130]]
-            : [[94, 0.34, 42], [182, 0.30, 56], [318, 0.24, 72], [548, 0.16, 98], [920, 0.09, 145]];
+            ? [[118, 0.46, 26], [248, 0.42, 36], [420, 0.28, 52], [780, 0.14, 82]]
+            : [[96, 0.46, 22], [192, 0.42, 30], [312, 0.34, 42], [510, 0.22, 58], [860, 0.11, 88]];
 
     for (let ch = 0; ch < 2; ch++) {
         const data = ir.getChannelData(ch);
-        let lp = 0;
+        let lp1 = 0, lp2 = 0;
         let sumSq = 0;
         for (let i = 0; i < len; i++) {
             const t = i / sr;
-            let s = i === 0 ? 0.68 : 0;
+            let s = i === 0 ? 0.52 : 0;
             for (let m = 0; m < modes.length; m++) {
                 const [hz, amp, damp] = modes[m];
-                const phaseShift = ch === 0 ? 0 : 0.35 * (m + 1);
+                const phaseShift = ch === 0 ? 0 : 0.42 * (m + 1);
                 s += amp * Math.sin(2 * Math.PI * hz * t + phaseShift) * Math.exp(-damp * t);
             }
-            const noiseEnv = Math.exp(-t * 95);
-            const diffuse = (Math.random() * 2 - 1) * 0.14 * noiseEnv;
-            lp += (diffuse - lp) * 0.28;
-            const val = (s * 0.45 + lp) * (1 - i / len);
+            // Warm wooden close-room diffuse reflection cloud (12–95 ms)
+            const woodEnv = Math.min(1, t / 0.008) * Math.exp(-t * 34);
+            const diffuse = (Math.random() + Math.random() - 1) * 0.20 * woodEnv;
+            lp1 += (diffuse - lp1) * 0.20;
+            lp2 += (lp1 - lp2) * 0.22;
+            const tailFade = i > len - sr * 0.018 ? (len - i) / (sr * 0.018) : 1.0;
+            const val = (s * 0.46 + lp2 * 0.85) * tailFade;
             data[i] = val;
             sumSq += val * val;
         }
         const rms = Math.sqrt(sumSq / len) || 1;
-        const norm = 0.16 / rms;
+        const norm = 0.22 / rms;
         for (let i = 0; i < len; i++) {
             data[i] = clamp(data[i] * norm, -0.92, 0.92);
         }
@@ -236,56 +239,62 @@ function _bakeMarimbaZone(ac, midi, durSecs = 0.85) {
     return _normalizeBuffer(buf, 0.72);
 }
 
-/** Warm Felt-Mallet Vibraphone bar synthesis (pure 1 : 3.99 modal bar + soft yarn knock, zero piercing ring). */
-function _bakeVibraphoneZone(ac, midi, durSecs = 2.35) {
+/** Warm Yarn-Mallet Vibraphone bar synthesis (soft wool strike + warm resonator tube + gentle motor shimmer). */
+function _bakeVibraphoneZone(ac, midi, durSecs = 2.55) {
     const sr = ac.sampleRate || 44100;
     const len = Math.floor(sr * durSecs);
     const buf = ac.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
     const f0 = midiToFreq(midi);
-    const f1 = f0 * 3.99;
-    const f2 = f0 * 2.001; // soft warm body resonance
-    let yarnLp = 0;
+    const f2 = f0 * 2.002;
+    const f3 = f0 * 2.994;
+    const f4 = f0 * 3.99;
+    let yarnLp1 = 0, yarnLp2 = 0;
     for (let i = 0; i < len; i++) {
         const t = i / sr;
-        const atk = t < 0.008 ? t / 0.008 : 1.0;
-        const fundDecay = 1.05 + 0.55 * (60 / Math.max(45, midi));
-        // Gentle slow acoustic resonator beating (~3.4 Hz) baked cleanly into the sustain tail
-        const motor = 0.88 + 0.12 * Math.sin(2 * Math.PI * 3.4 * t);
-        let s = Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / fundDecay) * motor;
-        if (f2 < sr * 0.42) s += 0.11 * Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.34);
-        if (f1 < sr * 0.42) s += 0.14 * Math.sin(2 * Math.PI * f1 * t) * Math.exp(-t / 0.14);
-        if (t < 0.022) {
-            yarnLp += ((Math.random() * 2 - 1) - yarnLp) * 0.14;
-            s += yarnLp * Math.exp(-t / 0.005) * 0.22;
+        const atk = t < 0.011 ? t / 0.011 : 1.0;
+        const fundDecay = 1.25 + 0.65 * (60 / Math.max(45, midi));
+        const motor = 0.87 + 0.13 * Math.sin(2 * Math.PI * 3.2 * t);
+        let s = (Math.sin(2 * Math.PI * f0 * t) + 0.12 * Math.sin(2 * Math.PI * f0 * 1.0006 * t)) * Math.exp(-t / fundDecay) * motor;
+        if (f2 < sr * 0.40) s += 0.22 * Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.46);
+        if (f3 < sr * 0.40) s += 0.08 * Math.sin(2 * Math.PI * f3 * t) * Math.exp(-t / 0.22);
+        if (f4 < sr * 0.40) s += 0.12 * Math.sin(2 * Math.PI * f4 * t) * Math.exp(-t / 0.12);
+        // Warm wool-yarn mallet thump + wooden bar body knock (0..45 ms)
+        if (t < 0.048) {
+            const raw = (Math.random() * 2 - 1) * 0.40 + Math.sin(2 * Math.PI * (190 - t * 1800) * t) * 0.35;
+            yarnLp1 += (raw - yarnLp1) * 0.12;
+            yarnLp2 += (yarnLp1 - yarnLp2) * 0.18;
+            s += yarnLp2 * Math.exp(-t / 0.011) * 0.55;
         }
-        const tailFade = i > len - sr * 0.14 ? (len - i) / (sr * 0.14) : 1.0;
+        const tailFade = i > len - sr * 0.18 ? (len - i) / (sr * 0.18) : 1.0;
         out[i] = s * atk * tailFade;
     }
-    return _normalizeBuffer(buf, 0.70);
+    return _normalizeBuffer(buf, 0.72);
 }
 
-/** Soft Wooden Kalimba / Thumb-Piano tine synthesis (warm wooden cavity + rounded tine pluck). */
-function _bakeKalimbaZone(ac, midi, durSecs = 1.15) {
+/** Warm Mahogany-Box Kalimba / Thumb-Piano (resonant hollow wood cavity + warm thumb pluck). */
+function _bakeKalimbaZone(ac, midi, durSecs = 1.25) {
     const sr = ac.sampleRate || 44100;
     const len = Math.floor(sr * durSecs);
     const buf = ac.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
     const f0 = midiToFreq(midi);
-    const fWood = Math.min(sr * 0.38, f0 * 2.02);
+    const fWood = Math.min(sr * 0.38, f0 * 2.015);
     const fTine = f0 * 6.24;
     let thumbLp = 0;
     for (let i = 0; i < len; i++) {
         const t = i / sr;
-        const atk = t < 0.004 ? t / 0.004 : 1.0;
-        let s = Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / 0.42);
-        s += 0.20 * Math.sin(2 * Math.PI * fWood * t) * Math.exp(-t / 0.11);
-        if (fTine < sr * 0.40) s += 0.065 * Math.sin(2 * Math.PI * fTine * t) * Math.exp(-t / 0.026);
-        if (t < 0.015) {
-            thumbLp += ((Math.random() * 2 - 1) - thumbLp) * 0.18;
-            s += thumbLp * Math.exp(-t / 0.0038) * 0.24;
+        const atk = t < 0.005 ? t / 0.005 : 1.0;
+        let s = Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / 0.48);
+        s += 0.26 * Math.sin(2 * Math.PI * fWood * t) * Math.exp(-t / 0.14);
+        // Hollow mahogany soundbox cavity resonance (165 Hz & 335 Hz)
+        s += (0.18 * Math.sin(2 * Math.PI * 165 * t) + 0.12 * Math.sin(2 * Math.PI * 335 * t)) * Math.exp(-t / 0.028);
+        if (fTine < sr * 0.38) s += 0.055 * Math.sin(2 * Math.PI * fTine * t) * Math.exp(-t / 0.022);
+        if (t < 0.022) {
+            thumbLp += ((Math.random() * 2 - 1) - thumbLp) * 0.14;
+            s += thumbLp * Math.exp(-t / 0.005) * 0.32;
         }
-        const tailFade = i > len - sr * 0.08 ? (len - i) / (sr * 0.08) : 1.0;
+        const tailFade = i > len - sr * 0.10 ? (len - i) / (sr * 0.10) : 1.0;
         out[i] = s * atk * tailFade;
     }
     return _normalizeBuffer(buf, 0.72);
@@ -461,12 +470,12 @@ function _sliceAndTrim(ac, decoded, sliceSpec) {
         for (let i = 0; i < len; i++) out[i] *= g;
     }
 
-    // Build seamless equal-power loop core for bowed cello sustain
+    // Build silky equal-power loop core for bowed cello sustain (wide 0.42s cosine crossfade eliminates seam pulse)
     let loopBuffer = null;
     if (sliceSpec.loopable && len > Math.floor(sr * 1.1)) {
-        const coreStart = Math.floor(0.32 * sr);
-        const coreEnd = Math.min(len - Math.floor(0.10 * sr), Math.floor(1.95 * sr));
-        const xfade = Math.floor(0.28 * sr);
+        const coreStart = Math.floor(0.28 * sr);
+        const coreEnd = Math.min(len - Math.floor(0.08 * sr), Math.floor(2.05 * sr));
+        const xfade = Math.floor(0.42 * sr);
         const loopLen = coreEnd - coreStart - xfade;
         if (loopLen > Math.floor(sr * 0.45)) {
             loopBuffer = ac.createBuffer(1, loopLen, sr);
@@ -537,14 +546,37 @@ export function createInstrumentEngine(ac, opts = {}) {
         return b;
     })();
 
-    // Creamy asymmetric tube-preamp warmth curve for Suitcase MkI Vintage Rhodes
+    // Tactile felt-hammer / wooden keybed thump buffer (38 ms) for intimate real-instrument physicality
+    const _hammerThumpBuf = (() => {
+        const sr = ac.sampleRate || 44100;
+        const len = Math.floor(sr * 0.042);
+        const b = ac.createBuffer(1, len, sr);
+        const d = b.getChannelData(0);
+        let lp1 = 0, lp2 = 0;
+        for (let i = 0; i < len; i++) {
+            const t = i / sr;
+            const atk = t < 0.004 ? t / 0.004 : 1.0;
+            const env = Math.exp(-t / 0.0095);
+            const felt = (Math.random() * 2 - 1) * 0.42;
+            const wood = Math.sin(2 * Math.PI * (128 - t * 1100) * t) * 0.52 + Math.sin(2 * Math.PI * 265 * t) * 0.18;
+            lp1 += (felt + wood - lp1) * 0.14;
+            lp2 += (lp1 - lp2) * 0.22;
+            d[i] = lp2 * atk * env;
+        }
+        return _normalizeBuffer(b, 0.65);
+    })();
+
+    // Creamy asymmetric tube-preamp warmth curve for Suitcase MkI Vintage Rhodes (DC-zeroed)
     const _rhodesDriveCurve = (() => {
         const n = 512;
         const c = new Float32Array(n);
+        const denom = Math.tanh(1.85);
         for (let i = 0; i < n; i++) {
             const x = (i * 2) / n - 1;
-            c[i] = Math.tanh((x + 0.08 * x * x) * 1.65) / Math.tanh(1.65);
+            c[i] = Math.tanh((x + 0.11 * x * x) * 1.85) / denom;
         }
+        const mid = c[n >> 1];
+        for (let i = 0; i < n; i++) c[i] -= mid;
         return c;
     })();
 
@@ -674,15 +706,15 @@ export function createInstrumentEngine(ac, opts = {}) {
 
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.Q.value = p.lpQ != null ? p.lpQ : 0.55;
-        const baseCut = p.lpFreq || (p.bank === 'pizzBass' ? 1450 : 5200);
-        const velCut = _nyquistSafe(ac, baseCut * (0.64 + 0.56 * clamp(vel, 0.2, 1.15)));
-        // Natural acoustic pluck/strike transient brightness that mellows into warm woody sustain
+        lp.Q.value = p.lpQ != null ? p.lpQ : 0.60;
+        const baseCut = p.lpFreq || (p.bank === 'pizzBass' ? 1200 : 3400);
+        const velCut = _nyquistSafe(ac, baseCut * (0.62 + 0.52 * clamp(vel, 0.2, 1.15)));
+        // Natural acoustic pluck/strike transient brightness that mellows into warm wooden sustain
         if (!useLoop && (p.bank === 'feltPiano' || p.bank === 'nylonGuitar' || p.bank === 'harp' || p.bank === 'marimba' || p.bank === 'warmVibes' || p.bank === 'kalimba')) {
-            const atkCut = _nyquistSafe(ac, velCut * 1.28);
-            const susCut = _nyquistSafe(ac, Math.max(680, velCut * 0.72));
+            const atkCut = _nyquistSafe(ac, velCut * 1.22);
+            const susCut = _nyquistSafe(ac, Math.max(580, velCut * 0.64));
             lp.frequency.setValueAtTime(atkCut, t);
-            lp.frequency.exponentialRampToValueAtTime(susCut, t + Math.min(dur * 0.72, 0.85));
+            lp.frequency.exponentialRampToValueAtTime(susCut, t + Math.min(dur * 0.70, 0.75));
         } else {
             lp.frequency.setValueAtTime(velCut, t);
         }
@@ -702,6 +734,19 @@ export function createInstrumentEngine(ac, opts = {}) {
 
         const cleanList = [src, lp, pan, g];
 
+        // Warm acoustic wooden-chest peaking warmth on real wood instruments (piano, guitar, cello, upright bass)
+        let preChain = src;
+        if (p.bank === 'feltPiano' || p.bank === 'nylonGuitar' || p.bank === 'celloBowed' || p.bank === 'pizzBass') {
+            const woodEq = ac.createBiquadFilter();
+            woodEq.type = 'peaking';
+            woodEq.frequency.value = p.bank === 'pizzBass' ? 145 : (p.bank === 'celloBowed' ? 235 : 215);
+            woodEq.Q.value = 0.82;
+            woodEq.gain.value = p.bank === 'celloBowed' ? 2.6 : 2.2;
+            preChain.connect(woodEq);
+            preChain = woodEq;
+            cleanList.push(woodEq);
+        }
+
         // Delayed vibrato for lyrical bowed solo lines (enters gently ~0.5s after onset)
         let vibOsc = null;
         if (p.delayedVibrato && dur > 0.7 && src.detune) {
@@ -717,34 +762,52 @@ export function createInstrumentEngine(ac, opts = {}) {
             cleanList.push(vibOsc, vibG);
         }
 
-        src.connect(lp).connect(pan).connect(g);
+        preChain.connect(lp).connect(pan).connect(g);
         _wireDestinations(g, cleanList, p.destinations);
 
-        // Sympathetic damper-pedal resonance tail for held Felt Piano notes (>1.7s) so 2.15s CC0 slices ring naturally
+        // Intimate felt-hammer mechanical cushion on Felt Piano strikes (Nils Frahm close-mic warmth)
+        if (!useLoop && p.bank === 'feltPiano' && _hammerThumpBuf) {
+            const thSrc = ac.createBufferSource();
+            thSrc.buffer = _hammerThumpBuf;
+            thSrc.playbackRate.value = clamp(0.88 + ((p.midi - 48) / 48) * 0.28 + (Math.random() - 0.5) * 0.05, 0.75, 1.25);
+            const thG = ac.createGain();
+            const thPan = _createPanner(ac, clamp((p.pan || 0) * 0.8, -0.7, 0.7));
+            thG.gain.value = clamp(peak * 0.24, 0.001, 0.075);
+            const thClean = [thSrc, thG, thPan];
+            thSrc.connect(thG).connect(thPan);
+            _wireDestinations(thPan, thClean, p.destinations);
+            _autoClean(thSrc, thClean);
+            thSrc.start(t);
+        }
+
+        // Subtle warm soundboard tail extension for held Felt Piano notes (>1.9s) — low-passed & damped so it never sounds like a sine synth
         const rawPlayDur = useLoop ? (dur + 0.05) : ((src.buffer.duration / targetRate) + 0.02);
-        if (!useLoop && p.bank === 'feltPiano' && dur > 1.7 && rawPlayDur < dur + 0.45) {
+        if (!useLoop && p.bank === 'feltPiano' && dur > 1.9 && rawPlayDur < dur + 0.35) {
             const symFreq = midiToFreq(p.midi);
             const symOsc1 = ac.createOscillator();
             const symOsc2 = ac.createOscillator();
-            const sym2G = ac.createGain();
+            const symLp = ac.createBiquadFilter();
             const symG = ac.createGain();
             const symPan = _createPanner(ac, clamp((p.pan || 0) * 0.85, -0.8, 0.8));
-            symOsc1.type = 'sine';
+            symOsc1.type = 'triangle';
             symOsc2.type = 'sine';
             symOsc1.frequency.setValueAtTime(symFreq, t);
-            symOsc2.frequency.setValueAtTime(symFreq * 2.0009, t);
-            symOsc1.detune.value = driftCents;
-            symOsc2.detune.value = driftCents + 1.4;
-            sym2G.gain.value = 0.22;
-            const symPeak = clamp(peak * 0.28, 0.0004, 0.12);
-            const symEnd = t + Math.min(dur * 1.04, 6.2);
+            symOsc2.frequency.setValueAtTime(symFreq * 1.00055, t);
+            symOsc1.detune.value = driftCents - 0.6;
+            symOsc2.detune.value = driftCents + 0.8;
+            symLp.type = 'lowpass';
+            symLp.Q.value = 0.55;
+            symLp.frequency.setValueAtTime(_nyquistSafe(ac, Math.min(950, symFreq * 2.1)), t);
+            symLp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, Math.max(180, symFreq * 1.15)), t + Math.min(dur, 4.5));
+            const symPeak = clamp(peak * 0.14, 0.0003, 0.062);
+            const symEnd = t + Math.min(dur * 1.02, 5.4);
             symG.gain.setValueAtTime(0.0001, t);
-            symG.gain.linearRampToValueAtTime(symPeak, t + 0.34);
+            symG.gain.linearRampToValueAtTime(symPeak, t + 0.45);
             symG.gain.exponentialRampToValueAtTime(0.0001, symEnd);
-            const symClean = [symOsc1, symOsc2, sym2G, symG, symPan];
-            symOsc1.connect(symG);
-            symOsc2.connect(sym2G).connect(symG);
-            symG.connect(symPan);
+            const symClean = [symOsc1, symOsc2, symLp, symG, symPan];
+            symOsc1.connect(symLp);
+            symOsc2.connect(symLp);
+            symLp.connect(symG).connect(symPan);
             _wireDestinations(symPan, symClean, p.destinations);
             _autoClean(symOsc1, symClean);
             symOsc1.start(t);
@@ -760,7 +823,7 @@ export function createInstrumentEngine(ac, opts = {}) {
         return true;
     }
 
-    /** 1973 Suitcase MkI Vintage Rhodes: warm reed harmonics + musical tine bell + tube warmth + stereo autopan. */
+    /** Warm 1973 Suitcase MkI Rhodes: felt-hammer thump + rich reed bark + mellow woody tine + warm pine cabinet + stereo vibrato. */
     function playRhodesNote(p) {
         if (_disposed) return false;
         const t = Math.max(ac.currentTime + 0.004, p.time || ac.currentTime);
@@ -768,32 +831,38 @@ export function createInstrumentEngine(ac, opts = {}) {
         const vel = clamp(p.vel != null ? p.vel : 0.78, 0.02, 1.35);
         const dur = clamp(p.dur || 1.65, 0.14, 5.2);
         const softness = clamp(p.softness != null ? p.softness : 1.0, 1.0, 4.5);
-        const atk = clamp(p.atk != null ? p.atk : 0.005 * softness, 0.003, dur * 0.35);
-        const peak = clamp((p.amp != null ? p.amp : 0.145) * vel, 0.0005, 0.38);
-        const drift = (Math.random() - 0.5) * 1.8;
+        const atk = clamp(p.atk != null ? p.atk : 0.006 * softness, 0.003, dur * 0.35);
+        const peak = clamp((p.amp != null ? p.amp : 0.148) * vel, 0.0005, 0.38);
+        const drift = (Math.random() - 0.5) * 2.4;
 
-        // 1. Rich warm reed body (fundamental + singing 2nd harmonic + gentle 3rd woody bark)
+        // 1. Warm asymmetric reed body (fundamental + warm 2nd + woody 3rd + gentle unison thickness)
         const car = ac.createOscillator();
+        const carWarm = ac.createOscillator();
         const ov2 = ac.createOscillator();
         const ov3 = ac.createOscillator();
+        const carWarmG = ac.createGain();
         const ov2G = ac.createGain();
         const ov3G = ac.createGain();
         car.type = 'sine';
+        carWarm.type = 'triangle';
         ov2.type = 'sine';
         ov3.type = 'sine';
         car.frequency.setValueAtTime(freq, t);
-        ov2.frequency.setValueAtTime(freq * 2.0014, t);
-        ov3.frequency.setValueAtTime(freq * 3.0032, t);
+        carWarm.frequency.setValueAtTime(freq, t);
+        ov2.frequency.setValueAtTime(freq * 2.0012, t);
+        ov3.frequency.setValueAtTime(freq * 3.0028, t);
         car.detune.value = drift;
-        ov2.detune.value = drift + 1.2;
-        ov3.detune.value = drift - 1.5;
+        carWarm.detune.value = drift - 2.2;
+        ov2.detune.value = drift + 1.4;
+        ov3.detune.value = drift - 1.6;
 
-        ov2G.gain.setValueAtTime(0.36 * clamp(vel, 0.25, 1.2), t);
-        ov2G.gain.exponentialRampToValueAtTime(0.018, t + Math.min(dur * 0.75, 1.35));
-        ov3G.gain.setValueAtTime(0.14 * clamp(vel, 0.25, 1.2) / Math.sqrt(softness), t);
-        ov3G.gain.exponentialRampToValueAtTime(0.002, t + Math.min(dur * 0.42, 0.55));
+        carWarmG.gain.value = 0.24;
+        ov2G.gain.setValueAtTime(0.42 * clamp(vel, 0.25, 1.2), t);
+        ov2G.gain.exponentialRampToValueAtTime(0.028, t + Math.min(dur * 0.78, 1.45));
+        ov3G.gain.setValueAtTime(0.18 * clamp(vel, 0.25, 1.2) / Math.sqrt(softness), t);
+        ov3G.gain.exponentialRampToValueAtTime(0.004, t + Math.min(dur * 0.46, 0.62));
 
-        // 2. Musical glass-bell tine transient (classic MkI 7x/3x shimmer, ~95 ms sweet decay)
+        // 2. Mellow wooden-bell tine attack (warm 4x/2x chime, never brittle high FM)
         const tineCar = ac.createOscillator();
         const tineMod = ac.createOscillator();
         const tineModG = ac.createGain();
@@ -801,53 +870,73 @@ export function createInstrumentEngine(ac, opts = {}) {
         tineCar.type = 'sine';
         tineMod.type = 'sine';
         tineCar.frequency.setValueAtTime(freq * 2.0, t);
-        tineMod.frequency.setValueAtTime(freq * 3.502, t);
-        tineModG.gain.setValueAtTime(freq * (0.28 + 0.42 * clamp(vel, 0.15, 1.1)), t);
-        tineModG.gain.exponentialRampToValueAtTime(2.0, t + 0.055);
-        const tinePeak = clamp((0.18 + 0.16 * clamp(vel, 0.15, 1.1)) / Math.sqrt(softness), 0.02, 0.36);
+        tineMod.frequency.setValueAtTime(freq * 2.003, t);
+        tineModG.gain.setValueAtTime(freq * (0.22 + 0.34 * clamp(vel, 0.15, 1.1)), t);
+        tineModG.gain.exponentialRampToValueAtTime(1.5, t + 0.048);
+        const tinePeak = clamp((0.15 + 0.14 * clamp(vel, 0.15, 1.1)) / Math.sqrt(softness), 0.02, 0.32);
         tineG.gain.setValueAtTime(0.0001, t);
-        tineG.gain.linearRampToValueAtTime(tinePeak, t + 0.0035);
-        tineG.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+        tineG.gain.linearRampToValueAtTime(tinePeak, t + 0.004);
+        tineG.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
 
         const sum = ac.createGain();
         const driveIn = ac.createGain();
-        driveIn.gain.value = 0.78 + clamp(vel, 0.2, 1.2) * 0.38;
+        driveIn.gain.value = 0.92 + clamp(vel, 0.2, 1.2) * 0.42;
         const bark = ac.createWaveShaper();
         bark.curve = _rhodesDriveCurve;
 
+        // Warm Fender Twin pine-cabinet body resonance (+3.2 dB @ 255 Hz)
+        const cabWarm = ac.createBiquadFilter();
+        cabWarm.type = 'peaking';
+        cabWarm.frequency.value = 255;
+        cabWarm.Q.value = 0.78;
+        cabWarm.gain.value = 3.2;
+
         const lp = ac.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.Q.value = 0.62;
-        const openCut = (2400 + vel * 2400) / Math.pow(softness, 0.35);
-        const warmCut = Math.max(760, freq * 3.4);
+        lp.Q.value = 0.65;
+        const openCut = (1750 + vel * 1450) / Math.pow(softness, 0.35);
+        const warmCut = Math.max(580, freq * 2.6);
         lp.frequency.setValueAtTime(_nyquistSafe(ac, openCut), t);
-        lp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, warmCut), t + Math.min(dur * 0.75, 1.25));
+        lp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, warmCut), t + Math.min(dur * 0.72, 1.15));
 
         const g = ac.createGain();
         g.gain.setValueAtTime(0.0001, t);
         g.gain.linearRampToValueAtTime(peak, t + atk);
         if (dur > atk + 0.35) {
-            g.gain.exponentialRampToValueAtTime(peak * 0.56, t + Math.min(dur * 0.42, 0.95));
+            g.gain.exponentialRampToValueAtTime(peak * 0.58, t + Math.min(dur * 0.42, 0.95));
         }
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
         const pan = _createPanner(ac, p.pan || 0);
-        const cleanList = [car, ov2, ov3, ov2G, ov3G, tineCar, tineMod, tineModG, tineG, sum, driveIn, bark, lp, g, pan];
+        const cleanList = [car, carWarm, carWarmG, ov2, ov3, ov2G, ov3G, tineCar, tineMod, tineModG, tineG, sum, driveIn, bark, cabWarm, lp, g, pan];
+
+        // Tactile felt/neoprene Rhodes hammer thump on key strike
+        if (_hammerThumpBuf) {
+            const thSrc = ac.createBufferSource();
+            thSrc.buffer = _hammerThumpBuf;
+            thSrc.playbackRate.value = clamp(0.85 + (freq / 650) * 0.35, 0.75, 1.35);
+            const thG = ac.createGain();
+            thG.gain.value = clamp(0.24 / Math.sqrt(softness), 0.05, 0.28);
+            thSrc.connect(thG).connect(sum);
+            thSrc.start(t);
+            cleanList.push(thSrc, thG);
+        }
 
         car.connect(sum);
+        carWarm.connect(carWarmG).connect(sum);
         ov2.connect(ov2G).connect(sum);
         ov3.connect(ov3G).connect(sum);
         tineMod.connect(tineModG).connect(tineCar.frequency);
         tineCar.connect(tineG).connect(sum);
 
-        sum.connect(driveIn).connect(bark).connect(lp).connect(pan).connect(g);
+        sum.connect(driveIn).connect(bark).connect(cabWarm).connect(lp).connect(pan).connect(g);
 
         if (p.tremolo && dur > 0.7 && pan.pan) {
             const trOsc = ac.createOscillator();
             const trG = ac.createGain();
             trOsc.type = 'sine';
-            trOsc.frequency.value = 3.1;
-            trG.gain.value = 0.36;
+            trOsc.frequency.value = 2.9;
+            trG.gain.value = 0.38;
             trOsc.connect(trG).connect(pan.pan);
             trOsc.start(t);
             trOsc.stop(t + dur + 0.05);
@@ -857,19 +946,21 @@ export function createInstrumentEngine(ac, opts = {}) {
         _wireDestinations(g, cleanList, p.destinations);
         _autoClean(car, cleanList);
         car.start(t);
+        carWarm.start(t);
         ov2.start(t);
         ov3.start(t);
         tineCar.start(t);
         tineMod.start(t);
         car.stop(t + dur + 0.05);
+        carWarm.stop(t + dur + 0.05);
         ov2.stop(t + dur + 0.05);
         ov3.stop(t + dur + 0.05);
-        tineCar.stop(t + 0.14);
-        tineMod.stop(t + 0.14);
+        tineCar.stop(t + 0.12);
+        tineMod.stop(t + 0.12);
         return true;
     }
 
-    /** Silky Bowed Chamber String Voice (pitch-safe CC0 cello + optional contrabass anchor & lush ensemble sheen). */
+    /** Authentic Double-Tracked CC0 Bowed Chamber Strings (100% real recorded cello wood & bow, zero synth-pad oscillators). */
     function playBowedEnsembleNote(p) {
         if (_disposed) return false;
         const t = Math.max(ac.currentTime + 0.004, p.time || ac.currentTime);
@@ -878,98 +969,73 @@ export function createInstrumentEngine(ac, opts = {}) {
         const filterLift = clamp(p.filterLift != null ? p.filterLift : 0.7, 0.1, 1.25);
 
         if (_sampleBanks.celloBowed && _sampleBanks.celloBowed.length > 0) {
-            // Pitch-safe guard: cello samples start at MIDI 50 (D3); avoid muddy octave-down sample stretching (< 45)
+            // Pitch-safe guard: cello slices start at MIDI 50 (D3); keep real bow samples warm & natural (>= 45)
             const needsSubAnchor = p.midi < 45;
             const sampleMidi = needsSubAnchor ? (p.midi + 12) : p.midi;
+            const basePan = p.pan || 0;
+            const bowLp = 920 + filterLift * 1120;
             const ok = playZoneNote({
                 bank: 'celloBowed',
                 midi: sampleMidi,
                 time: t,
                 dur,
-                vel: needsSubAnchor ? vel * 0.76 : vel,
+                vel: needsSubAnchor ? vel * 0.74 : vel,
                 amp: p.amp != null ? p.amp : 0.135,
                 atk: p.atk != null ? p.atk : Math.min(1.9, dur * 0.28),
                 rel: p.rel != null ? p.rel : Math.min(2.6, dur * 0.34),
-                pan: p.pan || 0,
-                lpFreq: 1150 + filterLift * 1450,
+                pan: basePan,
+                lpFreq: bowLp,
                 lpQ: 0.55,
                 loop: true,
                 delayedVibrato: p.vibrato === true,
                 sustainMul: 0.94,
                 destinations: p.destinations,
             });
-            // Pure acoustic contrabass/low-cello fundamental anchor when pitch < MIDI 45 (zero down-pitch mud!)
+            // Pure deeply low-passed contrabass wood chest when pitch < MIDI 45 (warm sub-body only, zero buzz)
             if (needsSubAnchor) {
                 const subFreq = midiToFreq(p.midi);
                 const subO = ac.createOscillator();
-                const subO2 = ac.createOscillator();
-                const sub2G = ac.createGain();
                 const subLp = ac.createBiquadFilter();
-                const subPan = _createPanner(ac, clamp((p.pan || 0) * 0.4, -0.35, 0.35));
+                const subPan = _createPanner(ac, clamp(basePan * 0.35, -0.30, 0.30));
                 const subG = ac.createGain();
                 subO.type = 'sine';
-                subO2.type = 'triangle';
                 subO.frequency.setValueAtTime(subFreq, t);
-                subO2.frequency.setValueAtTime(subFreq * 2, t);
-                sub2G.gain.value = 0.24;
                 subLp.type = 'lowpass';
-                subLp.frequency.setValueAtTime(_nyquistSafe(ac, 260 + filterLift * 160), t);
+                subLp.frequency.setValueAtTime(_nyquistSafe(ac, 165), t);
                 const subAtk = clamp(p.atk != null ? p.atk : Math.min(1.6, dur * 0.26), 0.1, dur * 0.5);
                 const subRel = clamp(p.rel != null ? p.rel : Math.min(2.2, dur * 0.34), 0.15, dur * 0.6);
-                const subPeak = clamp((p.amp != null ? p.amp : 0.12) * vel * 0.72, 0.0005, 0.22);
+                const subPeak = clamp((p.amp != null ? p.amp : 0.12) * vel * 0.64, 0.0005, 0.19);
                 subG.gain.setValueAtTime(0.0001, t);
                 subG.gain.linearRampToValueAtTime(subPeak, t + subAtk);
                 subG.gain.setValueAtTime(subPeak * 0.92, t + Math.max(subAtk + 0.1, dur - subRel));
                 subG.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-                const subClean = [subO, subO2, sub2G, subLp, subPan, subG];
-                subO.connect(subLp);
-                subO2.connect(sub2G).connect(subLp);
-                subLp.connect(subPan).connect(subG);
+                const subClean = [subO, subLp, subPan, subG];
+                subO.connect(subLp).connect(subPan).connect(subG);
                 _wireDestinations(subG, subClean, p.destinations);
                 _autoClean(subO, subClean);
                 subO.start(t);
-                subO2.start(t);
                 subO.stop(t + dur + 0.06);
-                subO2.stop(t + dur + 0.06);
             }
-            // Optional lush stereo upper-string ensemble air bloom (same stereo hemisphere, wider orchestral spread)
+            // Authentic chamber ensemble doubling: 2nd real CC0 cello gently micro-detuned & staggered (+42 ms) — ZERO synth oscillators!
             if (p.choir && dur >= 2.2) {
-                const choirFreq = midiToFreq(sampleMidi + (sampleMidi < 56 ? 12 : 0));
-                const cA = ac.createOscillator();
-                const cB = ac.createOscillator();
-                cA.setPeriodicWave(_celloWave);
-                cB.setPeriodicWave(_celloWave);
-                cA.frequency.setValueAtTime(choirFreq, t);
-                cB.frequency.setValueAtTime(choirFreq, t);
-                cA.detune.value = -8.5;
-                cB.detune.value = 8.5;
-                const cLp = ac.createBiquadFilter();
-                cLp.type = 'lowpass';
-                cLp.Q.value = 0.55;
-                cLp.frequency.setValueAtTime(_nyquistSafe(ac, 680), t);
-                cLp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, 1650 + filterLift * 1450), t + dur * 0.45);
-                cLp.frequency.exponentialRampToValueAtTime(_nyquistSafe(ac, 740), t + dur);
-                const basePan = p.pan || 0;
-                const choirPan = clamp(basePan * 1.15 + (basePan >= 0 ? 0.14 : -0.14), -0.90, 0.90);
-                const cPan = _createPanner(ac, choirPan);
-                const cG = ac.createGain();
-                const cAtk = clamp(dur * 0.34, 0.35, 2.8);
-                const cRel = clamp(dur * 0.38, 0.4, 3.2);
-                const cPeak = clamp((p.amp != null ? p.amp : 0.12) * vel * 0.34, 0.0004, 0.095);
-                cG.gain.setValueAtTime(0.0001, t);
-                cG.gain.linearRampToValueAtTime(cPeak, t + cAtk);
-                cG.gain.setValueAtTime(cPeak * 0.90, t + Math.max(cAtk + 0.1, dur - cRel));
-                cG.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-                const cClean = [cA, cB, cLp, cPan, cG];
-                cA.connect(cLp);
-                cB.connect(cLp);
-                cLp.connect(cPan).connect(cG);
-                _wireDestinations(cG, cClean, p.destinations);
-                _autoClean(cA, cClean);
-                cA.start(t);
-                cB.start(t);
-                cA.stop(t + dur + 0.08);
-                cB.stop(t + dur + 0.08);
+                const choirPan = clamp(basePan * 1.12 + (basePan >= 0 ? 0.16 : -0.16), -0.88, 0.88);
+                playZoneNote({
+                    bank: 'celloBowed',
+                    midi: sampleMidi + 0.06, // +6 cents organic ensemble unison richness
+                    time: t + 0.042,
+                    dur: dur * 0.98,
+                    vel: vel * 0.52,
+                    amp: p.amp != null ? p.amp : 0.125,
+                    atk: clamp(dur * 0.34, 0.35, 2.6),
+                    rel: clamp(dur * 0.38, 0.4, 3.0),
+                    pan: choirPan,
+                    lpFreq: bowLp * 0.86,
+                    lpQ: 0.55,
+                    loop: true,
+                    delayedVibrato: false,
+                    sustainMul: 0.92,
+                    destinations: p.destinations,
+                });
             }
             return ok;
         }
