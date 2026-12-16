@@ -637,16 +637,99 @@ export function parseClozeSegments(text) {
     return segments;
 }
 
+function _extractDeckName(raw) {
+    if (!raw) return '';
+    if (typeof raw === 'string') return raw.trim();
+    if (typeof raw === 'object') {
+        return String(raw.title || raw.short_title || raw.shortTitle || raw.name || raw.id || '').trim();
+    }
+    return '';
+}
+
+function _stripHtmlToText(html) {
+    return String(html || '')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&gt;/g, '>')
+        .replace(/&lt;/g, '<')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function _sanitizeRichHtml(html) {
+    if (typeof html !== 'string' || !html.trim()) return '';
+    return html
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/javascript\s*:/gi, '');
+}
+
+function _extractSmilesList(val) {
+    if (!val) return [];
+    if (typeof val === 'string') return [{ smiles: val }];
+    if (Array.isArray(val)) {
+        return val.map(x => (typeof x === 'string' ? { smiles: x } : (x && typeof x === 'object' ? x : null))).filter(Boolean);
+    }
+    if (typeof val === 'object') return [val];
+    return [];
+}
+
 export function normalizeRawCard(raw, { subject, chapter, sourceDeckTag = '', defaultTags = [] } = {}) {
     if (!raw || typeof raw !== 'object') return null;
 
-    // Pull aliased fields
-    const front = String(
-        raw.front ?? raw.q ?? raw.question ?? raw.prompt ?? raw.statement ?? raw.title ?? ''
+    const entryKind = String(raw.kind || '').trim().toLowerCase();
+    const isChemReaction = entryKind === 'reaction' || (raw.reactant !== undefined && (raw.product !== undefined || raw.product_label !== undefined));
+    const isChemCompare = entryKind === 'compare' && Array.isArray(raw.items);
+    const isChemTest = entryKind === 'test';
+    const isRichHtmlCard = typeof raw.frontHtml === 'string' || typeof raw.backHtml === 'string';
+
+    // Pull aliased fields (supporting standard YAML, OC YAML entries, and decks.json)
+    let front = String(
+        raw.front ?? raw.q ?? raw.question ?? raw.prompt ?? raw.statement ?? raw.title ?? raw.test_name ?? raw.name ?? ''
     ).trim();
-    const back = String(
+    let back = String(
         raw.back ?? raw.a ?? raw.answer_text ?? raw.explanation ?? raw.extra ?? raw.summary ?? ''
     ).trim();
+
+    // Handle OC chemistry `reaction` cards cleanly
+    if (isChemReaction) {
+        const rName = String(raw.name || '').trim();
+        const rLabel = String(raw.reactant_label || '').trim();
+        const rAbove = String(raw.reagent_above || '').trim();
+        const rBelow = String(raw.reagent_below || '').trim();
+        const pLabel = String(raw.product_label || raw.answer || '').trim();
+        if (!raw.prompt) {
+            const parts = [];
+            if (rName) parts.push(rName);
+            const arrow = raw.equilibrium ? '⇌' : '→';
+            const reagent = [rAbove, rBelow].filter(Boolean).join(' / ');
+            if (rLabel || reagent) {
+                parts.push(`${rLabel || 'Substrate'}  ${reagent ? `—[ ${reagent} ]${arrow}` : arrow}  ?`);
+            }
+            front = parts.join('\n') || rName || 'Predict the product';
+        }
+        if (!back) {
+            back = [pLabel, raw.key_point].filter(Boolean).join('\n\n').trim();
+        }
+    } else if (isRichHtmlCard && !front) {
+        front = String(raw.searchTitle || _stripHtmlToText(raw.frontHtml) || '').trim();
+        if (!back) back = _stripHtmlToText(raw.backHtml);
+    } else {
+        // Concept / Compare / Test entries with `answer` + `key_point`
+        if (!back && raw.answer !== undefined && raw.answer !== null && !Array.isArray(raw.options) && !Array.isArray(raw.choices) && raw.true_false === undefined && raw.numeric === undefined) {
+            back = [String(raw.answer).trim(), raw.key_point ? String(raw.key_point).trim() : ''].filter(Boolean).join('\n\n');
+        } else if (back && raw.key_point && !back.includes(String(raw.key_point).trim())) {
+            back = `${back}\n\n${String(raw.key_point).trim()}`;
+        }
+    }
+
     const clozeRaw = String(raw.cloze ?? raw.text ?? '').trim();
     const stepsRaw = Array.isArray(raw.steps)
         ? raw.steps
@@ -658,8 +741,8 @@ export function normalizeRawCard(raw, { subject, chapter, sourceDeckTag = '', de
 
     // Infer type cleanly
     let type = String(raw.type || '').trim().toLowerCase();
-    if (type === 'qa' || type === 'standard') type = 'basic';
-    if (type === 'derivation' || type === 'sequence' || type === 'reaction') type = 'steps';
+    if (type === 'qa' || type === 'standard' || type === 'concept' || type === 'compare' || type === 'test') type = 'basic';
+    if (type === 'derivation' || type === 'sequence') type = 'steps';
     if (type === 'mcq' || type === 'numeric' || type === 'true_false' || type === 'tf' || type === 'quiz') type = 'check';
     if (type === 'image_occlusion' || type === 'image') type = 'occlusion';
 
@@ -674,21 +757,22 @@ export function normalizeRawCard(raw, { subject, chapter, sourceDeckTag = '', de
 
     // Hints
     let hints = [];
-    const rawHints = raw.hints ?? raw.hint;
+    const rawHints = raw.hints ?? raw.hint ?? raw.reverse_hint;
     if (Array.isArray(rawHints)) {
         hints = rawHints.map(h => String(h == null ? '' : h).trim()).filter(Boolean);
     } else if (typeof rawHints === 'string' && rawHints.trim()) {
         hints = [rawHints.trim()];
     }
 
-    // Trap / Mnemonic
-    const trap = String(raw.trap ?? raw.mnemonic ?? raw.note ?? raw.warning ?? '').trim();
+    // Trap / Mnemonic / Mechanism
+    const trap = String(raw.trap ?? raw.mnemonic ?? raw.mech ?? raw.note ?? raw.warning ?? '').trim();
 
     // Subtopic & Tags (preserve imported deck/topic name as tag while routing strictly to selected chapter)
-    const rawSourceDeck = String(raw.deck ?? raw.chapter ?? raw.section ?? sourceDeckTag ?? '').trim();
+    const rawSourceDeck = _extractDeckName(raw.deck ?? raw.chapter ?? raw.section ?? sourceDeckTag);
     const subtopic = String(raw.subtopic ?? raw.topic ?? '').trim();
     const tags = normalizeTags([
         ...(normalizeTags(raw.tags)),
+        ...(raw.tier ? [String(raw.tier)] : []),
         ...(normalizeTags(defaultTags)),
         ...(rawSourceDeck && normalizeChapterKey(rawSourceDeck) !== normalizeChapterKey(chapter)
             ? [`deck:${slugTag(rawSourceDeck)}`]
@@ -710,6 +794,31 @@ export function normalizeRawCard(raw, { subject, chapter, sourceDeckTag = '', de
         createdAt: raw.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
     };
+
+    // Preserve structured chemistry visuals (SMILES, compare items, reaction arrow, test tubes, custom diagrams)
+    if (isChemReaction || isChemCompare || isChemTest || raw.front_mol || raw.front_mols || raw.front_custom || raw.back_custom || raw.visual) {
+        card.chem = {
+            kind: entryKind || (isChemReaction ? 'reaction' : (isChemCompare ? 'compare' : 'concept')),
+            name: raw.name || raw.test_name || '',
+            reactantLabel: raw.reactant_label || '',
+            reagentAbove: raw.reagent_above || '',
+            reagentBelow: raw.reagent_below || '',
+            productLabel: raw.product_label || '',
+            equilibrium: Boolean(raw.equilibrium),
+            frontMols: _extractSmilesList(raw.front_mol || raw.front_mols || raw.reactant),
+            backMols: _extractSmilesList(raw.product),
+            items: isChemCompare ? raw.items : undefined,
+            visual: raw.visual || undefined,
+            frontCustom: raw.front_custom || undefined,
+            backCustom: raw.back_custom || undefined,
+        };
+    }
+
+    if (isRichHtmlCard) {
+        card.richFrontHtml = _sanitizeRichHtml(raw.frontHtml);
+        card.richBackHtml = _sanitizeRichHtml(raw.backHtml);
+        if (raw.mechHtml) card.richMechHtml = _sanitizeRichHtml(raw.mechHtml);
+    }
 
     if (type === 'cloze') {
         const clozeText = clozeRaw || front;
@@ -1113,8 +1222,8 @@ export function detectImportFormat(rawText, filename = '') {
         || (/::/.test(fmStripped) && !/^(?:cards|items|flashcards)\s*:/m.test(fmStripped))
         || /^(?:\*\*|__)?(?:Q|Question)(?:\*\*|__)?\s*:/im.test(fmStripped)
         || /\n\?\n/.test(fmStripped);
-    const hasStrongYamlCards = /^(?:cards|items|flashcards)\s*:/m.test(s)
-        || /^-\s+(?:front|q|question|cloze|type|steps|id)\s*:/m.test(s);
+    const hasStrongYamlCards = /^(?:cards|entries|items|flashcards|questions)\s*:/m.test(s)
+        || /^-\s+(?:front|q|question|prompt|cloze|type|kind|steps|id)\s*:/m.test(s);
     if (looksLikeMdBody && !hasStrongYamlCards) {
         return 'markdown';
     }
@@ -1146,49 +1255,58 @@ export function parseFlashcardsImport(rawText, {
     let meta = { format: chosenFormat };
 
     try {
-        if (chosenFormat === 'json') {
-            const parsed = JSON.parse(String(rawText || '').trim());
-            const list = Array.isArray(parsed)
-                ? parsed
-                : (Array.isArray(parsed && parsed.cards) ? parsed.cards : (Array.isArray(parsed && parsed.items) ? parsed.items : []));
-            const sourceDeckTag = (!Array.isArray(parsed) && parsed && (parsed.deck || parsed.chapter || parsed.title)) || '';
-            for (const item of list) {
-                const c = normalizeRawCard(item, { ...ctx, sourceDeckTag });
-                if (c) cards.push(c);
-                else warnings.push('Skipped an empty or malformed JSON card entry.');
-            }
-        } else if (chosenFormat === 'yaml') {
-            const parsed = parseYaml(rawText);
-            const extractFromDoc = (doc) => {
-                if (!doc) return;
-                if (Array.isArray(doc)) {
-                    for (const item of doc) {
-                        if (item && typeof item === 'object' && Array.isArray(item.cards)) {
-                            extractFromDoc(item);
-                        } else {
-                            const c = normalizeRawCard(item, ctx);
-                            if (c) cards.push(c);
-                            else warnings.push('Skipped an incomplete YAML card entry.');
-                        }
-                    }
-                } else if (typeof doc === 'object') {
-                    const sourceDeckTag = doc.deck || doc.chapter || doc.title || '';
-                    const list = Array.isArray(doc.cards)
-                        ? doc.cards
-                        : (Array.isArray(doc.items) ? doc.items : (Array.isArray(doc.flashcards) ? doc.flashcards : [doc]));
-                    const docTags = normalizeTags(doc.tags);
-                    for (const item of list) {
-                        const c = normalizeRawCard(item, {
-                            ...ctx,
-                            sourceDeckTag,
-                            defaultTags: [...defaultTags, ...docTags],
-                        });
+        const extractListFromObject = (obj, inheritedDeck = '', inheritedTags = []) => {
+            if (!obj || typeof obj !== 'object') return;
+            if (Array.isArray(obj)) {
+                for (const item of obj) {
+                    if (item && typeof item === 'object' && (Array.isArray(item.cards) || Array.isArray(item.entries) || Array.isArray(item.chapters))) {
+                        extractListFromObject(item, inheritedDeck, inheritedTags);
+                    } else {
+                        const c = normalizeRawCard(item, { ...ctx, sourceDeckTag: inheritedDeck, defaultTags: [...defaultTags, ...inheritedTags] });
                         if (c) cards.push(c);
-                        else warnings.push('Skipped an incomplete YAML card entry.');
+                        else warnings.push('Skipped an incomplete card entry.');
                     }
                 }
-            };
-            extractFromDoc(parsed);
+                return;
+            }
+            const deckTag = _extractDeckName(obj.deck ?? obj.chapter ?? obj.title ?? obj.short_title ?? obj.shortTitle) || inheritedDeck;
+            const docTags = [...inheritedTags, ...normalizeTags(obj.tags)];
+
+            // Multi-chapter JSON/YAML (e.g. jee-adv-oc-flashcards dist/decks.json)
+            if (Array.isArray(obj.chapters)) {
+                for (const chObj of obj.chapters) {
+                    extractListFromObject(chObj, _extractDeckName(chObj) || deckTag, docTags);
+                }
+                return;
+            }
+
+            const list = Array.isArray(obj.cards)
+                ? obj.cards
+                : (Array.isArray(obj.entries)
+                    ? obj.entries
+                    : (Array.isArray(obj.items)
+                        ? obj.items
+                        : (Array.isArray(obj.flashcards)
+                            ? obj.flashcards
+                            : (Array.isArray(obj.questions) ? obj.questions : [obj]))));
+
+            for (const item of list) {
+                const c = normalizeRawCard(item, {
+                    ...ctx,
+                    sourceDeckTag: deckTag,
+                    defaultTags: [...defaultTags, ...docTags],
+                });
+                if (c) cards.push(c);
+                else warnings.push('Skipped an incomplete card entry.');
+            }
+        };
+
+        if (chosenFormat === 'json') {
+            const parsed = JSON.parse(String(rawText || '').trim());
+            extractListFromObject(parsed);
+        } else if (chosenFormat === 'yaml') {
+            const parsed = parseYaml(rawText);
+            extractListFromObject(parsed);
         } else if (chosenFormat === 'markdown') {
             cards = parseMarkdownFlashcards(rawText, ctx);
         } else if (chosenFormat === 'csv' || chosenFormat === 'tsv') {

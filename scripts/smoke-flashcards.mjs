@@ -250,4 +250,49 @@ test('Cloze parser and Quick-Check evaluators handle MCQ, multi-MCQ, TF, numeric
     assert.equal(checkQuickAnswer({ type: 'check', checkKind: 'numeric', answer: '0.4', tolerance: 0.01 }, '0.5').correct, false);
 });
 
+test('OC YAML schema (chapter object + entries: concept/compare/reaction/test) imports cleanly', () => {
+    const ocYaml = `
+chapter:
+  id: "01_iupac_isomerism"
+  title: "IUPAC & Structural Isomerism"
+entries:
+  - id: iupac_priority_top
+    kind: concept
+    tier: T1
+    subtopic: "Priority & Prefixes"
+    prompt: "Top IUPAC priority?"
+    answer: "-COOH > -SO3H"
+    key_point: "Below -OH: -SH > -NH2"
+    mech: "Principal suffix rule"
+    tags: [ncert]
+  - id: hc_wurtz_corey
+    kind: reaction
+    name: "Corey-House Synthesis"
+    reactant_label: "Et2CuLi + 1-Bromopropane"
+    reagent_above: "Dry Ether"
+    product_label: "n-Pentane"
+    key_point: "Works for unsymmetrical alkanes"
+    mech: "Wurtz fails for CH4"
+  - id: poc_lassaigne
+    kind: test
+    test_name: "Lassaigne's Test"
+    prompt: "Colors in Lassaigne's extract?"
+    answer: "N -> Prussian Blue"
+    visual:
+      type: test_tubes
+      tubes:
+        - label: "N"
+          color: "#1d4ed8"
+          result: "Prussian Blue"
+`;
+    const res = parseFlashcardsImport(ocYaml, { filename: '01_iupac_isomerism.yaml', subject: 'chemistry', chapter: 'Isomerism' });
+    assert.equal(res.ok, true);
+    assert.equal(res.cards.length, 3);
+    assert.equal(res.warnings.length, 0);
+    assert.ok(res.cards.every(c => c.chapter === 'Isomerism' && c.subject === 'chemistry'));
+    assert.ok(res.cards[0].back.includes('Below -OH'));
+    assert.ok(res.cards[1].front.includes('Corey-House Synthesis') && res.cards[1].back.includes('n-Pentane'));
+    assert.equal(res.cards[2].chem.visual.type, 'test_tubes');
+});
+
 console.log(`\nAll ${passed} flashcards-core smoke tests passed!`);

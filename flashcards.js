@@ -1024,6 +1024,66 @@ function renderStageDock(card) {
     });
 }
 
+function renderChemVisual(chem, side) {
+    if (!chem || typeof chem !== 'object') return '';
+    const parts = [];
+
+    if (side === 'front') {
+        if (Array.isArray(chem.items) && chem.items.length) {
+            parts.push(`<div class="fc-chem-grid">${chem.items.map(it => `
+                <div class="fc-chem-item">
+                    <span class="fc-chem-lbl">${esc(it.label || '')}</span>
+                    ${it.caption ? `<span class="fc-chem-cap">${esc(it.caption)}</span>` : ''}
+                    ${it.smiles ? `<code class="fc-chem-smiles">${esc(it.smiles)}</code>` : ''}
+                </div>
+            `).join('')}</div>`);
+        } else if (chem.kind === 'concept' && Array.isArray(chem.frontMols) && chem.frontMols.length) {
+            parts.push(`<div class="fc-chem-smiles-row">${chem.frontMols.map(m =>
+                m && m.smiles ? `<code class="fc-chem-smiles">${esc(m.smiles)}</code>` : ''
+            ).join('')}</div>`);
+        }
+        const fc = chem.frontCustom;
+        if (fc && fc.type === 'fischer' && Array.isArray(fc.molecules)) {
+            parts.push(`<div class="fc-chem-grid">${fc.molecules.map(m => `
+                <div class="fc-chem-item">
+                    <span class="fc-chem-lbl">${esc(m.title || 'Fischer')}</span>
+                    <span class="fc-chem-cap">${esc(m.top || '')} ··· ${esc(m.bottom || '')}</span>
+                </div>
+            `).join('')}</div>`);
+        } else if (fc && fc.type === 'energy') {
+            parts.push(`<div class="fc-chem-item"><span class="fc-chem-cap">${esc([fc.r_label, fc.ts1_label || fc.ts_label, fc.int_label, fc.ts2_label, fc.p_label].filter(Boolean).join(' → '))}</span></div>`);
+        }
+    } else {
+        if (chem.visual && chem.visual.type === 'test_tubes' && Array.isArray(chem.visual.tubes)) {
+            parts.push(`<div class="fc-chem-tubes">${chem.visual.tubes.map(t => `
+                <div class="fc-chem-tube">
+                    <span class="fc-chem-swatch" style="background:${esc(t.color || '#888')}"></span>
+                    <span class="fc-chem-tube-lbl">${esc(t.label || '')}</span>
+                    <span class="fc-chem-tube-res">${esc(t.result || '')}</span>
+                </div>
+            `).join('')}</div>`);
+        }
+        const bc = chem.backCustom;
+        if (bc && bc.type === 'badge_grid' && Array.isArray(bc.items)) {
+            parts.push(`<div class="fc-chem-badges">${bc.items.map(it => `
+                <div class="fc-chem-badge-row">
+                    <span class="fc-chem-swatch" style="background:${esc(it.color || '#aaa')}"></span>
+                    <strong class="fc-chem-badge-k">${esc(it.label || '')}</strong>
+                    <span class="fc-chem-badge-v">${esc(it.value || '')}</span>
+                </div>
+            `).join('')}</div>`);
+        } else if (bc && bc.type === 'hbond') {
+            parts.push(`<div class="fc-chem-grid">
+                <div class="fc-chem-item"><span class="fc-chem-lbl">${esc(bc.left_title || '')}</span><span class="fc-chem-cap">${esc(bc.left_sub || '')}</span></div>
+                <div class="fc-chem-item"><span class="fc-chem-lbl">${esc(bc.right_title || '')}</span><span class="fc-chem-cap">${esc(bc.right_sub || '')}</span></div>
+            </div>`);
+        } else if (bc && bc.type === 'energy') {
+            parts.push(`<div class="fc-chem-item"><span class="fc-chem-cap">${esc([bc.r_label, bc.ts1_label || bc.ts_label, bc.int_label, bc.ts2_label, bc.p_label].filter(Boolean).join(' → '))}</span></div>`);
+        }
+    }
+    return parts.join('');
+}
+
 function renderCardFrontHtml(card, st) {
     const hints = Array.isArray(card.hints) ? card.hints : [];
     const hintsHtml = st.hintLevel > 0 ? hints.slice(0, st.hintLevel).map(h => `
@@ -1179,16 +1239,27 @@ function renderCardFrontHtml(card, st) {
     }
 
     // Basic Q&A — clean standing card front
+    if (card.richFrontHtml) {
+        return `<div class="fc-rich-html">${card.richFrontHtml}</div>${hintsHtml}`;
+    }
     return `
         <div class="fc-prose">${esc(card.front || '')}</div>
+        ${renderChemVisual(card.chem, 'front')}
         ${hintsHtml}
     `;
 }
 
 function renderCardBackHtml(card) {
+    if (card.richBackHtml) {
+        return `
+            <div class="fc-rich-html">${card.richBackHtml}</div>
+            ${card.richMechHtml ? `<div class="fc-trap-box">${card.richMechHtml}</div>` : (card.trap ? `<div class="fc-trap-box">${esc(card.trap)}</div>` : '')}
+        `;
+    }
     return `
         <div class="fc-back-sub-prompt">${esc((card.front || '').slice(0, 110))}${(card.front || '').length > 110 ? '…' : ''}</div>
         <div class="fc-prose">${esc(card.back || '')}</div>
+        ${renderChemVisual(card.chem, 'back')}
         ${card.trap ? `<div class="fc-trap-box">${esc(card.trap)}</div>` : ''}
     `;
 }

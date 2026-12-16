@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v211 — Flashcards system (YAML/JSON/MD/CSV/TSV, FSRS v2, 5 interactive card types)
-const VERSION = 'jeemax-v211';
+// v212 — Support entries/chapter-object OC YAML schemas & decks.json rich SVGs
+const VERSION = 'jeemax-v212';
 
 const SHELL = [
   './',
