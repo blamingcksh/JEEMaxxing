@@ -15,10 +15,29 @@ function esc(str) {
         .replace(/'/g, '&#39;');
 }
 
-// ── 1. SmilesDrawer 2D Skeletal Structure Renderer (Cached) ──────────────────
+// ── 1. RDKit CoordGen SVG Atlas (Primary) + SmilesDrawer Fallback ────────────
 
 const _smilesSvgCache = new Map();
+let _atlasData = null;
+let _atlasPromise = null;
 let _drawerInstance = null;
+
+function _loadChemAtlas() {
+    if (_atlasData) return Promise.resolve(_atlasData);
+    if (_atlasPromise) return _atlasPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    _atlasPromise = fetch('./vendor/chem-atlas.json')
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+            _atlasData = (data && typeof data === 'object') ? data : {};
+            return _atlasData;
+        })
+        .catch(() => {
+            _atlasData = {};
+            return _atlasData;
+        });
+    return _atlasPromise;
+}
 
 function _getDrawer() {
     if (_drawerInstance) return _drawerInstance;
@@ -31,20 +50,20 @@ function _getDrawer() {
             width: 260,
             height: 155,
             bondThickness: 1.65,
-            bondLength: 16,
-            shortBondLength: 0.82,
-            bondSpacing: 4.5,
+            bondLength: 20,
+            shortBondLength: 0.85,
+            bondSpacing: 5,
             atomVisualization: 'default',
             isomeric: true,
             debug: false,
             terminalCarbons: false,
             explicitHydrogens: false,
             overlapSensitivity: 0.42,
-            overlapResolutionIterations: 2,
-            compactDrawing: true,
-            fontSizeLarge: 7.5,
-            fontSizeSmall: 4.5,
-            padding: 14,
+            overlapResolutionIterations: 4,
+            compactDrawing: false,
+            fontSizeLarge: 8.5,
+            fontSizeSmall: 5,
+            padding: 16,
             themes: {
                 matteDark: {
                     C: '#f2efe9',
@@ -73,6 +92,15 @@ function _getDrawer() {
 export function smilesPlaceholderHtml(smiles, { compact = false, caption = '' } = {}) {
     const clean = String(smiles || '').trim();
     if (!clean) return '';
+    // Instant sync hit when RDKit atlas is already loaded in memory!
+    if (_atlasData && _atlasData[clean]) {
+        return `
+            <div class="fc-mol-box ${compact ? 'is-compact' : ''}">
+                <div class="fc-rdkit-wrap">${_atlasData[clean]}</div>
+                ${caption ? `<span class="fc-mol-cap">${esc(caption)}</span>` : ''}
+            </div>
+        `;
+    }
     const w = compact ? 156 : 240;
     const h = compact ? 92 : 140;
     return `
@@ -85,18 +113,45 @@ export function smilesPlaceholderHtml(smiles, { compact = false, caption = '' } 
 
 export function hydrateSmilesDiagrams(rootEl, _attempt = 0) {
     if (!rootEl || typeof window === 'undefined') return;
+    const nodes = rootEl.querySelectorAll('svg.fc-smiles-svg[data-smiles]:not([data-smiles-rendered])');
+    if (!nodes.length) return;
+
+    // Wait for lazy RDKit CoordGen atlas first so every OC structure gets exact textbook geometry!
+    if (!_atlasData) {
+        _loadChemAtlas().then(() => {
+            if (rootEl && rootEl.isConnected) hydrateSmilesDiagrams(rootEl, _attempt);
+        });
+        return;
+    }
+
+    const fallbackNodes = [];
+    for (const svgEl of nodes) {
+        const smiles = svgEl.getAttribute('data-smiles') || '';
+        if (!smiles) continue;
+        const rdkitSvg = _atlasData[smiles];
+        if (rdkitSvg) {
+            svgEl.setAttribute('data-smiles-rendered', '1');
+            const wrap = document.createElement('div');
+            wrap.className = 'fc-rdkit-wrap';
+            wrap.innerHTML = rdkitSvg;
+            svgEl.replaceWith(wrap);
+        } else {
+            fallbackNodes.push(svgEl);
+        }
+    }
+
+    if (!fallbackNodes.length) return;
+
     if (!window.SmilesDrawer) {
         if (_attempt < 20) setTimeout(() => hydrateSmilesDiagrams(rootEl, _attempt + 1), 150);
         return;
     }
-    const nodes = rootEl.querySelectorAll('svg.fc-smiles-svg[data-smiles]:not([data-smiles-rendered])');
-    if (!nodes.length) return;
 
     const SD = window.SmilesDrawer;
     const drawer = _getDrawer();
     if (!drawer || typeof SD.parse !== 'function') return;
 
-    for (const svgEl of nodes) {
+    for (const svgEl of fallbackNodes) {
         const smiles = svgEl.getAttribute('data-smiles') || '';
         if (!smiles) continue;
         svgEl.setAttribute('data-smiles-rendered', '1');
@@ -114,7 +169,6 @@ export function hydrateSmilesDiagrams(rootEl, _attempt = 0) {
                 (tree) => {
                     try {
                         drawer.draw(tree, svgEl, 'matteDark', null, false);
-                        // Ensure transparent background & crisp responsive viewBox
                         const bgRect = svgEl.querySelector('rect[fill="#000000"], rect[fill="transparent"], rect[fill="#fff"], rect[fill="#ffffff"]');
                         if (bgRect) bgRect.setAttribute('fill', 'none');
                         svgEl.style.background = 'transparent';
@@ -128,7 +182,6 @@ export function hydrateSmilesDiagrams(rootEl, _attempt = 0) {
                     }
                 },
                 () => {
-                    // Graceful fallback for exotic organometallics/ions SmilesDrawer can't parse
                     svgEl.outerHTML = `<code class="fc-chem-smiles">${esc(smiles)}</code>`;
                 }
             );

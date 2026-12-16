@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v216 — Fix KaTeX math rendering on chapter question preview cards
-const VERSION = 'jeemax-v216';
+// v217 — Publication-grade RDKit CoordGen SVG atlas for all 383 OC molecules
+const VERSION = 'jeemax-v217';
 
 const SHELL = [
   './',
@@ -79,6 +79,7 @@ const SHELL = [
   './flashcards.js',
   './flashcards.css',
   './vendor/smiles-drawer/smiles-drawer.min.js',
+  './vendor/chem-atlas.json',
   './vendor/three/three.module.min.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',

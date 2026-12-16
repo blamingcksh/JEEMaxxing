@@ -1427,6 +1427,13 @@ html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flas
   --chem-accent: #7ec49b;
   --chem-o: #f07178;
   --chem-n: #82aaff;
+  --chem-cl: #7ec49b;
+  --chem-f: #80cbc4;
+  --chem-br: #e6b46c;
+  --chem-i: #c792ea;
+  --chem-s: #f2cc60;
+  --chem-p: #ff9e64;
+  --chem-b: #f78c6c;
 }
 
 .fc-mol-box {
@@ -1444,16 +1451,26 @@ html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flas
   max-width: 150px;
 }
 
+.fc-rdkit-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.fc-rdkit-wrap svg,
 .fc-smiles-svg {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: auto;
   max-height: 148px;
   overflow: visible;
 }
 
+.fc-mol-box.is-compact .fc-rdkit-wrap svg,
 .fc-mol-box.is-compact .fc-smiles-svg {
-  max-height: 86px;
+  max-height: 88px;
 }
 
 .fc-mol-cap {
