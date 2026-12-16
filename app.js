@@ -6194,6 +6194,60 @@ function _questionTierCode(q) {
     return qElo < 800 ? 'T1' : (qElo > 2550 ? 'T7' : 'T3');
 }
 
+function _formatQuestionCardPreview(raw, maxLen = 220) {
+    if (!raw || typeof raw !== 'string') return '';
+    // Normalize display math into compact inline math so preview cards stay tidy,
+    // while keeping ALL LaTeX delimiters and braces 100% intact for KaTeX.
+    let s = raw
+        .replace(/\r\n?/g, '\n')
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `$${m.replace(/\s+/g, ' ').trim()}$`)
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$${m.replace(/\s+/g, ' ').trim()}$`)
+        .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m.replace(/\s+/g, ' ').trim()}$`)
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!s) return '';
+    if (s.length <= maxLen) return s;
+
+    // Tokenize into atomic `$...$` math spans and plain-text chunks so we NEVER
+    // slice through the middle of a KaTeX formula or leave an unclosed `$`.
+    const tokenRe = /\$[^$]+\$/g;
+    let out = '';
+    let visLen = 0;
+    let last = 0;
+    let m;
+    while ((m = tokenRe.exec(s)) !== null) {
+        if (m.index > last) {
+            const txt = s.slice(last, m.index);
+            if (visLen + txt.length > maxLen) {
+                const rem = Math.max(0, maxLen - visLen);
+                const cut = txt.slice(0, rem).replace(/\s+\S*$/, '').trimEnd();
+                return (out + cut).trimEnd() + '…';
+            }
+            out += txt;
+            visLen += txt.length;
+        }
+        const mathTok = m[0];
+        // Count rendered visual weight of math roughly as 1/3 of raw TeX length (min 4)
+        const mathWeight = Math.max(4, Math.min(28, Math.ceil(mathTok.length * 0.35)));
+        if (visLen + mathWeight > maxLen && out.trim().length > 0) {
+            return out.trimEnd() + '…';
+        }
+        out += mathTok;
+        visLen += mathWeight;
+        last = m.index + mathTok.length;
+    }
+    if (last < s.length) {
+        const tail = s.slice(last);
+        if (visLen + tail.length > maxLen) {
+            const rem = Math.max(0, maxLen - visLen);
+            const cut = tail.slice(0, rem).replace(/\s+\S*$/, '').trimEnd();
+            return (out + cut).trimEnd() + '…';
+        }
+        out += tail;
+    }
+    return out.trim();
+}
+
 function _cleanQuestionSnippet(raw) {
     if (!raw || typeof raw !== 'string') return '';
     let s = raw.replace(/\s+/g, ' ').trim();
@@ -6541,7 +6595,7 @@ export function showQuestionList() {
         if (_hasCardImage) {
             imgHtml = `<img data-drive-id="${q.driveImageId || ''}" data-qid="${q.id}" class="lazy-practice-img" decoding="async" src="${LAZY_IMG_PLACEHOLDER}" alt="Question plate ${idx + 1}">`;
         } else {
-            const snippet = _cleanQuestionSnippet(q.extractedText || '');
+            const snippet = _formatQuestionCardPreview(q.extractedText || '');
             imgHtml = `<div class="qb-text-preview">${escapeHtml(snippet || 'No text or visual asset saved.')}</div>`;
         }
 
@@ -6598,6 +6652,10 @@ export function showQuestionList() {
     }
 
     showPracticeSubview('practice-question-list-view');
+    try {
+        container.removeAttribute('data-math-rendered');
+        processElementMath(container);
+    } catch (_) {}
     initPracticeLazyLoaders();
 }
 

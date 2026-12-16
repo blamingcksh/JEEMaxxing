@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v215 — Offline SmilesDrawer 2D skeletal structures & custom OC SVG diagrams
-const VERSION = 'jeemax-v215';
+// v216 — Fix KaTeX math rendering on chapter question preview cards
+const VERSION = 'jeemax-v216';
 
 const SHELL = [
   './',
