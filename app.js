@@ -6365,7 +6365,8 @@ export function showQuestionList() {
     const kickerEl = document.getElementById('qb-subject-kicker');
     if (kickerEl) {
         const isMockCtx = AppState.currentChapter === '🧪 Tests' || isMockChapterName(AppState.currentChapter);
-        kickerEl.textContent = `${subjKey.toUpperCase()} // ${isMockCtx ? 'MOCK TRANSIT' : 'QUESTION ARCHIVE'}`;
+        const capSubj = subjKey ? subjKey[0].toUpperCase() + subjKey.slice(1) : 'Physics';
+        kickerEl.textContent = isMockCtx ? `${capSubj} · Tests` : capSubj;
     }
 
     const selectedChapters = Array.isArray(AppState.currentChapterSelection) && AppState.currentChapterSelection.length

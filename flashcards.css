@@ -1526,6 +1526,407 @@ html[data-theme="observatory"] #practice-question-list-view[data-fc-subtab="flas
   border-radius: 12px;
 }
 
+/* ── Clean Minimalist Questions Section Override (Matches Cards Calm) ──────── */
+
+html[data-theme="observatory"] #practice-question-list-view.active {
+  font-family: var(--fc-sans) !important;
+  background: var(--fc-bg) !important;
+}
+
+/* Smooth rounded top-rail buttons matching the Questions | Cards pill */
+#practice-question-list-view .qb-back-btn,
+#practice-question-list-view .chapter-rename-inline-btn,
+#practice-question-list-view #mode-buttons-row .mode-text-btn {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 13px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: var(--fc-ink-soft) !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+}
+
+#practice-question-list-view #mode-buttons-row #btn-mode-flow.is-has-pool {
+  background: #f4f2ec !important;
+  border-color: transparent !important;
+  color: #101115 !important;
+  font-weight: 600 !important;
+}
+
+#practice-question-list-view #mode-buttons-row #btn-mode-flow.is-has-pool .mode-count {
+  color: rgba(16, 17, 21, 0.65) !important;
+}
+
+#practice-question-list-view .qb-seg {
+  height: 32px !important;
+  padding: 3px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: rgba(255, 255, 255, 0.045) !important;
+}
+
+#practice-question-list-view .qb-seg-btn {
+  height: 26px !important;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+  color: var(--fc-ink-soft) !important;
+}
+
+#practice-question-list-view .qb-seg-btn.is-active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border: none !important;
+}
+
+#practice-question-list-view .qb-fdot {
+  box-shadow: none !important;
+  width: 6px !important;
+  height: 6px !important;
+}
+#practice-question-list-view .qb-fdot.is-unsolved { background: #8db8e2 !important; }
+#practice-question-list-view .qb-fdot.is-solved   { background: #7ec49b !important; }
+#practice-question-list-view .qb-fdot.is-wrong    { background: #d9a066 !important; }
+
+#practice-question-list-view .qb-fc {
+  font-family: var(--fc-sans) !important;
+  font-size: 11px !important;
+  color: var(--fc-ink-muted) !important;
+}
+
+/* Calm Masthead (no sci-fi laser rules or monospace shouting) */
+#practice-question-list-view .qb-masthead {
+  gap: 4px !important;
+  margin-bottom: 14px !important;
+}
+
+#practice-question-list-view .qb-rule {
+  display: none !important;
+}
+
+#practice-question-list-view .qb-subj-dot {
+  width: 6px !important;
+  height: 6px !important;
+  box-shadow: none !important;
+}
+
+#practice-question-list-view .qb-kicker {
+  font-family: var(--fc-sans) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.02em !important;
+  text-transform: none !important;
+  color: var(--fc-ink-muted) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #question-list-title.qb-title {
+  font-family: var(--fc-sans) !important;
+  font-size: clamp(24px, 3vw, 32px) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em !important;
+  color: var(--fc-ink) !important;
+  text-shadow: none !important;
+}
+
+/* Quiet single-line summary instead of try-hard aerospace ruler HUD */
+html[data-theme="observatory"] #practice-question-list-view #stats-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  margin: 0 0 18px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  gap: 0 !important;
+}
+
+#practice-question-list-view #stats-row svg,
+#practice-question-list-view #stats-row .ret-bar,
+#practice-question-list-view #stats-row .qm-meter {
+  display: none !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readouts {
+  gap: 16px !important;
+  margin: 0 !important;
+  justify-content: flex-start !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout {
+  font-family: var(--fc-sans) !important;
+  font-size: 12.5px !important;
+  letter-spacing: 0 !important;
+  text-transform: lowercase !important;
+  color: var(--fc-ink-muted) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout b {
+  font-family: var(--fc-sans) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  color: var(--fc-ink-soft) !important;
+  margin-right: 4px !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-ok b   { color: #7ec49b !important; }
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-warn b { color: #d9a066 !important; }
+html[data-theme="observatory"] #practice-question-list-view #stats-row .qm-readout.is-crit b { color: #e06c75 !important; }
+
+/* Smooth pill search bar & quiet result count */
+#practice-question-list-view .qb-search-wrap {
+  height: 32px !important;
+}
+
+#practice-question-list-view .qb-search {
+  height: 32px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.045) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 12.5px !important;
+  letter-spacing: 0 !important;
+  color: var(--fc-ink) !important;
+}
+
+#practice-question-list-view .qb-search::placeholder {
+  letter-spacing: 0 !important;
+  color: var(--fc-ink-muted) !important;
+}
+
+#practice-question-list-view .qb-search:focus {
+  border-color: rgba(244, 242, 236, 0.34) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+#practice-question-list-view .qb-result-meta {
+  display: none !important;
+}
+
+/* Smooth Matte Rounded Question Cards — Zero Neon Bars, Zero Inner Box */
+html[data-theme="observatory"] #practice-question-list-view #questions-grid-container {
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
+  gap: 16px !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card {
+  height: 224px !important;
+  padding: 18px 20px 16px !important;
+  border-radius: 20px !important;
+  border: 1px solid var(--fc-card-border) !important;
+  border-left: 1px solid var(--fc-card-border) !important;
+  background: var(--fc-card-front) !important;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 var(--fc-card-sheen) !important;
+  gap: 12px !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="solved"],
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="wrong"],
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="error"],
+html[data-theme="observatory"] #practice-question-list-view .question-card[data-status="unsolved"] {
+  border-left-color: var(--fc-card-border) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #practice-question-list-view .question-card:hover {
+    transform: translateY(-4px) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    background: var(--fc-card-back) !important;
+    box-shadow:
+      0 20px 42px rgba(0, 0, 0, 0.52),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  }
+}
+
+/* Quiet card header: clean number + subtle tier, quiet status pill, hover-only edit/delete */
+html[data-theme="observatory"] #practice-question-list-view .qm-card-id {
+  font-family: var(--fc-sans) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  color: var(--fc-ink-muted) !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+#practice-question-list-view .qb-type-chip {
+  display: none !important;
+}
+
+#practice-question-list-view .qb-tier-chip {
+  font-family: var(--fc-sans) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  color: var(--fc-ink-muted) !important;
+  white-space: nowrap !important;
+}
+
+#practice-question-list-view .qb-tier-chip.is-t5,
+#practice-question-list-view .qb-tier-chip.is-t6,
+#practice-question-list-view .qb-tier-chip.is-t7 {
+  background: rgba(193, 163, 232, 0.12) !important;
+  color: #cbb5eb !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .status-badge {
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: lowercase !important;
+  white-space: nowrap !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .status-solved {
+  color: #7ec49b !important;
+  background: rgba(126, 196, 155, 0.12) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-wrong {
+  color: #d9a066 !important;
+  background: rgba(217, 160, 102, 0.12) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-failed {
+  color: #e06c75 !important;
+  background: rgba(224, 108, 117, 0.12) !important;
+}
+html[data-theme="observatory"] #practice-question-list-view .status-unsolved {
+  color: var(--fc-ink-muted) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .qm-card-edit,
+html[data-theme="observatory"] #practice-question-list-view .card-close-btn {
+  display: none !important;
+  border-radius: 999px !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 11px !important;
+  letter-spacing: 0 !important;
+  text-transform: lowercase !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme="observatory"] #practice-question-list-view .question-card:hover .qm-card-edit,
+  html[data-theme="observatory"] #practice-question-list-view .question-card:hover .card-close-btn {
+    display: inline-flex !important;
+    opacity: 0.78 !important;
+  }
+}
+
+@media (pointer: coarse) {
+  html[data-theme="observatory"] #practice-question-list-view .qm-card-edit,
+  html[data-theme="observatory"] #practice-question-list-view .card-close-btn {
+    display: inline-flex !important;
+    opacity: 0.5 !important;
+  }
+}
+
+/* Remove inner bordered box around question text so prose breathes on the matte card */
+html[data-theme="observatory"] #practice-question-list-view .question-preview-text {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 12px !important;
+  padding: 0 !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-preview-text.is-text {
+  padding: 2px 0 !important;
+}
+
+#practice-question-list-view .qb-text-preview {
+  font-family: var(--fc-sans) !important;
+  font-size: 14px !important;
+  line-height: 1.55 !important;
+  color: var(--fc-ink) !important;
+}
+
+#practice-question-list-view .qb-card-foot {
+  border-top: none !important;
+  padding-top: 2px !important;
+  min-height: 0 !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time {
+  font-family: var(--fc-sans) !important;
+  font-size: 11.5px !important;
+  letter-spacing: 0 !important;
+  color: var(--fc-ink-muted) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .question-card .q-time.is-empty {
+  display: none !important;
+}
+
+#practice-question-list-view .qb-open-hint {
+  display: none !important;
+}
+
+/* Ledger / List mode matching matte rounded pills */
+html[data-theme="observatory"] #practice-question-list-view[data-qb-view="ledger"] .question-card {
+  height: auto !important;
+  border-radius: 16px !important;
+  padding: 12px 16px !important;
+}
+
+/* Calm empty state matching Cards empty state */
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty {
+  border: none !important;
+  background: transparent !important;
+  padding: 56px 24px !important;
+}
+
+#practice-question-list-view .qb-empty-svg,
+#practice-question-list-view .qge-kicker {
+  display: none !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty .qge-title {
+  font-family: var(--fc-serif) !important;
+  font-size: 28px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  color: var(--fc-ink) !important;
+}
+
+html[data-theme="observatory"] #practice-question-list-view .questions-grid-empty .qge-sub {
+  font-family: var(--fc-sans) !important;
+  font-size: 13.5px !important;
+  color: var(--fc-ink-soft) !important;
+}
+
+#practice-question-list-view .qge-cta {
+  height: 36px !important;
+  padding: 0 18px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: #f4f2ec !important;
+  color: #101115 !important;
+  font-family: var(--fc-sans) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
 /* ── Coarse Pointer & Reduced Motion Hardening ────────────────────────────── */
 
 @media (pointer: coarse) {

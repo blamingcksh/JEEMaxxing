@@ -9,8 +9,8 @@
  * ============================================================================ */
 'use strict';
 
-// v213 — Native Apple Pencil auto-ink on Flashcards & iOS hold text-select fix
-const VERSION = 'jeemax-v213';
+// v214 — Calm minimalist matte Questions section matching Flashcards aesthetic
+const VERSION = 'jeemax-v214';
 
 const SHELL = [
   './',

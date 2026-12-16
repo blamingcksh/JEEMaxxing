@@ -605,8 +605,8 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     </div>
                     <div class="qb-top-right">
                         <div class="qb-seg" id="qb-view-seg" role="group" aria-label="Question layout">
-                            <button type="button" class="qb-seg-btn is-active" data-qb-view-btn="grid" aria-pressed="true" onclick="setQuestionBankView('grid')">GRID</button>
-                            <button type="button" class="qb-seg-btn" data-qb-view-btn="ledger" aria-pressed="false" onclick="setQuestionBankView('ledger')">LEDGER</button>
+                            <button type="button" class="qb-seg-btn is-active" data-qb-view-btn="grid" aria-pressed="true" onclick="setQuestionBankView('grid')">Grid</button>
+                            <button type="button" class="qb-seg-btn" data-qb-view-btn="ledger" aria-pressed="false" onclick="setQuestionBankView('ledger')">List</button>
                         </div>
                         <div id="mode-buttons-row" class="mode-buttons-row"></div>
                     </div>
@@ -616,7 +616,7 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                         <div class="qb-kicker-row">
                             <span class="qb-rule" aria-hidden="true"></span>
                             <span class="qb-subj-dot is-p" id="qb-subj-dot" aria-hidden="true"></span>
-                            <span class="qb-kicker" id="qb-subject-kicker">PHYSICS // QUESTION ARCHIVE</span>
+                            <span class="qb-kicker" id="qb-subject-kicker">Physics</span>
                             <span class="qb-rule" aria-hidden="true"></span>
                         </div>
                         <h2 id="question-list-title" class="qb-title">All Questions</h2>
@@ -625,20 +625,20 @@ try{(function(){var _s=(window.navigator&&window.navigator.standalone===true);tr
                     <div class="qb-command-bar">
                         <select id="question-filter" class="pomo-select filter-select qb-filter-native" onchange="applyFilter()" aria-label="Filter questions">
                             <option value="all">All</option>
-                            <option value="unsolved">Untouched</option>
-                            <option value="solved">Verified</option>
+                            <option value="unsolved">New</option>
+                            <option value="solved">Solved</option>
                             <option value="wrong">Flagged</option>
                         </select>
                         <div class="qb-seg qb-filter-seg" id="qb-filter-seg" role="group" aria-label="Filter questions by status">
-                            <button type="button" class="qb-seg-btn is-active" data-qb-filter="all" aria-pressed="true" onclick="setQuestionFilter('all')">ALL <span class="qb-fc" id="qb-fc-all">0</span></button>
-                            <button type="button" class="qb-seg-btn" data-qb-filter="unsolved" aria-pressed="false" onclick="setQuestionFilter('unsolved')"><span class="qb-fdot is-unsolved" aria-hidden="true"></span>UNTOUCHED <span class="qb-fc" id="qb-fc-unsolved">0</span></button>
-                            <button type="button" class="qb-seg-btn" data-qb-filter="solved" aria-pressed="false" onclick="setQuestionFilter('solved')"><span class="qb-fdot is-solved" aria-hidden="true"></span>VERIFIED <span class="qb-fc" id="qb-fc-solved">0</span></button>
-                            <button type="button" class="qb-seg-btn" data-qb-filter="wrong" aria-pressed="false" onclick="setQuestionFilter('wrong')"><span class="qb-fdot is-wrong" aria-hidden="true"></span>FLAGGED <span class="qb-fc" id="qb-fc-wrong">0</span></button>
+                            <button type="button" class="qb-seg-btn is-active" data-qb-filter="all" aria-pressed="true" onclick="setQuestionFilter('all')">All <span class="qb-fc" id="qb-fc-all">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="unsolved" aria-pressed="false" onclick="setQuestionFilter('unsolved')"><span class="qb-fdot is-unsolved" aria-hidden="true"></span>New <span class="qb-fc" id="qb-fc-unsolved">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="solved" aria-pressed="false" onclick="setQuestionFilter('solved')"><span class="qb-fdot is-solved" aria-hidden="true"></span>Solved <span class="qb-fc" id="qb-fc-solved">0</span></button>
+                            <button type="button" class="qb-seg-btn" data-qb-filter="wrong" aria-pressed="false" onclick="setQuestionFilter('wrong')"><span class="qb-fdot is-wrong" aria-hidden="true"></span>Flagged <span class="qb-fc" id="qb-fc-wrong">0</span></button>
                         </div>
                         <div class="qb-search-cluster">
                             <div class="qb-search-wrap">
                                 <span class="qb-search-icon" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.8"/><path d="M11 11l3 3"/></svg></span>
-                                <input id="qb-search-input" class="qb-search" type="text" placeholder="LOCATE PLATE, TAG, TIER… (/)" oninput="setQuestionBankSearch(this.value)" autocomplete="off" aria-label="Search questions in this chapter">
+                                <input id="qb-search-input" class="qb-search" type="text" placeholder="Search questions…" oninput="setQuestionBankSearch(this.value)" autocomplete="off" aria-label="Search questions in this chapter">
                                 <button id="qb-search-clear" class="qb-search-clear" type="button" onclick="clearQuestionBankSearch()" aria-label="Clear search" hidden>✕</button>
                             </div>
                             <span id="qb-result-meta" class="qb-result-meta" aria-live="polite"></span>

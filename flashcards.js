@@ -367,12 +367,13 @@ export function setChapterSubTab(tab) {
 
     if (qView) qView.setAttribute('data-fc-subtab', next);
 
+    const capSubj = subject[0].toUpperCase() + subject.slice(1);
     if (next === 'flashcards') {
         if (fcStage) {
             fcStage.hidden = false;
             fcStage.setAttribute('data-fc-subject', subject);
         }
-        if (kicker) kicker.textContent = `${subject.toUpperCase()} · DECK`;
+        if (kicker) kicker.textContent = `${capSubj} · Cards`;
         if (titleEl && chapter) {
             if (!titleEl.dataset.qbOrigTitle) titleEl.dataset.qbOrigTitle = titleEl.textContent;
             titleEl.textContent = chapter;
@@ -380,7 +381,7 @@ export function setChapterSubTab(tab) {
         renderChapterDeck();
     } else {
         if (fcStage) fcStage.hidden = true;
-        if (kicker) kicker.textContent = `${subject.toUpperCase()} // QUESTION ARCHIVE`;
+        if (kicker) kicker.textContent = capSubj;
         if (titleEl && titleEl.dataset.qbOrigTitle) {
             titleEl.textContent = titleEl.dataset.qbOrigTitle;
             delete titleEl.dataset.qbOrigTitle;
