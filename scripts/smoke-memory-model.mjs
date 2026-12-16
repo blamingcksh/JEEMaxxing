@@ -9,6 +9,9 @@ import {
     chapterMemoryStats,
     weightedRetention,
     hasReviewRecord,
+    isLeech,
+    computeCalibrationMetrics,
+    optimizeFsrsParams,
     FSRS_PARAMS,
     MEMORY_MODEL_VERSION,
 } from '../memory.js';
@@ -139,6 +142,71 @@ ok(currentRetrievability({ stability: NaN, currentInterval: 'x', lastReviewedAt:
 const nanQ = { stability: NaN, difficultyD: NaN, lastReviewedAt: new Date().toISOString() };
 updateMemoryOnReview(nanQ, { correct: true });
 ok(isFinite(nanQ.stability) && isFinite(nanQ.difficultyD), 'update heals NaN state into finite values');
+
+// ── 8. FSRS-5/6 real-world growth, rating separation, nowMs & lapse bound ──
+console.log('[8] FSRS-5/6 trajectories & invariants');
+{
+    const baseMs = new Date('2026-01-01T12:00:00Z').getTime();
+    const cardGood = {};
+    let t = baseMs;
+    for (let i = 0; i < 6; i++) {
+        updateMemoryOnReview(cardGood, { rating: 3, nowMs: t });
+        cardGood.lastReviewedAt = new Date(t).toISOString();
+        t += cardGood.stability * 86400000;
+    }
+    ok(cardGood.stability > 100, '6 on-time Good reviews expand stability past 100d (got ' + cardGood.stability.toFixed(1) + 'd)');
+
+    // Rating monotonicity on a reviewed card at R=0.90
+    const mkReviewed = () => ({ stability: 5, difficultyD: 5, reps: 2, lapses: 0, lastReviewedAt: new Date(baseMs - 5 * 86400000).toISOString() });
+    const rAgain = mkReviewed(), rHard = mkReviewed(), rGood = mkReviewed(), rEasy = mkReviewed();
+    updateMemoryOnReview(rAgain, { rating: 1, nowMs: baseMs });
+    updateMemoryOnReview(rHard,  { rating: 2, nowMs: baseMs });
+    updateMemoryOnReview(rGood,  { rating: 3, nowMs: baseMs });
+    updateMemoryOnReview(rEasy,  { rating: 4, nowMs: baseMs });
+    ok(rAgain.stability < rHard.stability && rHard.stability < rGood.stability && rGood.stability < rEasy.stability,
+        'rating monotonicity: S(Again) < S(Hard) < S(Good) < S(Easy)');
+    ok(rEasy.difficultyD < rGood.difficultyD && rGood.difficultyD < rHard.difficultyD && rHard.difficultyD < rAgain.difficultyD,
+        'difficulty monotonicity: D(Easy) < D(Good) < D(Hard) < D(Again)');
+
+    // Lapse never increases stability even at low R
+    const lowS = { stability: 0.8, difficultyD: 2, reps: 2, lapses: 0, lastReviewedAt: new Date(baseMs - 30 * 86400000).toISOString() };
+    updateMemoryOnReview(lowS, { rating: 1, nowMs: baseMs });
+    ok(lowS.stability <= 0.8, 'lapse strictly bounded ≤ pre-lapse stability');
+}
+
+// ── 9. Leech detection, calibration metrics & personal optimizer ──
+console.log('[9] leeches, calibration & optimizer');
+ok(isLeech({ lapses: 0, reps: 5, stability: 15 }).isLeech === false, 'healthy item is not a leech');
+ok(isLeech({ lapses: 3, reps: 5, stability: 2.0 }).severity === 'watch', '3 lapses triggers watch');
+ok(isLeech({ lapses: 6, reps: 8, stability: 0.8 }).isLeech === true, '6 lapses with low S flagged as leech');
+{
+    const calItems = [
+        { historyLogs: [{ rBefore: 0.9, result: 'correct' }, { rBefore: 0.9, result: 'correct' }, { rBefore: 0.2, result: 'wrong' }] },
+    ];
+    const cal = computeCalibrationMetrics(calItems);
+    ok(cal.count === 3 && cal.logLoss < 0.25 && cal.brier < 0.05, 'calibration metrics compute logLoss/brier/ece');
+
+    // Optimizer refuses tiny sample safely
+    const smallOpt = optimizeFsrsParams(calItems, { minTransitions: 60 });
+    ok(smallOpt.ok === false, 'optimizer refuses undersized dataset safely');
+
+    // Optimizer lowers log-loss on a synthetic fast-forgetting user (80 transitions)
+    const synth = [];
+    const t0 = new Date('2026-01-01T00:00:00Z').getTime();
+    for (let i = 0; i < 20; i++) {
+        synth.push({
+            historyLogs: [
+                { timestamp: new Date(t0).toISOString(), rating: 3, result: 'correct' },
+                { timestamp: new Date(t0 + 2 * 86400000).toISOString(), rating: 3, result: 'correct' },
+                { timestamp: new Date(t0 + 7 * 86400000).toISOString(), rating: 1, result: 'wrong' },
+                { timestamp: new Date(t0 + 9 * 86400000).toISOString(), rating: 3, result: 'correct' },
+                { timestamp: new Date(t0 + 16 * 86400000).toISOString(), rating: 1, result: 'wrong' },
+            ],
+        });
+    }
+    const opt = optimizeFsrsParams(synth, { minTransitions: 40 });
+    ok(opt.ok === true && opt.lossAfter <= opt.lossBefore, 'personal FSRS optimizer improves or matches log-loss');
+}
 
 console.log('');
 if (failures > 0) { console.error(failures + ' property test(s) FAILED'); process.exit(1); }

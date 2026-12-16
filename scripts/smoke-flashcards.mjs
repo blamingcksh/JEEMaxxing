@@ -234,6 +234,30 @@ test('FSRS v2 interval preview, grading, queue builder, and schedule map work ac
     const sched = buildFlashcardScheduleMap([card], '2026-12-19', later);
     assert.equal(sched.overdueCount, 1);
     assert.equal(sched.dueTodayCount, 1);
+
+    // FSRS-5 multi-rep expansion + telemetry + CNS throttling + sibling interleaving
+    const cExp = { id: 'f-exp', subject: 'physics', chapter: 'Optics', type: 'basic', front: 'Q', back: 'A' };
+    let t = now;
+    for (let i = 0; i < 6; i++) {
+        const g = gradeFlashcard(cExp, 3, { nowMs: t });
+        t += g.intervalDays * 86400000;
+    }
+    assert.ok(cExp.stability > 100, `Expected >100d stability after 6 Good reps, got ${cExp.stability}`);
+    assert.ok(typeof cExp.historyLogs[cExp.historyLogs.length - 1].rBefore === 'number');
+
+    // Immediate same-day preview still strictly monotonic (Again < Hard < Good < Easy)
+    const sameDayPrev = previewCardIntervals(cExp, t - 1000);
+    assert.ok(sameDayPrev[1].days < sameDayPrev[2].days && sameDayPrev[2].days < sameDayPrev[3].days && sameDayPrev[3].days < sameDayPrev[4].days);
+
+    // CNS fatigue throttling stops new cards at cnsLoad >= 0.90
+    const freshDeck = Array.from({ length: 10 }, (_, i) => ({
+        id: 'n' + i, subject: 'physics', chapter: 'Optics', subtopic: i < 5 ? 'A' : 'B', type: 'basic', front: 'Q' + i, back: 'A' + i,
+    }));
+    const friedQueue = buildStudyQueue(freshDeck, { mode: 'fsrs', subject: 'physics', chapter: 'Optics', newCap: 10, cnsLoad: 0.95, nowMs: now });
+    assert.equal(friedQueue.length, 0);
+    const freshQueue = buildStudyQueue(freshDeck, { mode: 'fsrs', subject: 'physics', chapter: 'Optics', newCap: 6, cnsLoad: 0.2, nowMs: now });
+    assert.equal(freshQueue.length, 6);
+    assert.notEqual(freshQueue[0].subtopic, freshQueue[1].subtopic);
 });
 
 test('Cloze parser and Quick-Check evaluators handle MCQ, multi-MCQ, TF, numeric, and symbolic', () => {

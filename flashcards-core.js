@@ -13,7 +13,19 @@ import {
     retrievabilityAt,
     updateMemoryOnReview,
     hasReviewRecord,
+    isLeech,
+    computeCalibrationMetrics,
+    optimizeFsrsParams,
 } from './memory.js';
+import {
+    targetRFor,
+    intervalForTargetR,
+    fuzzIntervalDays,
+    clampIntervalForExam,
+    backlogRescuePriority,
+    interleaveAndBurySiblings,
+    buildDailyLoadMap,
+} from './cortex.js';
 
 const MS_PER_DAY = 86400000;
 const MS_PER_HOUR = 3600000;
@@ -1465,15 +1477,14 @@ export function applyFlashcardImport(existingCards, diffPlan, mode = 'merge') {
     return { cards: next, addedCount, updatedCount, skippedCount };
 }
 
-// ── FSRS v2 Scheduling Wrapper (Built Directly on memory.js) ─────────────────
+// ── FSRS-5/6 + Cortex v4 Scheduling Wrapper (Built on memory.js + cortex.js) ─
 
-// Rating mapping to memory.js performanceQ [0..5] + interval multipliers:
-// 1 = Again (lapse), 2 = Hard, 3 = Good, 4 = Easy
+// Rating mapping: 1 = Again (lapse), 2 = Hard, 3 = Good, 4 = Easy
 const RATING_SPEC = {
-    1: { key: 'again', label: 'Again', correct: false, performanceQ: 1, intervalScale: 0.35 },
-    2: { key: 'hard',  label: 'Hard',  correct: true,  performanceQ: 2.5, intervalScale: 0.72 },
-    3: { key: 'good',  label: 'Good',  correct: true,  performanceQ: 4.0, intervalScale: 1.0 },
-    4: { key: 'easy',  label: 'Easy',  correct: true,  performanceQ: 5.0, intervalScale: 1.35 },
+    1: { key: 'again', label: 'Again', correct: false, performanceQ: 1.0 },
+    2: { key: 'hard',  label: 'Hard',  correct: true,  performanceQ: 2.3 },
+    3: { key: 'good',  label: 'Good',  correct: true,  performanceQ: 3.9 },
+    4: { key: 'easy',  label: 'Easy',  correct: true,  performanceQ: 5.0 },
 };
 
 export function getCardDueState(card, nowMs = Date.now()) {
@@ -1486,6 +1497,7 @@ export function getCardDueState(card, nowMs = Date.now()) {
             isDue: false,
             isNew: true,
             isLapsed: false,
+            leech: { isLeech: false, severity: 'none', lapses: 0, reps: 0, lapseRate: 0, reason: null },
         };
     }
     const mem = hydrateMemory(card);
@@ -1498,6 +1510,7 @@ export function getCardDueState(card, nowMs = Date.now()) {
     const diffMs = nowMs - dueAtMs;
     const overdueDays = Math.max(0, diffMs / MS_PER_DAY);
     const isLapsed = (mem.lapses || 0) > 0 && (r < 0.75 || mem.stability <= 1.2);
+    const leech = isLeech(card);
     let status = 'scheduled';
     if (diffMs >= 0 || r < 0.88) status = 'due';
     else if (dueAtMs - nowMs <= MS_PER_DAY) status = 'soon';
@@ -1510,6 +1523,7 @@ export function getCardDueState(card, nowMs = Date.now()) {
         isDue: status === 'due',
         isNew: false,
         isLapsed,
+        leech,
     };
 }
 
@@ -1528,9 +1542,11 @@ export function formatIntervalCompact(days) {
     return `${(d / 365).toFixed(1).replace(/\.0$/, '')}y`;
 }
 
-function _computeNextIntervalDays(card, rating, nowMs) {
+function _computeRawIntervalForRating(card, rating, nowMs, opts = {}) {
     const spec = RATING_SPEC[rating] || RATING_SPEC[3];
     const clone = {
+        chapter: card.chapter,
+        subject: card.subject,
         stability: card.stability,
         difficultyD: card.difficultyD,
         reps: card.reps,
@@ -1540,34 +1556,73 @@ function _computeNextIntervalDays(card, rating, nowMs) {
     };
     const isBrandNew = !hasReviewRecord(clone);
 
-    if (isBrandNew) {
-        // First-ever review anchor intervals grounded in FSRS initial stability
-        const initDays = { 1: 10 / 1440, 2: 0.5, 3: 1.5, 4: 4.0 }[rating] ?? 1.5;
-        clone.stability = Math.max(FSRS_PARAMS.MIN_STABILITY, initDays);
-        clone.difficultyD = { 1: 6.5, 2: 5.2, 3: 4.0, 4: 2.6 }[rating] ?? 4.0;
-        clone.reps = 1;
-        clone.lapses = spec.correct ? 0 : 1;
-        return { intervalDays: initDays, nextMem: clone };
-    }
+    const upd = updateMemoryOnReview(clone, {
+        rating,
+        correct: spec.correct,
+        nowMs,
+        isFirstReview: isBrandNew,
+        params: opts.params || null,
+    });
 
-    updateMemoryOnReview(clone, { correct: spec.correct, performanceQ: spec.performanceQ });
+    const targetR = targetRFor(card, {
+        nowMs,
+        examDateMs: opts.examDateMs,
+        chapterWeight: opts.chapterWeight,
+    });
+
     let intervalDays;
     if (!spec.correct) {
-        // Again: short relearning step (10m–12h depending on prior stability)
-        intervalDays = Math.min(0.5, Math.max(10 / 1440, clone.stability * 0.12));
+        // Again: short intra-session relearning step (10m–4h) while FSRS-5
+        // sets the underlying post-lapse stability on clone.stability.
+        intervalDays = isBrandNew
+            ? (10 / 1440)
+            : Math.min(4 / 24, Math.max(10 / 1440, (10 / 1440) + clone.stability * 0.02));
     } else {
-        intervalDays = Math.max(0.25, clone.stability * spec.intervalScale);
-        // Ensure strict monotonicity Hard < Good < Easy on reviewed cards
-        if (rating === 2) intervalDays = Math.max(0.25, Math.min(intervalDays, clone.stability * 0.85));
-        if (rating === 4) intervalDays = Math.max(clone.stability * 1.25, intervalDays + 0.5);
+        intervalDays = intervalForTargetR(clone.stability, targetR);
+        // On same-day reviews where Δt ≈ 0, guarantee clean spacing steps
+        if (!isBrandNew && rating === 2) {
+            intervalDays = Math.max(0.25, Math.min(intervalDays, Math.max(0.5, clone.stability * 0.85)));
+        }
+        if (opts.clampToExam !== false && Number.isFinite(opts.examDateMs)) {
+            intervalDays = clampIntervalForExam(intervalDays, clone, {
+                nowMs,
+                examDateMs: opts.examDateMs,
+                chapterWeight: opts.chapterWeight,
+            });
+        }
     }
-    return { intervalDays, nextMem: clone };
+    return { intervalDays, nextMem: clone, updateResult: upd };
 }
 
-export function previewCardIntervals(card, nowMs = Date.now()) {
+function _computeNextIntervalDays(card, rating, nowMs, opts = {}) {
+    // Compute Hard/Good/Easy baselines when needed to guarantee strict
+    // monotonic intervals (Again < Hard < Good < Easy) even on immediate
+    // same-day previews.
+    const res = _computeRawIntervalForRating(card, rating, nowMs, opts);
+    if (rating === 3 || rating === 4) {
+        const hard = _computeRawIntervalForRating(card, 2, nowMs, opts);
+        if (rating === 3) {
+            res.intervalDays = Math.max(res.intervalDays, hard.intervalDays * 1.25);
+        } else {
+            const good = _computeRawIntervalForRating(card, 3, nowMs, opts);
+            const goodMin = Math.max(good.intervalDays, hard.intervalDays * 1.25);
+            res.intervalDays = Math.max(res.intervalDays, goodMin * 1.3);
+        }
+    }
+    if (opts.fuzz === true && rating >= 2 && res.intervalDays >= 2.5) {
+        res.intervalDays = fuzzIntervalDays(res.intervalDays, {
+            nowMs,
+            dailyLoadMap: opts.dailyLoadMap,
+            rng: opts.rng,
+        });
+    }
+    return res;
+}
+
+export function previewCardIntervals(card, nowMs = Date.now(), opts = {}) {
     const out = {};
     for (const r of [1, 2, 3, 4]) {
-        const { intervalDays } = _computeNextIntervalDays(card, r, nowMs);
+        const { intervalDays } = _computeNextIntervalDays(card, r, nowMs, { ...opts, fuzz: false });
         out[r] = {
             rating: r,
             key: RATING_SPEC[r].key,
@@ -1579,11 +1634,29 @@ export function previewCardIntervals(card, nowMs = Date.now()) {
     return out;
 }
 
-export function gradeFlashcard(card, rating, { responseMs = 0, confidence = null, nowMs = Date.now() } = {}) {
+export function gradeFlashcard(card, rating, {
+    responseMs = 0,
+    confidence = null,
+    nowMs = Date.now(),
+    examDateMs = NaN,
+    chapterWeight = null,
+    dailyLoadMap = null,
+    fuzz = false,
+    clampToExam = true,
+    params = null,
+} = {}) {
     const rNum = [1, 2, 3, 4].includes(Number(rating)) ? Number(rating) : 3;
     const spec = RATING_SPEC[rNum];
-    const { intervalDays, nextMem } = _computeNextIntervalDays(card, rNum, nowMs);
+    const prevS = hasReviewRecord(card) ? hydrateMemory(card).stability : 0;
     const prevR = hasReviewRecord(card) ? retrievabilityAt(card, nowMs) : 1;
+    const { intervalDays, nextMem } = _computeNextIntervalDays(card, rNum, nowMs, {
+        examDateMs,
+        chapterWeight,
+        dailyLoadMap,
+        fuzz: Boolean(fuzz || dailyLoadMap instanceof Map),
+        clampToExam,
+        params,
+    });
 
     card.stability = nextMem.stability;
     card.difficultyD = nextMem.difficultyD;
@@ -1601,16 +1674,24 @@ export function gradeFlashcard(card, rating, { responseMs = 0, confidence = null
         responseMs: Math.max(0, Math.round(Number(responseMs) || 0)),
         confidence: confidence || null,
         intervalDays: Number(intervalDays.toFixed(3)),
+        rBefore: Math.round(prevR * 1000) / 1000,
+        sBefore: Math.round(prevS * 100) / 100,
+        sAfter: Math.round(card.stability * 100) / 100,
+        dAfter: Math.round(card.difficultyD * 100) / 100,
     });
     if (card.historyLogs.length > 50) card.historyLogs = card.historyLogs.slice(-50);
 
+    const leech = isLeech(card);
     return {
         rating: rNum,
         correct: spec.correct,
         rBefore: prevR,
+        stabilityAfter: card.stability,
+        difficultyAfter: card.difficultyD,
         intervalDays,
         intervalText: formatIntervalCompact(intervalDays),
         dueAt: card.dueAt,
+        leech,
     };
 }
 
@@ -1625,6 +1706,11 @@ export function buildStudyQueue(cards, {
     cardType = 'all',
     newCap = 20,
     nowMs = Date.now(),
+    examDateMs = NaN,
+    chapterWeight = null,
+    cortexCtx = null,
+    cnsLoad = null,
+    interleave = true,
 } = {}) {
     const subjFilter = subject && subject !== 'all' ? normalizeSubject(subject) : null;
     const chFilter = chapter ? normalizeChapterKey(chapter) : null;
@@ -1647,35 +1733,58 @@ export function buildStudyQueue(cards, {
             const j = Math.floor(Math.random() * (i + 1));
             [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
         }
-        return shuffled;
+        return interleave ? interleaveAndBurySiblings(shuffled) : shuffled;
     }
 
     if (mode === 'weak') {
-        return pool
+        const weak = pool
             .map(c => ({ c, st: getCardDueState(c, nowMs) }))
-            .filter(x => !x.st.isNew && (x.st.isLapsed || x.st.retrievability < 0.85 || (x.c.lapses || 0) > 0))
-            .sort((a, b) => a.st.retrievability - b.st.retrievability || (b.c.lapses || 0) - (a.c.lapses || 0))
+            .filter(x => !x.st.isNew && (x.st.isLapsed || x.st.leech.isLeech || x.st.retrievability < 0.85 || (x.c.lapses || 0) > 0))
+            .sort((a, b) => (b.st.leech.isLeech ? 1 : 0) - (a.st.leech.isLeech ? 1 : 0)
+                || a.st.retrievability - b.st.retrievability
+                || (b.c.lapses || 0) - (a.c.lapses || 0))
             .map(x => x.c);
+        return interleave ? interleaveAndBurySiblings(weak) : weak;
     }
 
-    // Default 'fsrs': all due cards (most urgent / lowest retrievability first) + up to newCap new cards
+    // Default 'fsrs': backlog-rescue + Cortex-aware ordering + sibling interleaving
+    // + CNS-load new-card throttling when fatigued.
+    const prioCtx = {
+        ...(cortexCtx || {}),
+        nowMs,
+        examDateMs: Number.isFinite(examDateMs) ? examDateMs : (cortexCtx && cortexCtx.examDateMs),
+        chapterWeight: typeof chapterWeight === 'function' ? chapterWeight : (cortexCtx && cortexCtx.chapterWeight),
+    };
+
     const due = [];
     const fresh = [];
     for (const c of pool) {
         const st = getCardDueState(c, nowMs);
         if (st.isNew) fresh.push(c);
-        else if (st.isDue) due.push({ c, st });
+        else if (st.isDue) due.push({ c, st, p: backlogRescuePriority(c, prioCtx) });
     }
-    due.sort((a, b) => a.st.retrievability - b.st.retrievability || b.st.overdueDays - a.st.overdueDays);
-    const cap = Math.max(0, Number.isFinite(Number(newCap)) ? Number(newCap) : 20);
-    return [...due.map(x => x.c), ...fresh.slice(0, cap)];
+    due.sort((a, b) => b.p - a.p || b.st.overdueDays - a.st.overdueDays);
+
+    let cap = Math.max(0, Number.isFinite(Number(newCap)) ? Number(newCap) : 20);
+    if (cnsLoad !== null && cnsLoad !== undefined && Number.isFinite(Number(cnsLoad))) {
+        const load = Number(cnsLoad);
+        if (load >= 0.90) cap = 0;
+        else if (load >= 0.75) cap = Math.round(cap * 0.25);
+        else if (load > 0.55) cap = Math.round(cap * 0.60);
+    }
+
+    const orderedDue = interleave ? interleaveAndBurySiblings(due.map(x => x.c)) : due.map(x => x.c);
+    const orderedFresh = interleave ? interleaveAndBurySiblings(fresh.slice(0, cap)) : fresh.slice(0, cap);
+    return [...orderedDue, ...orderedFresh];
 }
+
+export { isLeech, computeCalibrationMetrics, optimizeFsrsParams, buildDailyLoadMap };
 
 export function computeChapterFlashcardStats(cards, subject, chapter, nowMs = Date.now()) {
     const subj = normalizeSubject(subject);
     const chKey = normalizeChapterKey(chapter);
-    let total = 0, due = 0, newCount = 0, lapsed = 0, mastered = 0;
-    let recallSum = 0, reviewedCount = 0;
+    let total = 0, due = 0, newCount = 0, lapsed = 0, mastered = 0, leechCount = 0;
+    let recallSum = 0, stabilitySum = 0, reviewedCount = 0;
     let nextDueAt = Infinity;
 
     for (const c of (cards || [])) {
@@ -1687,8 +1796,10 @@ export function computeChapterFlashcardStats(cards, subject, chapter, nowMs = Da
         } else {
             reviewedCount++;
             recallSum += st.retrievability;
+            stabilitySum += hydrateMemory(c).stability;
             if (st.isDue) due++;
             if (st.isLapsed) lapsed++;
+            if (st.leech && st.leech.isLeech) leechCount++;
             if ((c.stability || 0) >= 14 && st.retrievability >= 0.85) mastered++;
             if (st.dueAtMs < nextDueAt) nextDueAt = st.dueAtMs;
         }
@@ -1699,8 +1810,10 @@ export function computeChapterFlashcardStats(cards, subject, chapter, nowMs = Da
         due,
         newCount,
         lapsed,
+        leechCount,
         mastered,
         avgRecall: reviewedCount > 0 ? Math.round((recallSum / reviewedCount) * 100) : null,
+        avgStability: reviewedCount > 0 ? Math.round((stabilitySum / reviewedCount) * 10) / 10 : null,
         nextDueAt: Number.isFinite(nextDueAt) ? nextDueAt : null,
     };
 }

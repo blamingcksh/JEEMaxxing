@@ -38,12 +38,99 @@ import {
     buildFlashcardScheduleMap,
     checkQuickAnswer,
     checkClozeInput,
+    isLeech,
+    buildDailyLoadMap,
 } from './flashcards-core.js';
+import { getChapterWeight } from './chapter-weights.js';
+import {
+    buildTagInventory,
+    computeTagProfiles,
+    collectLapseEvents,
+} from './cortex.js';
 import {
     smilesPlaceholderHtml,
     hydrateSmilesDiagrams,
     renderCustomChemSvg,
 } from './chem-render.js';
+
+// ── Live SR Context Helpers (Cortex + Exam Date + CNS Load + Calendar Balance) ─
+
+function _getExamDateMsSafe() {
+    try {
+        const raw = AppState.examDate;
+        if (!raw) return NaN;
+        const t = new Date(raw).getTime();
+        return Number.isFinite(t) ? t : NaN;
+    } catch (_) { return NaN; }
+}
+
+function _getChapterWeightSafe(chapter) {
+    try {
+        return getChapterWeight(chapter, {
+            overrides: AppState.userChapterWeights,
+            ai: AppState.chapterWeights,
+        });
+    } catch (_) { return 0.5; }
+}
+
+function _getCnsLoadSafe(subject) {
+    try {
+        const cns = typeof window !== 'undefined' ? window.CNSLoad : null;
+        if (!cns) return null;
+        if (subject && subject !== 'all' && typeof cns.getLastCnsReading === 'function') {
+            const v = cns.getLastCnsReading(normalizeSubject(subject));
+            return Number.isFinite(v) ? v : null;
+        }
+        if (typeof cns.getMaxCnsReading === 'function') {
+            const v = cns.getMaxCnsReading();
+            return Number.isFinite(v) ? v : null;
+        }
+    } catch (_) {}
+    return null;
+}
+
+function _getFlashcardCortexCtx(nowMs = Date.now()) {
+    try {
+        const bank = Array.isArray(AppState.questionBank) ? AppState.questionBank : [];
+        const cards = getAllCards();
+        const combined = bank.length ? [...bank, ...cards] : cards;
+        const inventory = buildTagInventory(combined);
+        const { profiles } = computeTagProfiles(combined, { nowMs });
+        const lapseEvents = collectLapseEvents(combined, { nowMs });
+        return {
+            nowMs,
+            examDateMs: _getExamDateMsSafe(),
+            chapterWeight: _getChapterWeightSafe,
+            inventory,
+            profiles,
+            lapseEvents,
+        };
+    } catch (_) {
+        return {
+            nowMs,
+            examDateMs: _getExamDateMsSafe(),
+            chapterWeight: _getChapterWeightSafe,
+        };
+    }
+}
+
+function _getLiveSchedulingOpts(nowMs = Date.now(), { withLoadMap = false } = {}) {
+    const opts = {
+        nowMs,
+        examDateMs: _getExamDateMsSafe(),
+        chapterWeight: _getChapterWeightSafe,
+        clampToExam: true,
+    };
+    if (withLoadMap) {
+        const items = [
+            ...getAllCards(),
+            ...(Array.isArray(AppState.questionBank) ? AppState.questionBank : []),
+        ];
+        opts.dailyLoadMap = buildDailyLoadMap(items, nowMs);
+        opts.fuzz = true;
+    }
+    return opts;
+}
 
 // ── Constants & Gem Prompt ───────────────────────────────────────────────────
 
@@ -632,7 +719,16 @@ function bindChapterDeckEvents(container, filtered, subject, chapter) {
         if (actBtn) {
             const act = actBtn.getAttribute('data-fc-act');
             if (act === 'study-fsrs') {
-                const q = buildStudyQueue(getAllCards(), { mode: 'fsrs', subject, chapter, newCap: UI.newCap });
+                const nowMs = Date.now();
+                const q = buildStudyQueue(getAllCards(), {
+                    mode: 'fsrs',
+                    subject,
+                    chapter,
+                    newCap: UI.newCap,
+                    nowMs,
+                    cortexCtx: _getFlashcardCortexCtx(nowMs),
+                    cnsLoad: _getCnsLoadSafe(subject),
+                });
                 if (!q.length) return toast('All caught up!');
                 openReviewStage(q, { title: chapter, subject, chapter });
             } else if (act === 'study-cram') {
@@ -786,6 +882,7 @@ export function openReviewStage(queue, opts = {}) {
         blitzLimit: 15,
         cardStartMs: Date.now(),
         sessionSecs: 0,
+        requeueCounts: new Map(),
         results: { 1: 0, 2: 0, 3: 0, 4: 0, lapsedCards: [] },
         finished: false,
         timerHandle: null,
@@ -897,11 +994,28 @@ async function submitStageGrade(rating, swipeDir = null) {
     studySecs[subj] = (Number(studySecs[subj]) || 0) + creditSecs;
     try { window.Heartbeat && typeof window.Heartbeat.touchActivity === 'function' && window.Heartbeat.touchActivity(); } catch (_) {}
 
-    gradeFlashcard(card, rating, { responseMs: elapsedMs });
+    const nowMs = Date.now();
+    const gradeRes = gradeFlashcard(card, rating, {
+        responseMs: elapsedMs,
+        ..._getLiveSchedulingOpts(nowMs, { withLoadMap: true }),
+    });
 
     st.results[rating] = (st.results[rating] || 0) + 1;
     if (rating === 1) {
         if (!st.results.lapsedCards.some(c => c.id === card.id)) st.results.lapsedCards.push(card);
+        // True intra-session relearning loop: re-insert missed card 3–4 slots
+        // ahead (capped at 3 retries per card) so it's actively re-tested now.
+        const rqMap = st.requeueCounts instanceof Map ? st.requeueCounts : (st.requeueCounts = new Map());
+        const prevRetries = rqMap.get(card.id) || 0;
+        const maxRetries = st.queue.length <= 2 ? 1 : 3;
+        if (prevRetries < maxRetries) {
+            const insertAt = Math.min(st.queue.length, st.index + 4);
+            st.queue.splice(insertAt, 0, card);
+            rqMap.set(card.id, prevRetries + 1);
+        }
+        if (gradeRes && gradeRes.leech && gradeRes.leech.isLeech) {
+            toast(`Leech (${gradeRes.leech.lapses} lapses) — hold card to edit or simplify`);
+        }
         playTick('again');
     } else {
         playTick('good');
@@ -944,6 +1058,7 @@ function renderStage() {
                 <span class="fc-stage-chapter">${esc(card.chapter || st.title)}</span>
             </div>
             <div class="fc-stage-top-r">
+                ${(() => { const lk = isLeech(card); return lk && lk.isLeech ? `<span class="fc-stage-counter" style="color:var(--fc-again);" title="${esc(lk.reason || 'Chronic leech')}">Leech · ${lk.lapses}L</span>` : ''; })()}
                 ${st.blitzMode ? `<span class="fc-stage-counter" id="fc-stage-blitz-pill" style="color:var(--fc-hard);">${st.blitzLimit}s</span>` : ''}
                 <span class="fc-stage-counter">${st.index + 1} / ${st.queue.length}</span>
             </div>
@@ -993,7 +1108,8 @@ function renderStageDock(card) {
     const dock = document.getElementById('fc-stage-dock');
     if (!st || !dock || !card) return;
 
-    const intervals = previewCardIntervals(card);
+    const nowMs = Date.now();
+    const intervals = previewCardIntervals(card, nowMs, _getLiveSchedulingOpts(nowMs, { withLoadMap: false }));
     const hints = Array.isArray(card.hints) ? card.hints : [];
     const hasMoreHints = st.hintLevel < hints.length;
 
@@ -2759,7 +2875,15 @@ function renderHubModal() {
 
     const nowMs = Date.now();
     const cards = getAllCards();
-    const allDueQueue = buildStudyQueue(cards, { mode: 'fsrs', subject: hub.subject, newCap: UI.newCap, nowMs });
+    const hubCortexCtx = _getFlashcardCortexCtx(nowMs);
+    const allDueQueue = buildStudyQueue(cards, {
+        mode: 'fsrs',
+        subject: hub.subject,
+        newCap: UI.newCap,
+        nowMs,
+        cortexCtx: hubCortexCtx,
+        cnsLoad: _getCnsLoadSafe(hub.subject),
+    });
 
     const rows = [];
     const subjectsToScan = hub.subject === 'all' ? ['physics', 'chemistry', 'maths'] : [hub.subject];
@@ -2854,7 +2978,16 @@ function renderHubModal() {
             e.stopPropagation();
             const s = b.getAttribute('data-hub-study-subj');
             const ch = b.getAttribute('data-hub-study-chap');
-            const q = buildStudyQueue(cards, { mode: 'fsrs', subject: s, chapter: ch, newCap: UI.newCap });
+            const qNow = Date.now();
+            const q = buildStudyQueue(cards, {
+                mode: 'fsrs',
+                subject: s,
+                chapter: ch,
+                newCap: UI.newCap,
+                nowMs: qNow,
+                cortexCtx: hubCortexCtx,
+                cnsLoad: _getCnsLoadSafe(s),
+            });
             const run = q.length ? q : buildStudyQueue(cards, { mode: 'cram', subject: s, chapter: ch });
             close();
             openReviewStage(run, { title: ch, subject: s, chapter: ch });

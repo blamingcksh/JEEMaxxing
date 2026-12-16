@@ -46,7 +46,7 @@ import {
     retrievabilityFrom,
 } from './memory.js';
 
-export const CORTEX_VERSION = 3;
+export const CORTEX_VERSION = 4;
 
 export const CORTEX_PARAMS = {
     // ── Priority field ──
@@ -59,8 +59,16 @@ export const CORTEX_PARAMS = {
     NEGLECT_HORIZON_DAYS: 60,  // age over which neglect saturates
     FATIGUE_BRAKE_DEPTH: 0.7,  // just-reviewed suppression depth
     FATIGUE_TAU_HOURS: 4,      // recovery constant of the brake
-    SOFTMAX_TAU: 0.35,         // exploration temperature (winner-take-all-ish)
+    SOFTMAX_TAU: 0.35,         // exploration temperature (on normalized [0,1] scores)
     QUEUE_TOPK: 12,            // candidates entering the softmax pool
+
+    // ── Fuzzing & load balancing ──
+    FUZZ_MIN_DAYS: 2.5,        // never fuzz sub-2.5d learning/relearning steps
+    FUZZ_SMALL_RATIO: 0.05,    // ±5% for 2.5d..15d
+    FUZZ_LARGE_RATIO: 0.07,    // ±7% for >15d
+    FUZZ_MAX_SPREAD_DAYS: 12,  // cap maximum fuzz shift to ±12 days
+    EXAM_BUFFER_DAYS: 2,       // final pre-exam checkpoint buffer
+    SIBLING_MIN_GAP: 3,        // minimum cards between siblings in a queue
 
     // ── IDF weighting ──
     IDF_FLOOR: 0.3,
@@ -607,8 +615,22 @@ export function selectCortexQueue(candidates, ctx, opts) {
     }
     while (picked.length < want && (rest.length || overflow.length)) {
         const source = rest.length ? rest : overflow;
+        // Scale scores to [0, 1] inside the active candidate pool so SOFTMAX_TAU
+        // behaves consistently regardless of raw priority magnitude (previously
+        // p ∈ [0.02, 0.2] with τ=0.35 flattened the softmax to near-uniform).
+        let minP = Infinity, maxP = -Infinity;
+        for (const x of source) {
+            if (x.p < minP) minP = x.p;
+            if (x.p > maxP) maxP = x.p;
+        }
+        const span = maxP - minP;
         let total = 0;
-        const ws = source.map(x => { const w = Math.exp(x.p / tau); total += w; return w; });
+        const ws = source.map(x => {
+            const norm = span > 1e-9 ? (x.p - minP) / span : 1;
+            const w = Math.exp(norm / tau);
+            total += w;
+            return w;
+        });
         let r = rng() * total, idx = 0;
         for (; idx < ws.length - 1; idx++) { r -= ws[idx]; if (r <= 0) break; }
         picked.push(source[idx].q);
@@ -622,13 +644,103 @@ export function selectCortexQueue(candidates, ctx, opts) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Target-retention scheduler — unifies WHEN across the dual engines
+//  Target-retention scheduler + load-balanced fuzzing + exam-day optimizer
 // ─────────────────────────────────────────────────────────────────────────────
+
+function _localDateKey(ms) {
+    const d = new Date(ms);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+/**
+ * Build a Map<YYYY-MM-DD, count> of upcoming scheduled items (questions and/or
+ * flashcards) so load-balanced fuzzing can route new due dates into valleys
+ * instead of piling onto already-heavy review days.
+ */
+export function buildDailyLoadMap(items, nowMs) {
+    const now = _num(nowMs, Date.now());
+    const map = new Map();
+    if (!Array.isArray(items)) return map;
+    for (const it of items) {
+        if (!it || it.isMastered) continue;
+        const dueIso = it.dueAt || it.nextReviewAt;
+        if (!dueIso) continue;
+        const ms = _parseMs(dueIso);
+        if (isNaN(ms) || ms < now - MS_PER_DAY) continue;
+        const key = _localDateKey(ms);
+        map.set(key, (map.get(key) || 0) + 1);
+    }
+    return map;
+}
+
+/**
+ * Load-balanced interval fuzzing.
+ * Prevents "review avalanches" where batches added together always land on the
+ * exact same calendar day. Short steps (< 2.5d) are never fuzzed.
+ * When `opts.dailyLoadMap` is provided, picks the least-loaded day inside the
+ * fuzz window (breaking ties closest to `rawDays`).
+ */
+export function fuzzIntervalDays(rawDays, opts) {
+    const o = opts || {};
+    const d = Math.max(P.MIN_INTERVAL_DAYS, _num(rawDays, P.MIN_INTERVAL_DAYS));
+    if (d < P.FUZZ_MIN_DAYS) return d;
+    const ratio = d >= 15 ? P.FUZZ_LARGE_RATIO : P.FUZZ_SMALL_RATIO;
+    const spread = Math.min(P.FUZZ_MAX_SPREAD_DAYS, Math.max(1, Math.round(d * ratio)));
+    const lo = Math.max(P.FUZZ_MIN_DAYS, Math.floor(d - spread));
+    const hi = Math.min(P.MAX_INTERVAL_DAYS, Math.ceil(d + spread));
+    if (hi <= lo) return d;
+
+    const now = _num(o.nowMs, Date.now());
+    if (o.dailyLoadMap instanceof Map) {
+        let bestDay = Math.round(d);
+        let bestScore = Infinity;
+        for (let cand = Math.ceil(lo); cand <= Math.floor(hi); cand++) {
+            const key = _localDateKey(now + cand * MS_PER_DAY);
+            const load = o.dailyLoadMap.get(key) || 0;
+            // Primary key: lowest review count; secondary tie-breaker: closest to raw target
+            const score = load + Math.abs(cand - d) * 0.05;
+            if (score < bestScore) {
+                bestScore = score;
+                bestDay = cand;
+            }
+        }
+        return _clamp(bestDay, lo, hi);
+    }
+
+    const rng = typeof o.rng === 'function' ? o.rng : Math.random;
+    const jitter = (rng() * 2 - 1) * spread;
+    return _clamp(d + jitter, lo, hi);
+}
+
+/**
+ * Exam-date checkpoint clamp: if an unmastered or high-yield item would be
+ * scheduled AFTER exam day, pull its final consolidation pass to `exam - 2d`
+ * so you don't let critical JEE material drift past the exam untouched.
+ */
+export function clampIntervalForExam(days, q, opts) {
+    const o = opts || {};
+    const now = _num(o.nowMs, Date.now());
+    if (!isFinite(o.examDateMs) || o.examDateMs <= now) return days;
+    const dte = (o.examDateMs - now) / MS_PER_DAY;
+    const buffer = _num(o.examBufferDays, P.EXAM_BUFFER_DAYS);
+    if (dte <= buffer + 1 || days <= dte - buffer) return days;
+
+    const mem = hydrateMemory(q);
+    const cwRaw = typeof o.chapterWeight === 'function' ? _num(o.chapterWeight(q && q.chapter), 0.5) : 0.5;
+    const isCritical = cwRaw >= 0.55 || mem.stability < 45 || mem.lapses >= 2;
+    if (!isCritical) return days;
+    return Math.max(P.FUZZ_MIN_DAYS, dte - buffer);
+}
 
 /**
  * Desired retention at schedule time. Far from the exam (or exam-less +
  * low-yield chapters) the brain is allowed to forget efficiently (0.86);
  * as exam day approaches retention targets tighten toward 0.93.
+ * High-yield chapters also earn a gentle +0.02 boost so JEE high-weightage
+ * chapters stay sharper.
  */
 export function targetRFor(q, opts) {
     const o = opts || {};
@@ -638,7 +750,9 @@ export function targetRFor(q, opts) {
     if (isFinite(o.examDateMs) && o.examDateMs > now) {
         const dte = (o.examDateMs - now) / MS_PER_DAY;
         const prox = 1 - Math.min(1, Math.max(0, dte) / P.EXAM_RAMP_DAYS);
-        return P.TARGET_R_LOW + (P.TARGET_R_EXAM - P.TARGET_R_LOW) * prox;
+        const base = P.TARGET_R_LOW + (P.TARGET_R_EXAM - P.TARGET_R_LOW) * prox;
+        const weightAdj = cw >= 0.75 ? 0.015 : (cw < P.LOW_WEIGHT_CW ? -0.015 : 0);
+        return _clamp(base + weightAdj, 0.84, 0.95);
     }
     return cw < P.LOW_WEIGHT_CW ? P.TARGET_R_LOW : P.TARGET_R_BASE;
 }
@@ -661,15 +775,169 @@ export function intervalForTargetR(stability, targetR) {
  * was JUST committed. Returns null when the kernel hasn't taken over yet
  * (reps < 1 / corrupt state) so legacy SM-2 output remains authoritative for
  * brand-new items.
+ *
+ * Optional v4 controls:
+ *   • opts.clampToExam (boolean) — pull critical items before exam day
+ *   • opts.dailyLoadMap (Map)    — load-balanced fuzzing into light days
+ *   • opts.fuzz (boolean)        — enable interval fuzzing
  * @returns {string|null} ISO timestamp
  */
 export function scheduleNextReview(q, opts) {
     if (!q) return null;
+    const o = opts || {};
     const mem = hydrateMemory(q);
     if (!(mem.reps >= 1) || !(mem.stability > 0)) return null;
-    const targetR = targetRFor(q, opts);
-    const days = intervalForTargetR(mem.stability, targetR);
-    return new Date((_num(opts && opts.nowMs, Date.now())) + days * MS_PER_DAY).toISOString();
+    const now = _num(o.nowMs, Date.now());
+    const targetR = targetRFor(q, o);
+    let days = intervalForTargetR(mem.stability, targetR);
+    if (o.clampToExam) {
+        days = clampIntervalForExam(days, q, o);
+    }
+    if (o.dailyLoadMap instanceof Map || o.fuzz === true) {
+        days = fuzzIntervalDays(days, o);
+    }
+    return new Date(now + days * MS_PER_DAY).toISOString();
+}
+
+/**
+ * Expected exam-day retention gain from reviewing `item` right now:
+ *   ΔR_exam = cw · (R(dte, S_projected_pass) − R(dte, S_current))
+ * Useful for ranking which reviews generate the highest expected JEE score
+ * per minute of study time.
+ */
+export function expectedExamRetentionGain(item, opts) {
+    if (!item) return 0;
+    const o = opts || {};
+    const now = _num(o.nowMs, Date.now());
+    const mem = hydrateMemory(item);
+    const ref = isNaN(mem.lastMs) ? now : mem.lastMs;
+    const elapsedNow = Math.max(0, (now - ref) / MS_PER_DAY);
+    const dte = (isFinite(o.examDateMs) && o.examDateMs > now)
+        ? Math.max(1, (o.examDateMs - now) / MS_PER_DAY)
+        : 30; // 30-day rolling horizon when no exam date is configured
+
+    const rExamWithout = retrievabilityFrom(mem.stability, elapsedNow + dte);
+    const rNow = retrievabilityFrom(mem.stability, elapsedNow);
+    // Estimate post-Good stability quickly without mutating item
+    const inc = Math.exp(FSRS_PARAMS.W8_GAIN)
+        * (11 - mem.difficultyD)
+        * Math.pow(Math.max(0.5, mem.stability), -FSRS_PARAMS.W9_S_DECAY)
+        * Math.max(0.05, Math.exp(FSRS_PARAMS.W10_R_SALIENCE * (1 - rNow)) - 1);
+    const sPass = Math.min(FSRS_PARAMS.MAX_STABILITY, mem.stability * (1 + Math.max(0.15, inc)));
+    const rExamWith = retrievabilityFrom(sPass, dte);
+
+    const cwRaw = typeof o.chapterWeight === 'function' ? _num(o.chapterWeight(item.chapter), 0.5) : 0.5;
+    const cw = _clamp(cwRaw, 0.1, 1.2);
+    return Math.max(0, rExamWith - rExamWithout) * cw;
+}
+
+/**
+ * Backlog-rescue & Cortex-aware priority score (works seamlessly on Flashcards
+ * AND Vault questions).
+ *
+ * Unlike naive "lowest R first" (which feeds you completely forgotten R=0.25
+ * items while letting salvageable R=0.85 items fall off the cliff), this
+ * prioritizes:
+ *   1. Active relearning / fragile items (S ≤ 1.2d)
+ *   2. Salvageable verge-of-forgetting items (R ∈ [0.70, 0.92]) weighted by
+ *      expected exam-day score gain, chapter yield, tag leaks & lapse contagion
+ *   3. Deeply overdue items (still rescued, but after high-ROI salvage)
+ */
+export function backlogRescuePriority(item, ctx) {
+    if (!item) return 0;
+    const c = ctx || {};
+    const now = _num(c.nowMs, Date.now());
+    const mem = hydrateMemory(item);
+    const effS = effectiveStability(item, now);
+    const ref = !isNaN(mem.lastMs) ? mem.lastMs : _parseMs(item.createdAt);
+    const deltaDays = Math.max(0, (now - (isNaN(ref) ? now : ref)) / MS_PER_DAY);
+    const R = retrievabilityFrom(effS, deltaDays);
+
+    // Rescue ROI curve: peaks around R ≈ 0.78–0.88 (verge of forgetting)
+    // and stays high for fragile relearning items (S ≤ 1.2d).
+    let rescueTier;
+    if (mem.stability <= 1.2 && mem.lapses > 0) {
+        rescueTier = 1.45;
+    } else if (R >= 0.70 && R <= 0.93) {
+        // Descending-R salvage: items right at the forgetting edge beat deeply sunk ones
+        rescueTier = 1.15 + 0.35 * ((R - 0.70) / 0.23);
+    } else if (R < 0.70) {
+        // Deeply overdue: still valuable, gently tapering as R approaches 0
+        rescueTier = 0.65 + 0.45 * (R / 0.70);
+    } else {
+        // Fresh (R > 0.93): low urgency
+        rescueTier = Math.max(0.05, (1 - R) * 6);
+    }
+
+    const examGain = expectedExamRetentionGain(item, c);
+    const cwRaw = typeof c.chapterWeight === 'function' ? _num(c.chapterWeight(item.chapter), 0.5) : 0.5;
+    const cw = _clamp(cwRaw, 0.15, 1.2);
+
+    let tagBoost = 1;
+    if (c.profiles instanceof Map) {
+        let best = 0;
+        for (const { key, ns } of questionTagKeys(item)) {
+            const L = leakOf(c.profiles, key);
+            if (L == null) continue;
+            const term = L * _tagKeyWeight(key, ns, c.inventory);
+            if (term > best) best = term;
+        }
+        tagBoost = 1 + P.TAG_LEAK_LAMBDA * best;
+    }
+    const charge = Array.isArray(c.lapseEvents)
+        ? synapseCharge(item, c.lapseEvents, { nowMs: now, weightFn: (k) => _tagKeyWeight(k, 'personal', c.inventory) })
+        : 0;
+    const contagionF = 1 + P.CONTAGION_CHI * charge;
+
+    // Slight fatigue brake if reviewed in the last few hours (unless relearning)
+    const hoursSince = deltaDays * 24;
+    const brake = (mem.stability <= 1.0 && mem.lapses > 0)
+        ? 1
+        : (1 - P.FATIGUE_BRAKE_DEPTH * Math.exp(-Math.max(0, hoursSince) / P.FATIGUE_TAU_HOURS));
+
+    return rescueTier * (0.45 + 1.8 * examGain) * (0.6 + 0.6 * cw) * tagBoost * contagionF * brake;
+}
+
+/**
+ * Sibling interleaving / anti-priming separator.
+ * Reorders an already-prioritized queue with minimal displacement so cards or
+ * questions sharing the same sibling group (sourceQuestionId, subtopic, or
+ * explicit siblingGroup) are spaced by at least `minGap` slots whenever
+ * non-siblings are available.
+ */
+export function interleaveAndBurySiblings(items, opts) {
+    if (!Array.isArray(items) || items.length <= 2) return Array.isArray(items) ? items.slice() : [];
+    const o = opts || {};
+    const minGap = Math.max(1, _num(o.minGap, P.SIBLING_MIN_GAP));
+
+    const siblingKeyOf = (it) => {
+        if (!it || typeof it !== 'object') return '';
+        if (it.siblingGroup) return 'g:' + normalizeTag(it.siblingGroup);
+        if (it.sourceQuestionId) return 'sq:' + String(it.sourceQuestionId);
+        if (it.subtopic) return 'st:' + normalizeTag(it.chapter) + '::' + normalizeTag(it.subtopic);
+        return '';
+    };
+
+    const remaining = items.map(it => ({ it, key: siblingKeyOf(it) }));
+    const out = [];
+    const recentKeys = [];
+
+    while (remaining.length > 0) {
+        let pickIdx = 0;
+        // Pick the highest-priority item whose sibling key isn't in the recent window
+        for (let i = 0; i < remaining.length; i++) {
+            const k = remaining[i].key;
+            if (!k || !recentKeys.includes(k)) {
+                pickIdx = i;
+                break;
+            }
+        }
+        const [chosen] = remaining.splice(pickIdx, 1);
+        out.push(chosen.it);
+        recentKeys.push(chosen.key);
+        if (recentKeys.length > minGap) recentKeys.shift();
+    }
+    return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

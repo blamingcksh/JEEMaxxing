@@ -57,12 +57,15 @@ import {
     retrievabilityAt,
     hydrateMemory,
     hasReviewRecord,
+    updateMemoryOnReview,
+    isLeech,
 } from './memory.js';
 
-// Cognitive Cortex v3 — brain-like scheduling layer (pure, zero DOM; same
+// Cognitive Cortex v4 — brain-like scheduling layer (pure, zero DOM; same
 // no-cycle contract as memory.js). Powers priority ordering, per-tag leak,
-// contagion, age/overdue priors and the target-retention scheduler.
+// contagion, age/overdue priors, load-balanced fuzzing and exam-day scheduling.
 import {
+    buildDailyLoadMap,
     buildTagInventory,
     CORTEX_PARAMS,
     commitCortexReview,
@@ -70,6 +73,7 @@ import {
     collectLapseEvents,
     cortexPriority,
     cortexRetrievability,
+    interleaveAndBurySiblings,
     leakOf,
     normalizeTag,
     preReviewSnapshot,
@@ -159,6 +163,18 @@ function _cortexCtxChapterWeight(chapter) {
         overrides: AppState.userChapterWeights,
         ai: AppState.chapterWeights,
     });
+}
+
+function _buildVaultLoadMap(nowMs) {
+    try {
+        const items = [
+            ...(Array.isArray(AppState.questionBank) ? AppState.questionBank : []),
+            ...(Array.isArray(AppState.flashcards) ? AppState.flashcards : []),
+        ];
+        return buildDailyLoadMap(items, nowMs || Date.now());
+    } catch (_) {
+        return null;
+    }
 }
 
 function _cortexCtx(nowMs) {
@@ -676,6 +692,7 @@ let _drawerState = {
     // gate treat every item as kernel-owned on its first vault attempt and
     // stacking two SM-2 steps into one.
     preSolveReps: 0,
+    preSolveMemory: null,
     // Pre-solve SM-2 ease factor. The Elo bridge nudges easeFactor before
     // submitPracticeLog runs; this holds the pre-nudge value so computeSR can
     // evaluate one SM-2 step instead of two stacked ones.
@@ -706,6 +723,7 @@ function _resetDrawerState() {
     _drawerState = {
         qId: null,
         preSolveReps: 0,
+        preSolveMemory: null,
         preSolveEF: 2.5,
         result: null,           // 'correct' | 'incorrect'
         resultSource: null,     // 'auto' (graded against loaded answer) | 'self' (user-reported)
@@ -1165,6 +1183,13 @@ export function openPracticeDrawer(qId, opts) {
     try {
         const _pre = hydrateMemory(q);
         _drawerState.preSolveReps = Number(_pre.reps) || 0;
+        _drawerState.preSolveMemory = {
+            stability: q.stability,
+            difficultyD: q.difficultyD,
+            reps: q.reps,
+            lapses: q.lapses,
+            lastReviewedAt: q.lastReviewedAt,
+        };
         const _rawEF = Number(q.easeFactor);
         _drawerState.preSolveEF = Number.isFinite(_rawEF) ? _rawEF : 2.5;
         try {
@@ -1174,6 +1199,7 @@ export function openPracticeDrawer(qId, opts) {
         }
     } catch (_) {
         _drawerState.preSolveReps = 0;
+        _drawerState.preSolveMemory = null;
         const _rawEF = Number(q.easeFactor);
         _drawerState.preSolveEF = Number.isFinite(_rawEF) ? _rawEF : 2.5;
         _drawerState.cortexSnapshot = null;
@@ -2847,76 +2873,63 @@ export function submitPracticeLog(opts) {
         timeSpentMins: Math.round(timeSpent * 10) / 10,
     });
 
-    // Memory Kernel v2 — the honest friction/autonomy tag arrived AFTER the
-    // Elo moment. The kernel already walked difficultyD, stability, reps and
-    // lapses EXACTLY ONCE inside calculateEloMigration (memory.js
-    // updateMemoryOnReview), so this second walk was a double-count of the
-    // same solve. Difficulty now has a single owner per event: the kernel.
-    // Friction/autonomy still reach the model honestly — as the performanceQ
-    // input to computeSR below, which moves easeFactor and the interval.
-
-    // ── Schedule precedence (ONE rule, expressed in this order):
-    //   1. SM-2 (computeSR) writes the baseline schedule ALWAYS.
-    //   2. The Cognitive Cortex target-retention scheduler OVERRIDES the
-    //      horizon, but only for kernel-owned items (reps >= 1 BEFORE this
-    //      solve) AND only on a CORRECT solve. An INCORRECT solve is a lapse:
-    //      SM-2's compression (interval × Wf) stands, and the cortex is not
-    //      allowed to re-lengthen it — the cortex estimates recall
-    //      probability of a NEWLY modified stability, which is only
-    //      meaningful after a successful retrieval.
-    // _preReps is captured by the caller (openPracticeDrawer), because the
-    // Elo bridge advances q.reps at the moment of truth — long before this
-    // runs — so reading q.reps here would make EVERY item look kernel-owned
-    // on its very first review.
-    const _preReps = Number(_drawerState.preSolveReps) || 0;
+    // ── Unified FSRS-5/6 + Cognitive Cortex v4 commit ──
+    // Replace the preliminary Elo-bridge proxy memory write with ONE
+    // authoritative FSRS-5/6 update that incorporates the user's real honest
+    // autonomy + friction severity + timeSpent signal. Legacy SM-2 output is
+    // kept only as a fallback and for backward-compatible easeFactor telemetry.
     const _preInterval = Number.isFinite(Number(q.currentInterval)) ? Number(q.currentInterval) : 0;
+    const _nowMs = Date.now();
+    const _isCorrect = _drawerState.result === 'correct';
 
-    // Baseline: pure SM-2 output. Written FIRST so the cortex block below
-    // expresses a genuine override, and so the mastery re-derivation there
-    // reads the POST-solve ease factor rather than the stale pre-solve one.
+    // Baseline fallback (legacy easeFactor telemetry preserved)
     q.currentInterval = srResult.newInterval;
     q.easeFactor = srResult.newEaseFactor;
     q.nextReviewAt = srResult.nextReviewAt;
     q.isMastered = srResult.isMastered;
 
-    // ── Cognitive Cortex v3 commit: age-at-solve priors (hot strike / cold
-    // revival) + overdue spacing credit, applied to q.stability AFTER the
-    // SM-2 baseline is on the question. Single-aspect rule preserved —
-    // nothing else is touched here. Every step guarded — a cortex fault
-    // degrades to pure SM-2 behavior. ──
     let _cortexSummary = null;
     try {
-        _cortexSummary = commitCortexReview(q, _cortexSnap, {
-            correct: _drawerState.result === 'correct',
-            vaultFirst: _vaultFirstReview,
+        if (_drawerState.preSolveMemory) {
+            const pm = _drawerState.preSolveMemory;
+            if (pm.stability === undefined) delete q.stability; else q.stability = pm.stability;
+            if (pm.difficultyD === undefined) delete q.difficultyD; else q.difficultyD = pm.difficultyD;
+            if (pm.reps === undefined) delete q.reps; else q.reps = pm.reps;
+            if (pm.lapses === undefined) delete q.lapses; else q.lapses = pm.lapses;
+            if (pm.lastReviewedAt === undefined) delete q.lastReviewedAt; else q.lastReviewedAt = pm.lastReviewedAt;
+        }
+        updateMemoryOnReview(q, {
+            correct: _isCorrect,
+            performanceQ: srResult.performanceQ,
+            frictionWeight: srResult.frictionWeight,
+            nowMs: _nowMs,
         });
-        const _sched = _preReps >= 1 && _drawerState.result === 'correct'
-            ? scheduleNextReview(q, {
-                examDateMs: _examDateMsSafe(),
-                chapterWeight: _cortexCtxChapterWeight,
-            })
-            : null;
+        _cortexSummary = commitCortexReview(q, _cortexSnap, {
+            correct: _isCorrect,
+            vaultFirst: _vaultFirstReview,
+        }, _nowMs);
+        const _sched = scheduleNextReview(q, {
+            nowMs: _nowMs,
+            examDateMs: _examDateMsSafe(),
+            chapterWeight: _cortexCtxChapterWeight,
+            dailyLoadMap: _buildVaultLoadMap(_nowMs),
+            fuzz: _isCorrect,
+            clampToExam: _isCorrect,
+        });
         if (typeof _sched === 'string') {
-            // Keep the displayed interval EXACTLY consistent with the new
-            // schedule. No rounding: the cortex scheduler legitimately returns
-            // sub-day horizons (MIN_INTERVAL_DAYS ≈ 1h for a just-modified,
-            // low-stability item), and `Math.max(1, Math.round(d))` used to
-            // persist a FULL-DAY interval against a 1-hour nextReviewAt —
-            // memory.js then derived stability from that 1-day figure, so the
-            // item was shelved an order of magnitude further out than the
-            // schedule said. No consumer requires an integer interval.
-            const _days = Math.max(0, (new Date(_sched).getTime() - Date.now()) / 86400000);
+            let _days = Math.max(0, (new Date(_sched).getTime() - _nowMs) / 86400000);
+            if (!_isCorrect) {
+                // On a lapse, ensure relearning horizon never expands past prior interval
+                const lapseCap = _preInterval > 0 ? Math.max(1, Math.min(3, _preInterval * 0.5)) : 1.5;
+                _days = Math.min(_days, lapseCap);
+            }
             if (Number.isFinite(_days)) {
                 q.currentInterval = _days;
-                q.nextReviewAt = _sched;
-                // Re-derive mastery against the cortex horizon. SM-2's rule
-                // ALSO requires the attempt itself to be correct — omitting
-                // that conjunct shelved just-FAILED items with EF > 2.5 as
-                // "mastered", permanently removing them from lockdown.
-                q.isMastered = _days > 30 && q.easeFactor > 2.5 && _drawerState.result === 'correct';
+                q.nextReviewAt = new Date(_nowMs + _days * 86400000).toISOString();
+                q.isMastered = _days >= 30 && (Number(q.difficultyD) || 5) <= 6.5 && _isCorrect;
             }
         }
-    } catch (_) { /* SM-2 output already on the question — safe fallback */ }
+    } catch (_) { /* SM-2 baseline already on the question — safe fallback */ }
 
     // Append history log entry
     if (!Array.isArray(q.historyLogs)) q.historyLogs = [];
@@ -2928,16 +2941,18 @@ export function submitPracticeLog(opts) {
         frictionTypes: JSON.stringify(_drawerState.frictionTypes),
         timeSpentMins: Math.round(timeSpent * 10) / 10,
         performanceQ: srResult.performanceQ,
-        newInterval: srResult.newInterval,
+        newInterval: Math.round((Number(q.currentInterval) || 0) * 100) / 100,
         newEaseFactor: srResult.newEaseFactor,
         // Calibration layer — pre-reveal confidence for this attempt.
         confidence: _drawerState.confidence || null,
-        // ── Cognitive Cortex v3 attempt telemetry ──
+        // ── Cognitive Cortex v4 attempt telemetry ──
         ageAtSolveDays: _cortexSnap ? _r1(_cortexSnap.ageAtSolveDays) : null,
         dueAtMs: _cortexSnap ? _cortexSnap.dueMs : null,
         daysOverdue: _cortexSnap ? _r1(_cortexSnap.daysOverdue) : null,
         rBefore: _cortexSnap ? Math.round(_cortexSnap.rBefore * 1000) / 1000 : null,
         sBefore: _cortexSnap ? Math.round(_cortexSnap.sBefore * 100) / 100 : null,
+        sAfter: Number.isFinite(Number(q.stability)) ? Math.round(Number(q.stability) * 100) / 100 : null,
+        dAfter: Number.isFinite(Number(q.difficultyD)) ? Math.round(Number(q.difficultyD) * 100) / 100 : null,
         ageClass: _cortexSummary ? _cortexSummary.ageClass : null,
         spacingCredit: _cortexSummary ? Math.round(_cortexSummary.spacingCredit * 1000) / 1000 : 0,
     });
@@ -3718,10 +3733,20 @@ function _getDailyQueueSnapshot() {
         // must never blank the queue.
         const ctx = _cortexCtx();
         if (ctx) {
-            bySubject[subj] = selectCortexQueue(bySubject[subj], ctx, {
-                count: DAILY_QUEUE_LIMITS[subj],
+            let subjLimit = DAILY_QUEUE_LIMITS[subj];
+            try {
+                const cns = (typeof window !== 'undefined' && window.CNSLoad && typeof window.CNSLoad.getLastCnsReading === 'function')
+                    ? window.CNSLoad.getLastCnsReading(subj)
+                    : null;
+                if (Number.isFinite(cns) && cns >= 0.90) {
+                    subjLimit = Math.max(2, Math.ceil(subjLimit * 0.6));
+                }
+            } catch (_) {}
+            const picked = selectCortexQueue(bySubject[subj], ctx, {
+                count: subjLimit,
                 anchorTop: true,
             });
+            bySubject[subj] = interleaveAndBurySiblings(picked);
             return;
         }
         // Legacy fallback: weakest-memory-first with a Memory-Kernel tiebreak.
@@ -5645,6 +5670,13 @@ export function captureVaultPreSnapshot(q) {
         qId: q.id != null ? String(q.id) : '',
         wasVault: Boolean(q.errorReason || q.status === 'error' || q.status === 'wrong'),
         preSolveReps,
+        preSolveMemory: {
+            stability: q.stability,
+            difficultyD: q.difficultyD,
+            reps: q.reps,
+            lapses: q.lapses,
+            lastReviewedAt: q.lastReviewedAt,
+        },
         preSolveEF,
         preSolveStatus: q.status || 'unsolved',
         preSolveDue: Boolean(dueInfo && (dueInfo.status === 'ready' || dueInfo.status === 'due_soon')),
@@ -5707,34 +5739,54 @@ export function commitVaultBlitzReview(q, preSnap, {
 
     let cortexSummary = null;
     if (!isEarlyReview) {
+        const nowMs = Date.now();
         q.currentInterval = srResult.newInterval;
         q.easeFactor = srResult.newEaseFactor;
         q.nextReviewAt = srResult.nextReviewAt;
         q.isMastered = srResult.isMastered;
 
         try {
+            if (snap.preSolveMemory) {
+                const pm = snap.preSolveMemory;
+                if (pm.stability === undefined) delete q.stability; else q.stability = pm.stability;
+                if (pm.difficultyD === undefined) delete q.difficultyD; else q.difficultyD = pm.difficultyD;
+                if (pm.reps === undefined) delete q.reps; else q.reps = pm.reps;
+                if (pm.lapses === undefined) delete q.lapses; else q.lapses = pm.lapses;
+                if (pm.lastReviewedAt === undefined) delete q.lastReviewedAt; else q.lastReviewedAt = pm.lastReviewedAt;
+            }
+            updateMemoryOnReview(q, {
+                correct: Boolean(isCorrect),
+                performanceQ: srResult.performanceQ,
+                frictionWeight: srResult.frictionWeight,
+                nowMs,
+            });
             cortexSummary = commitCortexReview(q, snap.cortexSnapshot, {
                 correct: Boolean(isCorrect),
                 vaultFirst: vaultFirstReview,
+            }, nowMs);
+            const sched = scheduleNextReview(q, {
+                nowMs,
+                examDateMs: _examDateMsSafe(),
+                chapterWeight: _cortexCtxChapterWeight,
+                dailyLoadMap: _buildVaultLoadMap(nowMs),
+                fuzz: Boolean(isCorrect),
+                clampToExam: Boolean(isCorrect),
             });
-            const preReps = Number(snap.preSolveReps) || 0;
-            const sched = (preReps >= 1 && isCorrect)
-                ? scheduleNextReview(q, {
-                    examDateMs: _examDateMsSafe(),
-                    chapterWeight: _cortexCtxChapterWeight,
-                })
-                : null;
             if (typeof sched === 'string') {
-                const days = Math.max(0, (new Date(sched).getTime() - Date.now()) / 86400000);
+                let days = Math.max(0, (new Date(sched).getTime() - nowMs) / 86400000);
+                if (!isCorrect) {
+                    const lapseCap = snap.preInterval > 0 ? Math.max(1, Math.min(3, snap.preInterval * 0.5)) : 1.5;
+                    days = Math.min(days, lapseCap);
+                }
                 if (Number.isFinite(days)) {
                     q.currentInterval = days;
-                    q.nextReviewAt = sched;
-                    q.isMastered = days > 30 && q.easeFactor > 2.5 && Boolean(isCorrect);
+                    q.nextReviewAt = new Date(nowMs + days * 86400000).toISOString();
+                    q.isMastered = days >= 30 && (Number(q.difficultyD) || 5) <= 6.5 && Boolean(isCorrect);
                 }
             }
         } catch (_) {}
 
-        q.lastReviewedAt = new Date().toISOString();
+        q.lastReviewedAt = new Date(nowMs).toISOString();
     } else {
         q.currentInterval = snap.preInterval;
         q.nextReviewAt = snap.preNextReviewAt;

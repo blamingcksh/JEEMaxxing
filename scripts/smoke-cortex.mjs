@@ -22,6 +22,12 @@ import {
     commitCortexReview,
     migrateCortexFields,
     suggestTags,
+    buildDailyLoadMap,
+    fuzzIntervalDays,
+    clampIntervalForExam,
+    expectedExamRetentionGain,
+    backlogRescuePriority,
+    interleaveAndBurySiblings,
 } from '../cortex.js';
 import { FSRS_PARAMS } from '../memory.js';
 
@@ -238,6 +244,46 @@ ok(computeTagProfiles([junk, null, undefined], { nowMs: NOW }) !== null, 'profil
 ok(collectLapseEvents([null, undefined, junk], { nowMs: NOW }).length >= 0, 'lapse scan survives junk');
 ok(migrateCortexFields(null) === false, 'null question → false');
 ok(commitCortexReview(null, null, null, NOW).ageClass === null, 'null commit → empty summary');
+
+// ── 15. v4 Load-balanced fuzzing, exam clamp, backlog rescue & sibling interleaving ──
+console.log('[15] v4 fuzzing, exam clamp, backlog rescue & interleaving');
+{
+    ok(fuzzIntervalDays(1.5, { nowMs: NOW, fuzz: true }) === 1.5, 'short intervals (<2.5d) are never fuzzed');
+    const loadMap = new Map();
+    const d10 = new Date(NOW + 10 * DAY);
+    const key10 = `${d10.getFullYear()}-${String(d10.getMonth() + 1).padStart(2, '0')}-${String(d10.getDate()).padStart(2, '0')}`;
+    loadMap.set(key10, 45); // heavy avalanche day
+    const balanced = fuzzIntervalDays(10, { nowMs: NOW, dailyLoadMap: loadMap });
+    ok(balanced !== 10 && balanced >= 9 && balanced <= 11, 'load-balanced fuzzing avoids heavy avalanche day (picked ' + balanced + 'd)');
+
+    const examMs = NOW + 15 * DAY;
+    const clamped = clampIntervalForExam(40, { stability: 20, chapter: 'Rotational Motion', lapses: 1 }, { nowMs: NOW, examDateMs: examMs, chapterWeight: () => 0.9 });
+    ok(clamped <= 13.01 && clamped >= 12.5, 'exam clamp pulls critical item before exam day (got ' + clamped.toFixed(1) + 'd)');
+
+    // Backlog rescue: salvageable R≈0.85 high-yield beats deeply forgotten low-yield
+    const salvageable = mkMemQ({ id: 'salv', stability: 10, lastReviewedAt: iso(13), chapter: 'Electrostatics' });
+    const deeplySunk = mkMemQ({ id: 'sunk', stability: 2, lastReviewedAt: iso(35), chapter: 'Niche' });
+    const pSalv = backlogRescuePriority(salvageable, { ...baseCtx, examDateMs: NOW + 40 * DAY, chapterWeight: (ch) => ch === 'Electrostatics' ? 1.0 : 0.2 });
+    const pSunk = backlogRescuePriority(deeplySunk, { ...baseCtx, examDateMs: NOW + 40 * DAY, chapterWeight: (ch) => ch === 'Electrostatics' ? 1.0 : 0.2 });
+    ok(pSalv > pSunk, 'backlog rescue prioritizes salvageable high-yield card over deeply sunk low-yield');
+    ok(expectedExamRetentionGain(salvageable, { nowMs: NOW, examDateMs: NOW + 40 * DAY, chapterWeight: () => 1.0 }) > 0, 'expectedExamRetentionGain positive');
+
+    // Sibling interleaving separates consecutive items from same subtopic/sourceQuestionId
+    const sibQueue = [
+        { id: '1', chapter: 'Optics', subtopic: 'Snell' },
+        { id: '2', chapter: 'Optics', subtopic: 'Snell' },
+        { id: '3', chapter: 'Optics', subtopic: 'Lens' },
+        { id: '4', chapter: 'Optics', subtopic: 'Prism' },
+        { id: '5', chapter: 'Optics', subtopic: 'Interference' },
+    ];
+    const interleaved = interleaveAndBurySiblings(sibQueue, { minGap: 2 });
+    const idx1 = interleaved.findIndex(x => x.id === '1');
+    const idx2 = interleaved.findIndex(x => x.id === '2');
+    ok(Math.abs(idx2 - idx1) >= 3, 'sibling interleaving separates same-subtopic cards (gap ' + Math.abs(idx2 - idx1) + ')');
+
+    const dl = buildDailyLoadMap([{ nextReviewAt: new Date(NOW + 5 * DAY).toISOString() }, { dueAt: new Date(NOW + 5 * DAY).toISOString() }], NOW);
+    ok([...dl.values()].reduce((a, b) => a + b, 0) === 2, 'buildDailyLoadMap aggregates both questions and flashcards');
+}
 
 console.log(failures === 0 ? '\nALL CORTEX SMOKE TESTS PASSED' : '\n' + failures + ' FAILURES');
 process.exit(failures === 0 ? 0 : 1);
